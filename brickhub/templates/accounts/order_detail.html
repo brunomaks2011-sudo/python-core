@@ -1,6 +1,7 @@
 {% extends "accounts/_layout.html" %}{% load shop_tags %}
 {% block acc_title %}Замовлення {{ order.number }}{% endblock %}
 {% block acc_content %}
+{% if order.is_telegram_payment and not order.is_paid and order.status != "cancelled" and order.status != "returned" %}{% include "orders/_telegram_pay.html" %}{% endif %}
 <div class="panel-card" style="margin-bottom:16px">
   <div class="row" style="justify-content:space-between">
     <span class="status s-{{ order.status }}">{{ order.get_status_display }}</span>

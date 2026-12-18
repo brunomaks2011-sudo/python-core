@@ -48,3 +48,11 @@ def photo_badge(product, small=False):
         return format_html('<span class="badge {}"{}>{}</span>', cls, style, text)
     return format_html('<span class="badge"{} data-photo-check="{}" data-pictures="{}">перевіряю фото…</span>',
                        style, product.pk, " ".join(pictures))
+
+
+@register.simple_tag
+def new_orders_count():
+    """Orders the shop has not opened yet, for the badge next to «Замовлення»."""
+    from orders.models import Order
+
+    return Order.objects.filter(viewed_at__isnull=True).count()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import secrets
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
@@ -20,24 +21,37 @@ from core.utils import client_ip, normalize_phone
 
 from . import shipping
 from .forms import CheckoutForm, TrackForm
-from .models import Order, Payment
+from .models import Order, OrderSettings, Payment
 from .payments import card_payments_enabled, card_provider
 from .payments.liqpay import LiqPayError, LiqPayProvider
-from .services import CheckoutError, change_status, delivery_cost_for, place_order
+from .services import CheckoutError, DuplicateOrder, change_status, delivery_cost_for, place_order
 
 logger = logging.getLogger("brickhub")
 
 
+def _success_url(order) -> str:
+    return reverse("orders:success", args=[order.number]) + f"?t={order.access_token}"
+
+
 def _initial(request):
     user = request.user
+    token = {"checkout_token": secrets.token_hex(16)}
     if not user.is_authenticated:
-        return {}
-    return {"first_name": user.first_name, "last_name": user.last_name, "phone": user.phone, "email": user.email,
+        return token
+    return {**token, "first_name": user.first_name, "last_name": user.last_name, "phone": user.phone, "email": user.email,
             "city": user.city, "city_ref": user.city_ref, "np_warehouse": user.np_warehouse,
             "np_warehouse_ref": user.np_warehouse_ref, "address": user.address, "postal_code": user.postal_code}
 
 
 def checkout(request):
+    if request.method == "POST":
+        # the same form sent again after the order was made (a double press, «back» and resend):
+        # the cart is empty by now, so show the order the first press made
+        token = request.POST.get("checkout_token", "")
+        done = Order.objects.filter(checkout_token=token).first() if 16 <= len(token) <= 40 else None
+        if done:
+            request.session["last_order"] = done.number
+            return redirect(_success_url(done))
     cart = cart_services.get_cart(request)
     summary = cart_services.summarize(cart, user=request.user)
     if not summary.count:
@@ -64,6 +78,10 @@ def checkout(request):
                             email=data["email"], password=data["password"], first_name=data["first_name"],
                             last_name=data["last_name"], phone=data["phone"])
                     order = place_order(request, cart, data, user=user)
+            except DuplicateOrder as dup:
+                # the button was pressed twice: show the order the first press made, never a second one
+                request.session["last_order"] = dup.order.number
+                return redirect(_success_url(dup.order))
             except CheckoutError as exc:
                 messages.error(request, str(exc))
                 return redirect("cart:detail")
@@ -78,13 +96,11 @@ def checkout(request):
                         setattr(user, key, value)
                 user.save()
             request.session["last_order"] = order.number
-            if order.payment_method == Order.PAYMENT_CARD:
-                return redirect(reverse("orders:pay", args=[order.number]) + f"?t={order.access_token}")
-            return redirect(reverse("orders:success", args=[order.number]) + f"?t={order.access_token}")
+            return redirect(_success_url(order))
     free_delivery = delivery_cost_for(summary.total, Order.DELIVERY_NP_WAREHOUSE) == 0
     return render(request, "orders/checkout.html", {
         "form": form, "summary": summary, "np_live": shipping.nova_poshta_enabled(),
-        "card_enabled": card_payments_enabled(), "free_delivery": free_delivery,
+        "free_delivery": free_delivery, "place": form.place,
         "crumbs": [("Кошик", reverse("cart:detail")), ("Оформлення замовлення", None)],
         "seo": {"title": "Оформлення замовлення", "noindex": True},
     })
@@ -106,7 +122,7 @@ def _order_for(request, number) -> Order:
 def success(request, number):
     order = _order_for(request, number)
     return render(request, "orders/success.html", {
-        "order": order, "card_enabled": card_payments_enabled(),
+        "order": order, "card_enabled": card_payments_enabled(), "place": OrderSettings.get(),
         "crumbs": [("Замовлення", None)], "seo": {"title": f"Замовлення {order.number}", "noindex": True},
     })
 
@@ -176,7 +192,7 @@ def track(request):
             messages.error(request, "Забагато спроб. Спробуйте за кілька хвилин.")
         else:
             cache.set(key, tries + 1, 600)
-            number = form.cleaned_data["number"].strip().upper()
+            number = Order.clean_number(form.cleaned_data["number"])
             contact = form.cleaned_data["contact"].strip().lower()
             candidate = Order.objects.filter(number=number).prefetch_related("items", "events").first()
             if candidate and (contact == candidate.email.lower() or

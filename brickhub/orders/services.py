@@ -23,8 +23,18 @@ class CheckoutError(Exception):
     pass
 
 
+class DuplicateOrder(Exception):
+    """The same checkout form was sent twice: the order from the first press already exists."""
+
+    def __init__(self, order):
+        super().__init__(order.number)
+        self.order = order
+
+
 def delivery_cost_for(total: Decimal, method: str):
-    """0 when the shop pays for delivery, otherwise None = carrier tariff paid on receipt."""
+    """0 when the shop pays for delivery (or there is none: pickup), otherwise None = carrier tariff."""
+    if method == Order.DELIVERY_PICKUP:
+        return Decimal("0")
     threshold = settings.SHOP["FREE_DELIVERY_FROM"]
     if threshold and total >= threshold and method in Order.NOVA_POSHTA_METHODS | {Order.DELIVERY_UKRPOSHTA}:
         return Decimal("0")
@@ -32,7 +42,20 @@ def delivery_cost_for(total: Decimal, method: str):
 
 
 def place_order(request, cart, data: dict, user=None) -> Order:
-    summary = summarize(cart, user=user, email=data["email"])
+    """Turn the cart into an order that waits for payment through the administrator.
+
+    Everything is checked again on the server: stock (locked rows), the promo code, the prices, which are
+    taken from the products, never from the form. The goods are reserved at once: an order that is never paid
+    gives them back when it is cancelled."""
+    from .models import OrderSettings
+
+    email = data.get("email", "")
+    token = data.get("checkout_token") or None
+    if token:
+        existing = Order.objects.filter(checkout_token=token).first()
+        if existing:
+            raise DuplicateOrder(existing)
+    summary = summarize(cart, user=user, email=email)
     sellable = [i for i in summary.items if i.product.is_active and i.product.stock > 0]
     if not sellable:
         raise CheckoutError("Кошик порожній або товари закінчилися.")
@@ -47,36 +70,42 @@ def place_order(request, cart, data: dict, user=None) -> Order:
         promo = summary.promo
         if promo:
             promo = PromoCode.objects.select_for_update().get(pk=promo.pk)
-            error = promo.validate_for(sellable, user=user, email=data["email"])
+            error = promo.validate_for(sellable, user=user, email=email)
             if error:
                 raise CheckoutError(error)
         subtotal = money(sum((i.line_total for i in sellable), Decimal("0")))
         discount = promo.discount_for(sellable) if promo else Decimal("0")
         goods_total = max(Decimal("0"), subtotal - discount)
-        delivery_cost = delivery_cost_for(goods_total, data["delivery_method"])
-        card = data["payment_method"] == Order.PAYMENT_CARD
+        method = data["delivery_method"]
+        delivery_cost = delivery_cost_for(goods_total, method)
+        pickup = method == Order.DELIVERY_PICKUP
+        place = OrderSettings.get()
+        now = timezone.now()
         order = Order(
             user=user if user and user.is_authenticated else None,
-            status=Order.STATUS_AWAITING_PAYMENT if card else Order.STATUS_NEW,
+            status=Order.STATUS_AWAITING_PAYMENT, status_changed_at=now,
             first_name=data["first_name"].strip(), last_name=data["last_name"].strip(), phone=data["phone"],
-            email=data["email"], delivery_method=data["delivery_method"], city=data["city"].strip(),
-            city_ref=data.get("city_ref", ""), np_warehouse=data.get("np_warehouse", "").strip(),
-            np_warehouse_ref=data.get("np_warehouse_ref", ""), address=data.get("address", "").strip(),
-            postal_code=data.get("postal_code", "").strip(), payment_method=data["payment_method"],
-            payment_status="pending" if card else "on_delivery", subtotal=subtotal, discount_total=discount,
+            email=email, delivery_method=method, city="" if pickup else data.get("city", "").strip(),
+            city_ref="" if pickup else data.get("city_ref", ""),
+            np_warehouse="" if pickup else data.get("np_warehouse", "").strip(),
+            np_warehouse_ref="" if pickup else data.get("np_warehouse_ref", ""),
+            # the pickup point is written into the order, so a later change of address does not rewrite it
+            address=place.pickup_address.strip() if pickup else data.get("address", "").strip(),
+            postal_code="" if pickup else data.get("postal_code", "").strip(),
+            payment_method=Order.PAYMENT_TELEGRAM, payment_status="pending",
+            subtotal=subtotal, discount_total=discount,
             delivery_cost=delivery_cost, total=goods_total + (delivery_cost or 0),
             promo_code=promo.code if promo else "", comment=data.get("comment", "").strip(),
-            ip_address=client_ip(request) or None,
+            ip_address=client_ip(request) or None, checkout_token=token, created_at=now,
         )
-        for attempt in range(5):
-            try:
-                with transaction.atomic():
-                    order.number = ""
-                    order.save()
-                break
-            except IntegrityError:
-                if attempt == 4:
-                    raise
+        try:
+            with transaction.atomic():
+                order.save()
+        except IntegrityError:
+            existing = Order.objects.filter(checkout_token=token).first() if token else None
+            if existing:
+                raise DuplicateOrder(existing)
+            raise
         items = []
         for item in sellable:
             p = item.product
@@ -93,8 +122,9 @@ def place_order(request, cart, data: dict, user=None) -> Order:
         OrderItem.objects.bulk_create(items)
         if promo:
             PromoCode.objects.filter(pk=promo.pk).update(used_count=F("used_count") + 1)
-        OrderStatusEvent.objects.create(order=order, status=order.status,
-                                        note="Замовлення створено на сайті", created_by=order.user)
+        OrderStatusEvent.objects.create(order=order, status=order.status, created_at=now,
+                                        note="Замовлення створено на сайті, чекає на оплату через адміністратора",
+                                        created_by=order.user)
         cart.items.all().delete()
         cart.promo = None
         cart.save(update_fields=["promo"])
@@ -116,11 +146,16 @@ def change_status(order: Order, status: str, note: str = "", by=None, notify: bo
         restock = status in (Order.STATUS_CANCELLED, Order.STATUS_RETURNED) and previous not in (
             Order.STATUS_CANCELLED, Order.STATUS_RETURNED)
         order.status = status
+        now = timezone.now()
+        if previous != status:
+            order.status_changed_at = now
         if status == Order.STATUS_PAID:
             order.payment_status = "paid"
         if status == Order.STATUS_DELIVERED and order.payment_method == Order.PAYMENT_COD:
             order.payment_status = "paid"
-        order.save(update_fields=["status", "payment_status", "updated_at"])
+        if order.payment_status == "paid" and not order.paid_at:
+            order.paid_at = now
+        order.save(update_fields=["status", "payment_status", "status_changed_at", "paid_at", "updated_at"])
         if restock:
             for item in order.items.select_related("product"):
                 if not item.product_id:
@@ -134,9 +169,71 @@ def change_status(order: Order, status: str, note: str = "", by=None, notify: bo
                 Product.objects.filter(pk=item.product_id, sold_count__gte=item.quantity).update(
                     sold_count=F("sold_count") - item.quantity)
         event = OrderStatusEvent.objects.create(order=order, status=status, note=note, created_by=by,
-                                                is_customer_visible=visible, created_at=timezone.now())
+                                                is_customer_visible=visible, created_at=now)
         if notify and previous != status:
             from .emails import send_status_email
 
             transaction.on_commit(lambda: send_status_email(order.pk, event.pk))
     return order
+
+
+# ---------------------------------------------------------------------------
+# The administrator's buttons on an order. Only the panel calls these (staff only, POST with CSRF): a buyer has
+# no way to mark an order paid.
+# ---------------------------------------------------------------------------
+class ActionError(Exception):
+    pass
+
+
+ACTIONS = {
+    "pay": "Підтвердити оплату",
+    "assemble": "Збирається",
+    "ship": "Відправлене",
+    "complete": "Завершити",
+    "cancel": "Скасувати",
+}
+
+
+def allowed_actions(order: Order) -> list[str]:
+    status = order.status
+    if status in Order.CLOSED_STATUSES:
+        return []
+    actions = []
+    if not order.is_paid:
+        actions.append("pay")
+    if status in Order.OPEN_STATUSES and status != Order.STATUS_ASSEMBLING:
+        actions.append("assemble")
+    if status in Order.OPEN_STATUSES and not order.is_pickup:
+        actions.append("ship")
+    actions += ["complete", "cancel"]
+    return actions
+
+
+def confirm_payment(order: Order, by=None) -> Order:
+    """The administrator has the money: the order becomes paid, with the date of the confirmation."""
+    if order.is_paid:
+        raise ActionError("Оплату цього замовлення вже підтверджено")
+    if order.status in Order.CLOSED_STATUSES:
+        raise ActionError("Замовлення закрите — оплату підтвердити не можна")
+    note = f"Оплату {order.total} ₴ підтвердив адміністратор"
+    if order.status in (Order.STATUS_NEW, Order.STATUS_AWAITING_PAYMENT, Order.STATUS_CONFIRMED):
+        return change_status(order, Order.STATUS_PAID, note=note, by=by)
+    # already moving (packed or sent before the money came): the payment is recorded, the stage stays
+    with transaction.atomic():
+        locked = Order.objects.select_for_update().get(pk=order.pk)
+        locked.payment_status = "paid"
+        locked.paid_at = timezone.now()
+        locked.save(update_fields=["payment_status", "paid_at", "updated_at"])
+        OrderStatusEvent.objects.create(order=locked, status=locked.status, note=note, created_by=by)
+    return locked
+
+
+def apply_action(order: Order, action: str, by=None) -> Order:
+    if action not in allowed_actions(order):
+        raise ActionError("Цю дію зараз виконати не можна — оновіть сторінку")
+    if action == "pay":
+        return confirm_payment(order, by=by)
+    target = {"assemble": Order.STATUS_ASSEMBLING, "ship": Order.STATUS_SHIPPED,
+              "complete": Order.STATUS_COMPLETED, "cancel": Order.STATUS_CANCELLED}[action]
+    note = {"cancel": "Скасовано адміністратором, товари повернуто на склад"}.get(action, "")
+    return change_status(order, target, note=note, by=by)

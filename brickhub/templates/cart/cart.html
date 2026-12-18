@@ -62,8 +62,12 @@
       {% endif %}
       <div class="sum-row total"><span>До сплати</span><span>{{ summary.total|uah }}</span></div>
       <a class="btn btn-lg btn-primary btn-block" style="margin-top:14px" href="{% url 'orders:checkout' %}">Оформити замовлення</a>
-      <p class="muted" style="font-size:12px;margin:12px 0 0;text-align:center">Оплата при отриманні або карткою онлайн</p>
+      <p class="muted" style="font-size:12px;margin:12px 0 0;text-align:center">Оплата через адміністратора в Telegram після оформлення</p>
     </aside>
+    <div class="checkout-bar cart-bar">
+      <div><small>До сплати · {{ summary.count }} шт.</small><b>{{ summary.total|uah }}</b></div>
+      <a class="btn btn-lg btn-primary" href="{% url 'orders:checkout' %}">Оформити</a>
+    </div>
   </div>
   {% if suggestions %}
     <section class="section"><div class="section-head"><h2>Вам може сподобатися</h2></div>{% include "catalog/_rail.html" with items=suggestions %}</section>

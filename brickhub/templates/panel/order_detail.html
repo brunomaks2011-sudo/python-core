@@ -1,27 +1,43 @@
 {% extends "panel/base.html" %}{% load shop_tags panel_tags %}
-{% block title %}{{ order.number }}{% endblock %}
-{% block heading %}Замовлення {{ order.number }} <span class="status s-{{ order.status }}" style="vertical-align:middle;margin-left:8px">{{ order.get_status_display }}</span>{% endblock %}
+{% block title %}#{{ order.number }}{% endblock %}
+{% block heading %}Замовлення <span class="mono">#{{ order.number }}</span> <span class="status s-{{ order.status }}" style="vertical-align:middle;margin-left:8px">{{ order.get_status_display }}</span>{% endblock %}
 {% block actions %}<a class="btn" href="{% url 'panel:order_packing' order.pk %}" target="_blank"><svg class="ic"><use href="#i-printer"/></svg>Пакувальний лист</a><a class="btn btn-ghost" href="{% url 'panel:orders' %}">До списку</a>{% endblock %}
 {% block content %}
-<div class="pgrid c21">
+<section class="order-actions pcard" aria-label="Дії із замовленням">
+  <div class="oa-state">
+    <span>Оформлено <b>{{ order.created_at|date:"j.m.Y H:i" }}</b></span>
+    {% if order.status_changed_at %}<span>Статус змінено <b>{{ order.status_changed_at|date:"j.m.Y H:i" }}</b></span>{% endif %}
+    <span>{% if order.is_paid %}<b class="paid-yes">Оплачено{% if order.paid_at %} {{ order.paid_at|date:"j.m.Y H:i" }}{% endif %}</b>{% elif order.status == "cancelled" or order.status == "returned" %}Оплата: —{% else %}<b class="paid-no">Оплату ще не підтверджено</b>{% endif %}</span>
+  </div>
+  {% if actions %}
+    <div class="oa-buttons">
+      {% for code, label in actions %}
+        <form method="post"{% if code == "pay" %} data-confirm="Підтвердити оплату {{ order.total|uah }} за замовлення #{{ order.number }}? Натискайте, лише коли гроші вже надійшли."{% elif code == "cancel" %} data-confirm="Скасувати замовлення #{{ order.number }}? Товари повернуться на склад, а покупець побачить статус «Скасоване»."{% elif code == "ship" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно позначити замовлення як відправлене?"{% elif code == "complete" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно завершити замовлення?"{% endif %}>{% csrf_token %}
+          <input type="hidden" name="form" value="action"><input type="hidden" name="action" value="{{ code }}">
+          <button class="btn oa-{{ code }}" type="submit">{% if code == "pay" %}<svg class="ic"><use href="#i-check"/></svg>{% elif code == "ship" %}<svg class="ic"><use href="#i-truck"/></svg>{% elif code == "assemble" %}<svg class="ic"><use href="#i-box"/></svg>{% elif code == "complete" %}<svg class="ic"><use href="#i-shield"/></svg>{% else %}<svg class="ic"><use href="#i-x"/></svg>{% endif %}{% if code == "ship" %}Позначити відправленим{% elif code == "complete" %}Завершити замовлення{% elif code == "cancel" %}Скасувати замовлення{% elif code == "assemble" %}Почати збирати{% else %}{{ label }}{% endif %}</button>
+        </form>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted" style="margin:0;font-size:14px">Замовлення закрите. Змінити статус можна внизу сторінки, у блоці «Інший статус».</p>
+  {% endif %}
+</section>
+
+<div class="pgrid c21" style="margin-top:16px">
   <div>
     <section class="pcard">
-      <h2>Товари</h2>
-      <table class="ptable">
-        <thead><tr><th>Товар</th><th>Номер</th><th>Місце</th><th>Ціна</th><th>К-сть</th><th>Сума</th></tr></thead>
-        <tbody>
+      <h2>Товари <span class="muted" style="font-weight:500">{{ order.items_count }} шт.</span></h2>
+      <ul class="oitems">
         {% for i in order.items.all %}
-          <tr>
-            <td>{% if i.product %}<a class="link" style="color:var(--ink)" href="{% url 'panel:product_edit' i.product_id %}">{{ i.title }}</a>{% else %}{{ i.title }}{% endif %}<br><span class="muted mono" style="font-size:12px">{{ i.sku }}</span>{% if i.color_name %} <span class="muted" style="font-size:12px">· {{ i.color_name }}</span>{% endif %} <span class="badge" style="height:20px">{{ i.condition_label }}</span> {% if i.owner_id %}{% owner_badge i.owner_id %}{% else %}{% owner_badge i.product.owner_id %}{% endif %}</td>
-            <td class="mono">{{ i.number|default:"—" }}</td>
-            <td class="muted">{{ i.product.inventory.location|default:"—" }}</td>
-            <td class="num">{{ i.unit_price|uah }}</td>
-            <td class="num">{{ i.quantity }}</td>
-            <td class="num"><b>{{ i.line_total|uah }}</b></td>
-          </tr>
+          <li>
+            <span class="oi-img">{% if i.product %}{% product_img i.product "thumb" %}{% endif %}</span>
+            <span class="oi-title">{% if i.product %}<a class="link" style="color:var(--ink)" href="{% url 'panel:product_edit' i.product_id %}">{{ i.title }}</a>{% else %}{{ i.title }}{% endif %}
+              <small><span class="mono">{{ i.number|default:i.sku }}</span>{% if i.color_name %} · {{ i.color_name }}{% endif %} · {{ i.condition_label }}{% if i.product.inventory.location %} · місце {{ i.product.inventory.location }}{% endif %} {% if i.owner_id %}{% owner_badge i.owner_id %}{% else %}{% owner_badge i.product.owner_id %}{% endif %}</small></span>
+            <span class="oi-qty num">{{ i.quantity }} × {{ i.unit_price|uah }}</span>
+            <b class="num">{{ i.line_total|uah }}</b>
+          </li>
         {% endfor %}
-        </tbody>
-      </table>
+      </ul>
       <dl class="dl" style="margin-top:14px;grid-template-columns:1fr auto;max-width:360px;margin-left:auto">
         <dt>Товари</dt><dd class="num">{{ order.subtotal|uah }}</dd>
         {% if order.discount_total %}<dt>Знижка {{ order.promo_code }}</dt><dd class="num" style="color:var(--green)">−{{ order.discount_total|uah }}</dd>{% endif %}
@@ -42,32 +58,46 @@
     </section>
     {% if order.payments.all %}
     <section class="pcard">
-      <h2>Платежі</h2>
+      <h2>Онлайн-платежі</h2>
       <table class="ptable"><tbody>{% for pay in order.payments.all %}<tr><td>{{ pay.provider }}</td><td>{{ pay.get_status_display }}</td><td class="num">{{ pay.amount|uah }}</td><td class="mono muted">{{ pay.external_id|default:"—" }}</td><td class="muted">{{ pay.updated_at|date:"j.m H:i" }}</td></tr>{% endfor %}</tbody></table>
     </section>
     {% endif %}
   </div>
   <div>
     <section class="pcard">
-      <h2>Змінити статус</h2>
-      <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="form" value="status">
-        <div class="field">{{ status_form.status }}</div>
-        <div class="field">{{ status_form.note }}</div>
-        <label class="check">{{ status_form.notify }}<span>{{ status_form.notify.label }}</span></label>
-        <button class="btn btn-dark btn-block" type="submit">Оновити статус</button>
-        <p class="muted" style="font-size:12px;margin:0">Скасування або повернення автоматично повертає товари на склад.</p>
-      </form>
+      <h2>Оплата</h2>
+      <dl class="dl" style="grid-template-columns:118px 1fr">
+        <dt>До сплати</dt><dd><b class="num" style="font-size:18px">{{ order.total|uah }}</b></dd>
+        <dt>Статус оплати</dt><dd>{% if order.is_paid %}<b class="paid-yes">Оплачено</b>{% else %}{{ order.get_payment_status_display }}{% endif %}</dd>
+        <dt>Підтверджено</dt><dd>{% if order.paid_at %}{{ order.paid_at|date:"j.m.Y H:i" }}{% else %}<span class="muted">ще ні</span>{% endif %}</dd>
+        <dt>Спосіб</dt><dd>{{ order.get_payment_method_display }}</dd>
+      </dl>
+      {% if order.is_telegram_payment and not order.is_paid %}<p class="muted" style="font-size:12px;margin:12px 0 0">Покупець напише в Telegram{% if place.telegram %} @{{ place.telegram }}{% endif %}: «{{ order.payment_message }}»</p>{% endif %}
     </section>
     <section class="pcard">
       <h2>Покупець</h2>
       <dl class="dl" style="grid-template-columns:96px 1fr">
         <dt>Ім'я</dt><dd>{{ order.full_name }}</dd>
-        <dt>Телефон</dt><dd><a class="link" href="tel:{{ order.phone }}">{{ order.phone }}</a></dd>
-        <dt>E-mail</dt><dd><a class="link" href="mailto:{{ order.email }}">{{ order.email }}</a></dd>
+        <dt>Телефон</dt><dd><a class="link" href="tel:{{ order.phone }}">{{ order.phone }}</a> <button type="button" class="copy-mini" data-copy="{{ order.phone }}" aria-label="Скопіювати телефон"><svg class="ic"><use href="#i-copy"/></svg></button></dd>
+        {% if order.email %}<dt>E-mail</dt><dd><a class="link" href="mailto:{{ order.email }}">{{ order.email }}</a></dd>{% endif %}
         <dt>Акаунт</dt><dd>{% if order.user %}<a class="link" href="{% url 'panel:user_detail' order.user_id %}">{{ order.user.email }}</a>{% else %}гість{% endif %}</dd>
-        <dt>Доставка</dt><dd>{{ order.get_delivery_method_display }}<br>{{ order.delivery_summary }}</dd>
-        <dt>Оплата</dt><dd>{{ order.get_payment_method_display }} · {{ order.get_payment_status_display }}</dd>
+        <dt>Оформлено</dt><dd>{{ order.created_at|date:"j.m.Y H:i" }}</dd>
         {% if order.comment %}<dt>Коментар</dt><dd>{{ order.comment }}</dd>{% endif %}
+      </dl>
+    </section>
+    <section class="pcard">
+      <h2>Доставка</h2>
+      <dl class="dl" style="grid-template-columns:96px 1fr">
+        <dt>Служба</dt><dd>{{ order.get_delivery_method_display }}</dd>
+        {% if order.is_pickup %}
+          <dt>Де забрати</dt><dd>{{ order.address|default:"—" }}</dd>
+        {% else %}
+          <dt>Місто</dt><dd>{{ order.city|default:"—" }}</dd>
+          {% if order.np_warehouse %}<dt>{% if order.delivery_method == "np_postomat" %}Поштомат{% else %}Відділення{% endif %}</dt><dd>{{ order.np_warehouse }}</dd>{% endif %}
+          {% if order.address %}<dt>Адреса</dt><dd>{{ order.address }}</dd>{% endif %}
+          {% if order.postal_code %}<dt>Індекс</dt><dd class="mono">{{ order.postal_code }}</dd>{% endif %}
+        {% endif %}
+        {% if order.tracking_number %}<dt>ТТН</dt><dd class="mono">{{ order.tracking_number }}</dd>{% endif %}
       </dl>
     </section>
     <section class="pcard">
@@ -75,9 +105,19 @@
       <form method="post" class="stack">{% csrf_token %}<input type="hidden" name="form" value="meta">
         {% for field in meta_form %}{% include "partials/field.html" %}{% endfor %}
         <button class="btn btn-block" type="submit">Зберегти</button>
-        <p class="muted" style="font-size:12px;margin:0">Після першого збереження ТТН відкрите замовлення автоматично отримує статус «Відправлене», а покупець — лист з посиланням на відстеження.</p>
+        <p class="muted" style="font-size:12px;margin:0">Після першого збереження ТТН відкрите замовлення стає «Відправленим», а покупець отримує лист з відстеженням (якщо вказав e-mail).</p>
       </form>
     </section>
+    <details class="pcard other-status">
+      <summary><h2 style="display:inline">Інший статус</h2></summary>
+      <form method="post" class="stack" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="form" value="status">
+        <div class="field">{{ status_form.status }}</div>
+        <div class="field">{{ status_form.note }}</div>
+        <label class="check">{{ status_form.notify }}<span>{{ status_form.notify.label }}</span></label>
+        <button class="btn btn-dark btn-block" type="submit">Оновити статус</button>
+        <p class="muted" style="font-size:12px;margin:0">Скасування або повернення автоматично повертає товари на склад.</p>
+      </form>
+    </details>
   </div>
 </div>
 {% endblock %}

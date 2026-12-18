@@ -324,13 +324,33 @@
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-copy]");
     if (!b) return;
-    try {
-      await navigator.clipboard.writeText(b.dataset.copy);
-      b.classList.add("is-done");
-      const use = b.querySelector("use");
-      use && use.setAttribute("href", "#i-check");
-      setTimeout(() => { b.classList.remove("is-done"); use && use.setAttribute("href", "#i-copy"); }, 1200);
-    } catch (_) { toast(b.dataset.copy, "info"); }
+    const text = b.dataset.copy;
+    // the clipboard API, then the old selection trick (some in-app browsers), then show the text to copy by hand
+    const copied = await navigator.clipboard.writeText(text).then(() => true, () => {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.appendChild(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      area.remove();
+      return ok;
+    });
+    if (!copied) { toast(text, "info"); return; }
+    b.classList.add("is-done");
+    const use = b.querySelector("use");
+    use && use.setAttribute("href", "#i-check");
+    const label = b.querySelector("[data-copy-label]");
+    const before = label && label.textContent;
+    if (label) label.textContent = label.dataset.copyLabel;
+    if (b.dataset.copyNote) toast(b.dataset.copyNote);
+    setTimeout(() => {
+      b.classList.remove("is-done");
+      use && use.setAttribute("href", "#i-copy");
+      if (label) label.textContent = before;
+    }, 2000);
   });
 
   /* ---------- gallery ---------- */

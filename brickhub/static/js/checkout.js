@@ -30,6 +30,19 @@
   syncDelivery();
   syncAccount();
 
+  // one press, one order: the buttons lock while the order is being placed (the server also refuses a repeat)
+  let sending = false;
+  form.addEventListener("submit", (e) => {
+    if (sending) { e.preventDefault(); return; }
+    sending = true;
+    form.querySelectorAll("[data-confirm-order]").forEach((b) => { b.classList.add("is-loading"); b.setAttribute("aria-disabled", "true"); });
+  });
+  // a page restored from the back/forward cache must be usable again
+  window.addEventListener("pageshow", () => {
+    sending = false;
+    form.querySelectorAll("[data-confirm-order]").forEach((b) => { b.classList.remove("is-loading"); b.removeAttribute("aria-disabled"); });
+  });
+
   if (!live) return;
 
   function autocomplete(wrapper, fetcher, onPick) {

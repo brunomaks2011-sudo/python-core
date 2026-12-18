@@ -1,0 +1,27 @@
+{% extends "panel/base.html" %}
+{% block title %}Telegram і самовивіз{% endblock %}
+{% block heading %}Telegram і самовивіз{% endblock %}
+{% block actions %}<a class="btn btn-ghost" href="{% url 'panel:orders' %}">До замовлень</a>{% endblock %}
+{% block content %}
+<div class="pgrid c21">
+  <form method="post" class="pcard stack">{% csrf_token %}
+    <h2>Оплата через Telegram</h2>
+    {% include "partials/field.html" with field=form.telegram_username %}
+    {% if place.telegram %}<p style="margin:0;font-size:14px">Покупці бачать кнопку, що веде на <a class="link" href="{{ place.telegram_url }}" target="_blank" rel="noopener">{{ place.telegram_url }}</a></p>{% endif %}
+    <h2 style="margin-top:10px">Самовивіз</h2>
+    {% include "partials/field.html" with field=form.pickup_address %}
+    {% include "partials/field.html" with field=form.pickup_note %}
+    <button class="btn btn-primary" type="submit">Зберегти</button>
+  </form>
+  <section class="pcard">
+    <h2>Як це працює</h2>
+    <ol class="how-list">
+      <li>Покупець оформлює замовлення й отримує номер, наприклад <b class="mono">#482910</b>. Замовлення одразу зберігається зі статусом «Очікує оплату», товари резервуються.</li>
+      <li>На сторінці замовлення він натискає «Написати адміністратору в Telegram» або копіює готове повідомлення з номером і сумою.</li>
+      <li>Ви вводите номер у пошуку замовлень, перевіряєте товари й суму та пишете покупцю, як оплатити.</li>
+      <li>Коли гроші надійшли, натисніть «Підтвердити оплату»: замовлення стане «Оплаченим», а покупець побачить це на сторінці замовлення.</li>
+    </ol>
+    <p class="muted" style="font-size:13px;margin:0">Сайт не пише в Telegram сам і не підтверджує оплату без вас.</p>
+  </section>
+</div>
+{% endblock %}

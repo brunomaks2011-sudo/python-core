@@ -7,7 +7,7 @@ from django.db.models import Case, Q, When
 from cart.models import PromoCode
 from catalog.images import validate_image_file
 from catalog.models import Category, category_tree, Color, Element, LegoSet, Minifigure, Part, Product, Theme
-from orders.models import Order
+from orders.models import Order, OrderSettings
 
 from catalog.item_info import element_for, known_part, new_minifig_info, new_part_info, new_set_info
 
@@ -374,6 +374,24 @@ class OrderStatusForm(forms.Form):
     status = forms.ChoiceField(label="Новий статус", choices=Order.STATUSES)
     note = forms.CharField(label="Коментар (бачить покупець)", required=False, max_length=500)
     notify = forms.BooleanField(label="Надіслати лист покупцю", required=False, initial=True)
+
+
+class OrderSettingsForm(forms.ModelForm):
+    class Meta:
+        model = OrderSettings
+        fields = ["telegram_username", "pickup_address", "pickup_note"]
+        widgets = {"telegram_username": forms.TextInput(attrs={"placeholder": "brickhub_admin", "autocapitalize": "none",
+                                                               "autocomplete": "off", "spellcheck": "false"})}
+
+    def clean_telegram_username(self):
+        """«@name», «t.me/name» or a full link all come down to the username Telegram checks."""
+        import re
+
+        value = (self.cleaned_data.get("telegram_username") or "").strip()
+        value = re.sub(r"^(https?://)?(www\.)?(t\.me|telegram\.me)/", "", value, flags=re.I).lstrip("@").strip("/ ")
+        if value and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", value):
+            raise forms.ValidationError("Username Telegram — 5–32 латинські літери, цифри або «_», починається з літери")
+        return value
 
 
 class OrderMetaForm(forms.ModelForm):

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.core.cache import cache
+from django.utils.functional import SimpleLazyObject
 
 NAV_CACHE_KEY = "nav:v1"
 
@@ -38,5 +39,12 @@ def get_nav() -> dict:
     return nav
 
 
+def _order_settings():
+    from orders.models import OrderSettings
+
+    return OrderSettings.get()
+
+
 def shop(request):
-    return {"SHOP": settings.SHOP, "nav": get_nav()}
+    # the administrator's Telegram and the pickup point, read only by the pages that show them
+    return {"SHOP": settings.SHOP, "nav": get_nav(), "place": SimpleLazyObject(_order_settings)}

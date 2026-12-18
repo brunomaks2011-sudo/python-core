@@ -1,0 +1,22 @@
+{% load shop_tags %}{# How the buyer pays: write to the administrator in Telegram. Needs `order` and `place`. #}
+<section class="tg-card" aria-labelledby="tg-title">
+  <h2 id="tg-title">Для завершення оформлення та оплати вашого замовлення необхідно написати адміністратору в Telegram</h2>
+  <ol class="tg-steps">
+    <li><span>1</span>Напишіть адміністратору номер замовлення</li>
+    <li><span>2</span>Він підкаже, як оплатити {{ order.total|uah }}</li>
+    <li><span>3</span>Після оплати ми зберемо й відправимо замовлення</li>
+  </ol>
+  {% if place.telegram %}
+    <a class="btn-tg" href="{{ place.telegram_url }}" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>НАПИСАТИ АДМІНІСТРАТОРУ В TELEGRAM</a>
+    <p class="tg-user">Telegram адміністратора: <a href="{{ place.telegram_url }}" target="_blank" rel="noopener"><b>@{{ place.telegram }}</b></a></p>
+  {% else %}
+    <p class="tg-user">Адміністратор зв'яжеться з вами за номером <b>{{ order.phone }}</b>.</p>
+  {% endif %}
+  <div class="tg-message">
+    <span class="tg-message-label">Готове повідомлення</span>
+    <p id="pay-message">{{ order.payment_message }}</p>
+    <button type="button" class="btn btn-line" data-copy="{{ order.payment_message }}" data-copy-note="Повідомлення скопійовано: вставте його в чат з адміністратором">
+      <svg class="ic"><use href="#i-copy"/></svg><span data-copy-label="Скопійовано">Скопіювати повідомлення</span>
+    </button>
+  </div>
+</section>

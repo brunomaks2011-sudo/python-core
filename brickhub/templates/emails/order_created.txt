@@ -1,9 +1,11 @@
-Дякуємо за замовлення {{ order.number }}.
-
+Дякуємо за замовлення №{{ order.number }}.
+{% if order.is_telegram_payment and not order.is_paid %}
+Щоб оплатити, напишіть адміністратору в Telegram{% if place.telegram %} @{{ place.telegram }} ({{ place.telegram_url }}){% endif %}:
+«{{ order.payment_message }}»
+{% endif %}
 Доставка: {{ order.get_delivery_method_display }} — {{ order.delivery_summary }}
-Оплата: {{ order.get_payment_method_display }}
 
 {% include "emails/_items.txt" %}
-Статус замовлення: {{ link }}
+Замовлення: {{ link }}
 
 — {{ shop.NAME }}

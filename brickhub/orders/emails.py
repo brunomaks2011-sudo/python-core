@@ -15,6 +15,7 @@ def _site(path: str) -> str:
 
 
 def _send(subject, template, context, recipients):
+    recipients = [r for r in recipients or [] if r]  # the buyer's e-mail is optional
     if not recipients:
         return
     try:
@@ -29,7 +30,9 @@ def send_new_order_emails(order_id: int):
 
     order = Order.objects.prefetch_related("items").get(pk=order_id)
     link = _site(reverse("orders:success", args=[order.number]) + f"?t={order.access_token}")
-    ctx = {"order": order, "link": link, "shop": settings.SHOP}
+    from .models import OrderSettings
+
+    ctx = {"order": order, "link": link, "shop": settings.SHOP, "place": OrderSettings.get()}
     _send(f"Замовлення {order.number} прийнято — {settings.SHOP['NAME']}", "order_created", ctx, [order.email])
     admin_link = _site(reverse("panel:order_detail", args=[order.pk]))
     _send(f"Нове замовлення {order.number} на {order.total} ₴", "order_admin",

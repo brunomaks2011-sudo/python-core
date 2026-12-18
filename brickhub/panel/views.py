@@ -29,8 +29,8 @@ from catalog.media import catalogue_pictures
 from catalog.item_info import element_for, known_part, lego_numbers, new_minifig_info, new_part_info, new_set_info
 from catalog.images import photos_to_process, remove_photo_background, restore_photo_background
 from catalog.notifications import notify_back_in_stock
-from orders.models import Order, OrderItem
-from orders.services import change_status
+from orders.models import Order, OrderItem, OrderSettings
+from orders.services import ACTIONS, ActionError, allowed_actions, apply_action, change_status
 
 from . import forms as pf
 from .owners import owner_people, sales_by_owner, split_order
@@ -620,40 +620,80 @@ def catalog_lookup(request):
 # ---------------------------------------------------------------------------
 # Orders
 # ---------------------------------------------------------------------------
+# what the order tabs show: the shop's stages, not every stored status
+ORDER_TABS = [
+    ("", "Усі", Q()),
+    ("new", "Нові", Q(viewed_at__isnull=True)),
+    ("awaiting", "Очікують оплату", Q(status__in=[Order.STATUS_NEW, Order.STATUS_AWAITING_PAYMENT,
+                                                 Order.STATUS_CONFIRMED]) & ~Q(payment_status="paid")),
+    ("paid", "Оплачені", Q(status__in=[Order.STATUS_PAID, Order.STATUS_ASSEMBLING]) |
+     (Q(status__in=[Order.STATUS_NEW, Order.STATUS_CONFIRMED]) & Q(payment_status="paid"))),
+    ("shipped", "Відправлені", Q(status__in=[Order.STATUS_SHIPPED, Order.STATUS_DELIVERED])),
+    ("completed", "Завершені", Q(status=Order.STATUS_COMPLETED)),
+    ("cancelled", "Скасовані", Q(status__in=[Order.STATUS_CANCELLED, Order.STATUS_RETURNED])),
+]
+
+
 @staff_required
 def order_list(request):
-    qs = Order.objects.annotate(n_items=Sum("items__quantity")).order_by("-created_at")
-    q = request.GET.get("q", "").strip()
-    if q:
-        qs = qs.filter(Q(number__icontains=q) | Q(phone__icontains=q) | Q(email__icontains=q) |
-                       Q(last_name__icontains=q) | Q(tracking_number__icontains=q))
-    status = request.GET.get("status", "")
-    if status:
-        qs = qs.filter(status=status)
-    payment = request.GET.get("payment", "")
-    if payment:
-        qs = qs.filter(payment_method=payment)
+    raw = request.GET.get("q", "").strip()
+    number = Order.clean_number(raw)
+    # «#482910» (or the number as it was sent in Telegram) opens that order straight away
+    if number:
+        exact = Order.objects.filter(number__iexact=number).first()
+        if exact:
+            return redirect("panel:order_detail", pk=exact.pk)
+    tab = request.GET.get("tab", "")
+    tabs = dict((key, cond) for key, _, cond in ORDER_TABS)
+    if tab not in tabs:
+        tab = ""
+    base = Order.objects.all()
     date_from, date_to = request.GET.get("from", ""), request.GET.get("to", "")
     if date_from:
-        qs = qs.filter(created_at__date__gte=date_from)
+        base = base.filter(created_at__date__gte=date_from)
     if date_to:
-        qs = qs.filter(created_at__date__lte=date_to)
+        base = base.filter(created_at__date__lte=date_to)
+    if raw:
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        found = (Q(number__icontains=number or raw) | Q(email__icontains=raw) | Q(last_name__icontains=raw) |
+                 Q(first_name__icontains=raw) | Q(tracking_number__icontains=raw))
+        if len(digits) >= 5:
+            found |= Q(phone__icontains=digits[-9:])
+        base = base.filter(found)
+    counts = base.aggregate(**{key or "all": Count("id", filter=cond) for key, _, cond in ORDER_TABS})
+    qs = base.filter(tabs[tab]).annotate(n_items=Sum("items__quantity")).order_by("-created_at")
     page = _page(request, qs, 40)
     return render(request, "panel/orders.html", {
-        "page": page, "q": q, "status": status, "payment": payment, "date_from": date_from, "date_to": date_to,
-        "statuses": Order.STATUSES, "payments": Order.PAYMENT_METHODS, "section": "orders",
+        "page": page, "q": raw, "tab": tab, "date_from": date_from, "date_to": date_to, "section": "orders",
+        "tabs": [(key, label, counts[key or "all"]) for key, label, _ in ORDER_TABS],
+        "place": OrderSettings.get(),
     })
 
 
 @staff_required
 def order_detail(request, pk):
-    order = get_object_or_404(Order.objects.prefetch_related("items__product__inventory", "events__created_by",
-                                                             "payments"), pk=pk)
+    order = get_object_or_404(Order.objects.prefetch_related("items__product__inventory", "items__product__images",
+                                                             "events__created_by", "payments"), pk=pk)
+    if order.viewed_at is None:
+        # the first look by the shop: the order stops being «new»
+        Order.objects.filter(pk=order.pk, viewed_at__isnull=True).update(viewed_at=timezone.now())
     status_form = pf.OrderStatusForm(initial={"status": order.status})
     people = {p["pk"]: p for p in owner_people()}
     owner_totals = [{"person": people.get(key), "owner_id": key, **data} for key, data in split_order(order).items()]
     meta_form = pf.OrderMetaForm(instance=order)
     if request.method == "POST":
+        if request.POST.get("form") == "action":
+            action = request.POST.get("action", "")
+            try:
+                apply_action(order, action, by=request.user)
+            except ActionError as exc:
+                messages.error(request, str(exc))
+            else:
+                done = {"pay": "Оплату підтверджено, замовлення оплачене", "assemble": "Замовлення збирається",
+                        "ship": "Позначено як відправлене", "complete": "Замовлення завершене",
+                        "cancel": "Замовлення скасоване, товари повернуто на склад"}
+                messages.success(request, done.get(action, "Готово"))
+            return redirect("panel:order_detail", pk=order.pk)
         if request.POST.get("form") == "status":
             status_form = pf.OrderStatusForm(request.POST)
             if status_form.is_valid():
@@ -675,8 +715,20 @@ def order_detail(request, pk):
                 return redirect("panel:order_detail", pk=order.pk)
     return render(request, "panel/order_detail.html", {
         "order": order, "status_form": status_form, "meta_form": meta_form, "section": "orders",
-        "owner_totals": owner_totals,
+        "owner_totals": owner_totals, "actions": [(a, ACTIONS[a]) for a in allowed_actions(order)],
+        "place": OrderSettings.get(),
     })
+
+
+@staff_required
+def order_settings(request):
+    obj = OrderSettings.objects.filter(pk=1).first() or OrderSettings(pk=1)
+    form = pf.OrderSettingsForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Налаштування збережено")
+        return redirect("panel:order_settings")
+    return render(request, "panel/order_settings.html", {"form": form, "section": "orders", "place": obj})
 
 
 @staff_required

@@ -1,6 +1,7 @@
 {% extends "emails/_base.html" %}
 {% block body %}<h2 style="margin:0 0 8px">Дякуємо за замовлення</h2>
-<p>Замовлення <b>{{ order.number }}</b> прийнято. Менеджер зв'яжеться з вами для підтвердження.</p>
-<p style="color:#6e6e6e;font-size:14px">{{ order.get_delivery_method_display }}: {{ order.delivery_summary }}<br>Оплата: {{ order.get_payment_method_display }}</p>
+<p>Замовлення <b>№{{ order.number }}</b> оформлено й чекає на оплату.</p>
+{% if order.is_telegram_payment and not order.is_paid %}<p style="background:#e8f1fb;border-radius:12px;padding:14px 16px">Щоб оплатити, напишіть адміністратору в Telegram{% if place.telegram %} <a href="{{ place.telegram_url }}" style="color:#0a63c9;font-weight:700">@{{ place.telegram }}</a>{% endif %}:<br><b>«{{ order.payment_message }}»</b></p>{% endif %}
+<p style="color:#6e6e6e;font-size:14px">{{ order.get_delivery_method_display }}: {{ order.delivery_summary }}</p>
 {% include "emails/_items.html" %}
-<p><a href="{{ link }}" style="display:inline-block;background:#111111;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:700">Переглянути замовлення</a></p>{% endblock %}
+<p><a href="{{ link }}" style="display:inline-block;background:#0a63c9;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-weight:700">Переглянути замовлення</a></p>{% endblock %}

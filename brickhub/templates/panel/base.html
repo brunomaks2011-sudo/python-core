@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load panel_tags static %}<!doctype html>
 <html lang="uk">
 <head>
   <meta charset="utf-8">
@@ -17,7 +17,7 @@
     <nav class="pl-nav">
       <span class="pl-group">Продажі</span>
       <a href="{% url 'panel:dashboard' %}" class="{% if section == 'dashboard' %}is-active{% endif %}"><svg class="ic"><use href="#i-chart"/></svg>Статистика</a>
-      <a href="{% url 'panel:orders' %}" class="{% if section == 'orders' %}is-active{% endif %}"><svg class="ic"><use href="#i-box"/></svg>Замовлення</a>
+      {% new_orders_count as n_new %}<a href="{% url 'panel:orders' %}" class="{% if section == 'orders' %}is-active{% endif %}"><svg class="ic"><use href="#i-box"/></svg>Замовлення{% if n_new %}<span class="nav-count" title="Нові, ще не відкриті">{{ n_new }}</span>{% endif %}</a>
       <a href="{% url 'panel:crud_list' 'promo' %}" class="{% if section == 'promo' %}is-active{% endif %}"><svg class="ic"><use href="#i-tag"/></svg>Промокоди</a>
       <span class="pl-group">Асортимент</span>
       <a href="{% url 'panel:products' %}" class="{% if section == 'products' %}is-active{% endif %}"><svg class="ic"><use href="#i-layers"/></svg>Товари і склад</a>

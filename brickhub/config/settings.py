@@ -236,6 +236,8 @@ SHOP = {
     # Orders at or above this sum ship for free (the shop pays the carrier). 0 disables it.
     "FREE_DELIVERY_FROM": int(env("SHOP_FREE_DELIVERY_FROM", "2500")),
     "ORDER_NOTIFY_EMAILS": env_list("SHOP_ORDER_NOTIFY_EMAILS"),
+    # the administrator buyers write to in Telegram to pay; the panel setting (Замовлення → Налаштування) wins
+    "TELEGRAM_ADMIN": env("SHOP_TELEGRAM_ADMIN", "").lstrip("@"),
     "LOW_STOCK_THRESHOLD": int(env("SHOP_LOW_STOCK_THRESHOLD", "3")),
     # uploaded product photos lose a plain background automatically (the photo with it is kept)
     "REMOVE_PHOTO_BACKGROUND": env_bool("SHOP_REMOVE_PHOTO_BACKGROUND", True),

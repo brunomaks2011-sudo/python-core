@@ -20,7 +20,7 @@ from .factories import base_catalog, part_product, set_product
 
 CHECKOUT = {
     "first_name": "Іван", "last_name": "Петренко", "phone": "067 123 45 67", "email": "ivan@example.com",
-    "delivery_method": "np_warehouse", "city": "Київ", "np_warehouse": "Відділення №1", "payment_method": "cod",
+    "delivery_method": "np_warehouse", "city": "Київ", "np_warehouse": "Відділення №1",
     "agree": "on",
 }
 
@@ -53,7 +53,8 @@ class CheckoutTests(TestCase):
         self.assertEqual(order.phone, "+380671234567")
         self.assertEqual(order.subtotal, Decimal("9059.00"))
         self.assertEqual(order.delivery_cost, Decimal("0"))  # above the free delivery threshold
-        self.assertEqual(order.status, Order.STATUS_NEW)
+        self.assertEqual(order.status, Order.STATUS_AWAITING_PAYMENT)
+        self.assertEqual(order.payment_method, Order.PAYMENT_TELEGRAM)
         self.assertEqual(Inventory.objects.get(product=self.part).quantity, 40)
         self.assertEqual(Inventory.objects.get(product=self.xwing).quantity, 1)
         self.assertEqual(order.items.count(), 2)
@@ -85,17 +86,20 @@ class CheckoutTests(TestCase):
         r = self.client.post(reverse("cart:promo"), {"code": "BIG"}, follow=True)
         self.assertContains(r, "Промокод діє для замовлень від")
 
-    def test_card_payment_unavailable_without_keys(self):
+    def test_payment_choice_from_the_browser_is_ignored(self):
+        # the checkout offers no payment choice: a card or "paid" sent by hand changes nothing
         self.add(self.part, 1)
-        r = self.client.post(reverse("orders:checkout"), dict(CHECKOUT, payment_method="card"))
-        self.assertEqual(r.status_code, 200)
-        self.assertFalse(Order.objects.exists())
+        self.client.post(reverse("orders:checkout"), dict(CHECKOUT, payment_method="card", payment_status="paid",
+                                                          status="paid"))
+        order = Order.objects.get()
+        self.assertEqual((order.payment_method, order.payment_status, order.status),
+                         (Order.PAYMENT_TELEGRAM, "pending", Order.STATUS_AWAITING_PAYMENT))
 
     def test_ukrposhta_requires_postal_code(self):
         self.add(self.part, 1)
         r = self.client.post(reverse("orders:checkout"), dict(CHECKOUT, delivery_method="ukrposhta",
                                                                address="вул. Хрещатик, 1", postal_code="12"))
-        self.assertContains(r, "Індекс складається з 5 цифр")
+        self.assertContains(r, "Індекс відділення складається з 5 цифр")
 
     def test_quick_order_parsing(self):
         r = self.client.get(reverse("cart:quick_order"), {"lines": "3001 5 3\n3001 Purpleish 2\n99999 1"})
