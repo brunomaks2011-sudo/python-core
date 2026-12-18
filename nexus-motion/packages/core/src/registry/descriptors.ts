@@ -1,0 +1,122 @@
+/**
+ * Descriptor-level registries. Descriptors describe *what* a layer type, effect or
+ * 3D object exposes (properties, defaults, ranges, UI grouping). Implementations
+ * (PixiJS filters, Three.js meshes) live in @nexus/engine and are registered
+ * separately, so plugins can contribute both halves through the same SDK.
+ */
+import type { AssetKind, Effect, Layer, PropValue, ValueType } from '../model/types';
+
+export interface PropertyDescriptor {
+  key: string;
+  label: string;
+  type: ValueType;
+  default: PropValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  /** Slider range hint when there is no hard limit. */
+  softMin?: number;
+  softMax?: number;
+  unit?: string;
+  /** Show value * 100 with a % sign (opacity, scale...). */
+  display?: 'percent';
+  options?: Array<{ value: string; label: string }>;
+  animatable?: boolean;
+  group?: string;
+  hidden?: boolean;
+  /** Visible only when the predicate over current static values returns true. */
+  showIf?: (values: Record<string, PropValue>) => boolean;
+  description?: string;
+  assetKinds?: AssetKind[];
+  multiline?: boolean;
+  /** Not baked into GPU programs each frame; changing it rebuilds the effect (e.g. glow distance). */
+  structural?: boolean;
+}
+
+export function isAnimatableDescriptor(d: PropertyDescriptor): boolean {
+  if (d.animatable !== undefined) return d.animatable;
+  return !['code', 'asset', 'font', 'layer', 'enum', 'boolean', 'string', 'text'].includes(d.type);
+}
+
+export interface LayerTypeDescriptor {
+  type: Layer['type'];
+  label: string;
+  /** lucide icon name used by the UI */
+  icon: string;
+  description: string;
+  /** Has visual output in the composition. */
+  visual: boolean;
+  /** Supports effects / masks. */
+  effects: boolean;
+  masks: boolean;
+  props: PropertyDescriptor[];
+  /** Extra props computed from current layer state (e.g. shader uniforms). */
+  dynamicProps?: (layer: Layer) => PropertyDescriptor[];
+}
+
+export interface EffectDescriptor {
+  type: string;
+  name: string;
+  category: string;
+  description?: string;
+  params: PropertyDescriptor[];
+  dynamicParams?: (effect: Effect) => PropertyDescriptor[];
+  /** Search keywords for the effects browser and the AI. */
+  keywords?: string[];
+}
+
+export class Registry<T extends { [k: string]: unknown }> {
+  private items = new Map<string, T>();
+  private listeners = new Set<() => void>();
+  constructor(private readonly keyOf: (item: T) => string) {}
+  register(item: T): () => void {
+    this.items.set(this.keyOf(item), item);
+    this.emit();
+    return () => {
+      this.items.delete(this.keyOf(item));
+      this.emit();
+    };
+  }
+  get(key: string): T | undefined {
+    return this.items.get(key);
+  }
+  has(key: string): boolean {
+    return this.items.has(key);
+  }
+  all(): T[] {
+    return [...this.items.values()];
+  }
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  private emit() {
+    for (const l of this.listeners) l();
+  }
+}
+
+export const layerTypeRegistry = new Registry<LayerTypeDescriptor & { [k: string]: unknown }>((d) => d.type);
+export const effectRegistry = new Registry<EffectDescriptor & { [k: string]: unknown }>((d) => d.type);
+
+/** Helpers to declare descriptors tersely. */
+export const P = {
+  num: (key: string, label: string, def: number, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'number', default: def, ...extra }),
+  angle: (key: string, label: string, def: number, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'angle', default: def, unit: '°', step: 1, ...extra }),
+  pct: (key: string, label: string, def: number, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'number', default: def, display: 'percent', min: 0, max: 1, step: 0.01, ...extra }),
+  vec2: (key: string, label: string, def: [number, number], extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'vec2', default: def, ...extra }),
+  vec3: (key: string, label: string, def: [number, number, number], extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'vec3', default: def, ...extra }),
+  color: (key: string, label: string, def: string, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'color', default: def, ...extra }),
+  bool: (key: string, label: string, def: boolean, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'boolean', default: def, ...extra }),
+  str: (key: string, label: string, def: string, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'string', default: def, ...extra }),
+  text: (key: string, label: string, def: string, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'text', default: def, multiline: true, ...extra }),
+  enum: (key: string, label: string, def: string, options: Array<string | [string, string]>, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({
+    key,
+    label,
+    type: 'enum',
+    default: def,
+    options: options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : { value: o, label: o.charAt(0).toUpperCase() + o.slice(1) })),
+    ...extra,
+  }),
+  asset: (key: string, label: string, kinds: AssetKind[], extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'asset', default: '', assetKinds: kinds, ...extra }),
+  code: (key: string, label: string, def: string, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'code', default: def, animatable: false, ...extra }),
+};

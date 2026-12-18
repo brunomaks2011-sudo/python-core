@@ -1,0 +1,252 @@
+/**
+ * Lookups and property-path addressing.
+ *
+ * Property paths (stable across renames, used by the timeline, scripts, expressions
+ * and script overrides):
+ *   transform.<key>            layer.transform[key]
+ *   props.<key>                layer.props[key]
+ *   effects.<effectId>.<param> layer.effects[i].params[param]
+ *   masks.<maskId>.<field>     field ∈ path | feather | opacity
+ *   objects.<objectId>.<key>   scene3d object property
+ *   timeRemap                  layer.timeRemap
+ */
+import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, Project, ValueType } from './types';
+import { effectParamDescriptors } from '../registry/effects';
+import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
+import { object3DDescriptors } from '../registry/objects3d';
+import type { PropertyDescriptor } from '../registry/descriptors';
+
+export function findComposition(project: Project, id: string | null | undefined): Composition | undefined {
+  if (!id) return undefined;
+  return project.compositions.find((c) => c.id === id);
+}
+
+export function findLayer(comp: Composition, id: string | null | undefined): Layer | undefined {
+  if (!id) return undefined;
+  return comp.layers.find((l) => l.id === id);
+}
+
+export function findLayerAnywhere(project: Project, id: string): { comp: Composition; layer: Layer } | undefined {
+  for (const comp of project.compositions) {
+    const layer = comp.layers.find((l) => l.id === id);
+    if (layer) return { comp, layer };
+  }
+  return undefined;
+}
+
+export function findLayerByName(comp: Composition, name: string): Layer | undefined {
+  return comp.layers.find((l) => l.name === name);
+}
+
+export interface ParsedPath {
+  kind: 'transform' | 'props' | 'effects' | 'masks' | 'objects' | 'timeRemap';
+  ownerId?: string;
+  key: string;
+}
+
+export function parsePropPath(path: string): ParsedPath | null {
+  const parts = path.split('.');
+  switch (parts[0]) {
+    case 'transform':
+    case 'props':
+      return parts.length === 2 ? { kind: parts[0], key: parts[1] } : null;
+    case 'effects':
+    case 'masks':
+    case 'objects':
+      return parts.length === 3 ? { kind: parts[0], ownerId: parts[1], key: parts[2] } : null;
+    case 'timeRemap':
+      return { kind: 'timeRemap', key: 'timeRemap' };
+    default:
+      return null;
+  }
+}
+
+export function getProp(layer: Layer, path: string): AnimProp | undefined {
+  const p = parsePropPath(path);
+  if (!p) return undefined;
+  switch (p.kind) {
+    case 'transform':
+      return layer.transform[p.key];
+    case 'props':
+      return layer.props[p.key];
+    case 'effects':
+      return layer.effects.find((e) => e.id === p.ownerId)?.params[p.key];
+    case 'masks': {
+      const m = layer.masks.find((x) => x.id === p.ownerId);
+      if (!m) return undefined;
+      return (m as unknown as Record<string, AnimProp>)[p.key];
+    }
+    case 'objects':
+      return layer.objects?.find((o) => o.id === p.ownerId)?.props[p.key];
+    case 'timeRemap':
+      return layer.timeRemap ?? undefined;
+  }
+}
+
+/** Mutable access for immer drafts. Creates the transform/props entry if missing. */
+export function getPropForEdit(layer: Layer, path: string, create?: () => AnimProp): AnimProp | undefined {
+  const p = parsePropPath(path);
+  if (!p) return undefined;
+  const ensure = (rec: Record<string, AnimProp>) => {
+    if (!rec[p.key] && create) rec[p.key] = create();
+    return rec[p.key];
+  };
+  switch (p.kind) {
+    case 'transform':
+      return ensure(layer.transform);
+    case 'props':
+      return ensure(layer.props);
+    case 'effects': {
+      const e = layer.effects.find((x) => x.id === p.ownerId);
+      return e ? ensure(e.params) : undefined;
+    }
+    case 'masks': {
+      const m = layer.masks.find((x) => x.id === p.ownerId);
+      return m ? (m as unknown as Record<string, AnimProp>)[p.key] : undefined;
+    }
+    case 'objects': {
+      const o = layer.objects?.find((x) => x.id === p.ownerId);
+      return o ? ensure(o.props) : undefined;
+    }
+    case 'timeRemap':
+      return layer.timeRemap ?? undefined;
+  }
+}
+
+const MASK_DESCRIPTORS: Record<string, PropertyDescriptor> = {
+  path: { key: 'path', label: 'Mask Path', type: 'path', default: { closed: true, vertices: [] } },
+  feather: { key: 'feather', label: 'Mask Feather', type: 'number', default: 0, min: 0, unit: 'px' },
+  opacity: { key: 'opacity', label: 'Mask Opacity', type: 'number', default: 1, min: 0, max: 1, display: 'percent' },
+};
+
+const TIME_REMAP_DESCRIPTOR: PropertyDescriptor = { key: 'timeRemap', label: 'Time Remap', type: 'number', default: 0, unit: 's', min: 0 };
+
+export function getPropDescriptor(layer: Layer, path: string): PropertyDescriptor | undefined {
+  const p = parsePropPath(path);
+  if (!p) return undefined;
+  switch (p.kind) {
+    case 'transform':
+      return TRANSFORM_PROPS.find((d) => d.key === p.key);
+    case 'props':
+      return layerPropDescriptors(layer).find((d) => d.key === p.key);
+    case 'effects': {
+      const e = layer.effects.find((x) => x.id === p.ownerId);
+      return e ? effectParamDescriptors(e).find((d) => d.key === p.key) : undefined;
+    }
+    case 'masks':
+      return MASK_DESCRIPTORS[p.key];
+    case 'objects': {
+      const o = layer.objects?.find((x) => x.id === p.ownerId);
+      return o ? object3DDescriptors(o.kind).find((d) => d.key === p.key) : undefined;
+    }
+    case 'timeRemap':
+      return TIME_REMAP_DESCRIPTOR;
+  }
+}
+
+export function getPropType(layer: Layer, path: string): ValueType {
+  return getPropDescriptor(layer, path)?.type ?? 'number';
+}
+
+export interface PropEntry {
+  path: string;
+  prop: AnimProp;
+  descriptor: PropertyDescriptor;
+  /** Group label shown in the timeline/inspector. */
+  group: string;
+}
+
+/** Enumerate every animatable property of a layer in display order. */
+export function listLayerProps(layer: Layer): PropEntry[] {
+  const out: PropEntry[] = [];
+  for (const d of TRANSFORM_PROPS) {
+    const prop = layer.transform[d.key];
+    if (!prop) continue;
+    if (d.key === 'position' && layer.separatePosition) continue;
+    out.push({ path: `transform.${d.key}`, prop, descriptor: d, group: 'Transform' });
+  }
+  if (layer.separatePosition) {
+    for (const k of ['positionX', 'positionY']) {
+      const prop = layer.transform[k];
+      const d = TRANSFORM_PROPS.find((x) => x.key === k);
+      if (prop && d) out.push({ path: `transform.${k}`, prop, descriptor: { ...d, hidden: false }, group: 'Transform' });
+    }
+  }
+  for (const d of layerPropDescriptors(layer)) {
+    const prop = layer.props[d.key];
+    if (prop) out.push({ path: `props.${d.key}`, prop, descriptor: d, group: d.group ?? 'Contents' });
+  }
+  for (const m of layer.masks) {
+    for (const k of ['path', 'feather', 'opacity'] as const) out.push({ path: `masks.${m.id}.${k}`, prop: m[k] as AnimProp, descriptor: MASK_DESCRIPTORS[k], group: `Mask: ${m.name}` });
+  }
+  for (const e of layer.effects) {
+    for (const d of effectParamDescriptors(e)) {
+      const prop = e.params[d.key];
+      if (prop) out.push({ path: `effects.${e.id}.${d.key}`, prop, descriptor: d, group: `Effect: ${e.name ?? e.type}` });
+    }
+  }
+  for (const o of layer.objects ?? []) {
+    for (const d of object3DDescriptors(o.kind)) {
+      const prop = o.props[d.key];
+      if (prop) out.push({ path: `objects.${o.id}.${d.key}`, prop, descriptor: d, group: `3D: ${o.name}` });
+    }
+  }
+  if (layer.timeRemap?.enabled) out.push({ path: 'timeRemap', prop: layer.timeRemap, descriptor: TIME_REMAP_DESCRIPTOR, group: 'Time' });
+  return out;
+}
+
+export function findEffect(layer: Layer, id: string): Effect | undefined {
+  return layer.effects.find((e) => e.id === id);
+}
+export function findMask(layer: Layer, id: string): Mask | undefined {
+  return layer.masks.find((m) => m.id === id);
+}
+export function findObject(layer: Layer, id: string): Object3D | undefined {
+  return layer.objects?.find((o) => o.id === id);
+}
+
+/** Layers whose output feeds a track matte (rendered off-screen, hidden in the stack). */
+export function matteSourceIds(comp: Composition): Set<string> {
+  const s = new Set<string>();
+  for (const l of comp.layers) if (l.matte?.layerId) s.add(l.matte.layerId);
+  return s;
+}
+
+/** Composition ids referenced (recursively) by a composition — used to prevent cycles. */
+export function compDependencies(project: Project, compId: string, acc = new Set<string>()): Set<string> {
+  const comp = findComposition(project, compId);
+  if (!comp) return acc;
+  for (const l of comp.layers) {
+    const src = l.source?.compositionId;
+    if (l.type === 'precomp' && src && !acc.has(src)) {
+      acc.add(src);
+      compDependencies(project, src, acc);
+    }
+  }
+  return acc;
+}
+
+export function wouldCreateCycle(project: Project, hostCompId: string, nestedCompId: string): boolean {
+  if (hostCompId === nestedCompId) return true;
+  return compDependencies(project, nestedCompId).has(hostCompId);
+}
+
+/** Group membership helpers (members are contiguous directly below their group layer). */
+export function groupMembers(comp: Composition, groupId: string): Layer[] {
+  return comp.layers.filter((l) => l.groupId === groupId);
+}
+
+export function isDescendantGroup(comp: Composition, layer: Layer, groupId: string): boolean {
+  let g = layer.groupId;
+  const guard = new Set<string>();
+  while (g && !guard.has(g)) {
+    if (g === groupId) return true;
+    guard.add(g);
+    g = findLayer(comp, g)?.groupId ?? null;
+  }
+  return false;
+}
+
+export function layerIndex(comp: Composition, id: string): number {
+  return comp.layers.findIndex((l) => l.id === id);
+}

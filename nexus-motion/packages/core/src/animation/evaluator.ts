@@ -1,0 +1,355 @@
+/**
+ * CompositionEvaluator — evaluates every animatable value of a composition at a
+ * given composition time: layer timing, time remapping, keyframes, expression
+ * results (supplied by the sandboxed expression engine), transforms with
+ * parenting, groups and the 2.5D camera.
+ *
+ * It is DOM-free and cheap to construct; the renderer builds one per frame.
+ */
+import * as M from '../math/matrix';
+import type { Mat2D } from '../math/matrix';
+import type { Vec2 } from '../math/vec';
+import { degToRad } from '../math/vec';
+import { evaluateProp, hasExpression } from './keyframes';
+import { getPropDescriptor, getPropType, findLayer } from '../model/query';
+import { layerPropDescriptors } from '../registry/layerTypes';
+import { effectParamDescriptors } from '../registry/effects';
+import { object3DDescriptors } from '../registry/objects3d';
+import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, PathValue, Project, PropValue, ValueType } from '../model/types';
+
+/** Supplies expression results (baked by the expression worker). Return undefined when unavailable. */
+export type ExpressionResolver = (compId: string, layerId: string, path: string, compTime: number) => PropValue | undefined;
+
+export interface EvaluatedTransform {
+  anchor: Vec2;
+  position: Vec2;
+  scale: Vec2;
+  rotation: number;
+  opacity: number;
+  skew: number;
+  skewAxis: number;
+  depth: number;
+}
+
+export interface EvaluatedEffect {
+  id: string;
+  type: string;
+  enabled: boolean;
+  params: Record<string, PropValue>;
+}
+
+export interface EvaluatedMask {
+  id: string;
+  mode: Mask['mode'];
+  inverted: boolean;
+  path: PathValue;
+  feather: number;
+  opacity: number;
+}
+
+export interface EvaluatedObject3D {
+  id: string;
+  kind: Object3D['kind'];
+  name: string;
+  visible: boolean;
+  parentId: string | null;
+  assetId: string | null;
+  props: Record<string, PropValue>;
+}
+
+export interface CameraState {
+  layerId: string;
+  /** View center in comp space. */
+  position: Vec2;
+  zoom: number;
+  rotation: number;
+  perspective: number;
+}
+
+export interface EvaluatorOptions {
+  expressions?: ExpressionResolver;
+}
+
+export class CompositionEvaluator {
+  private worldCache = new Map<string, Mat2D>();
+  private depthCache = new Map<string, number>();
+  private cameraCache = new Map<number, CameraState | null>();
+  private layerById: Map<string, Layer>;
+
+  constructor(
+    public readonly project: Project | null,
+    public readonly comp: Composition,
+    private readonly options: EvaluatorOptions = {},
+  ) {
+    this.layerById = new Map(comp.layers.map((l) => [l.id, l]));
+  }
+
+  layer(id: string | null | undefined): Layer | undefined {
+    return id ? this.layerById.get(id) : undefined;
+  }
+
+  /* ---------------------------------------------------------------- timing */
+
+  /** Layer-local time (keyframe time base). */
+  localTime(layer: Layer, compTime: number): number {
+    return (compTime - layer.startTime) / (layer.stretch || 1);
+  }
+
+  /** Source/content time after time remapping (video frame, precomp time, particle age...). */
+  sourceTime(layer: Layer, compTime: number): number {
+    const lt = this.localTime(layer, compTime);
+    if (layer.timeRemap?.enabled) return Number(this.evalAnim(layer, 'timeRemap', layer.timeRemap, compTime, 'number'));
+    return lt;
+  }
+
+  isActive(layer: Layer, compTime: number): boolean {
+    return compTime >= layer.inPoint && compTime < layer.outPoint;
+  }
+
+  /* ---------------------------------------------------------------- values */
+
+  private evalAnim(layer: Layer, path: string, prop: AnimProp, compTime: number, type: ValueType): PropValue {
+    if (this.options.expressions && hasExpression(prop)) {
+      const v = this.options.expressions(this.comp.id, layer.id, path, compTime);
+      if (v !== undefined) return v;
+    }
+    return evaluateProp(prop, this.localTime(layer, compTime), type);
+  }
+
+  /** Evaluate any property path of a layer. */
+  value(layer: Layer, path: string, compTime: number, fallback?: PropValue): PropValue {
+    const prop = getPropFast(layer, path);
+    if (!prop) return fallback ?? 0;
+    return this.evalAnim(layer, path, prop, compTime, getPropType(layer, path));
+  }
+
+  transform(layer: Layer, compTime: number): EvaluatedTransform {
+    const t = layer.transform;
+    const num = (k: string, d: number) => (t[k] ? Number(this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'number')) : d);
+    const vec = (k: string, d: Vec2) => (t[k] ? (this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'vec2') as Vec2) : d);
+    let position: Vec2;
+    if (layer.separatePosition && t.positionX && t.positionY) position = [num('positionX', 0), num('positionY', 0)];
+    else position = vec('position', [this.comp.width / 2, this.comp.height / 2]);
+    return {
+      anchor: vec('anchor', [0, 0]),
+      position,
+      scale: vec('scale', [1, 1]),
+      rotation: num('rotation', 0),
+      opacity: num('opacity', 1),
+      skew: num('skew', 0),
+      skewAxis: num('skewAxis', 0),
+      depth: num('depth', 0),
+    };
+  }
+
+  /** Content props evaluated (keyed by descriptor key). */
+  props(layer: Layer, compTime: number): Record<string, PropValue> {
+    const out: Record<string, PropValue> = {};
+    const descs = layerPropDescriptors(layer);
+    const typeOf = new Map(descs.map((d) => [d.key, d.type]));
+    for (const [key, prop] of Object.entries(layer.props)) {
+      out[key] = this.evalAnim(layer, `props.${key}`, prop, compTime, typeOf.get(key) ?? 'number');
+    }
+    return out;
+  }
+
+  effects(layer: Layer, compTime: number): EvaluatedEffect[] {
+    return layer.effects.map((e: Effect) => {
+      const descs = effectParamDescriptors(e);
+      const typeOf = new Map(descs.map((d) => [d.key, d.type]));
+      const params: Record<string, PropValue> = {};
+      for (const [key, prop] of Object.entries(e.params)) params[key] = this.evalAnim(layer, `effects.${e.id}.${key}`, prop, compTime, typeOf.get(key) ?? 'number');
+      return { id: e.id, type: e.type, enabled: e.enabled, params };
+    });
+  }
+
+  masks(layer: Layer, compTime: number): EvaluatedMask[] {
+    return layer.masks.map((m) => ({
+      id: m.id,
+      mode: m.mode,
+      inverted: m.inverted,
+      path: this.evalAnim(layer, `masks.${m.id}.path`, m.path, compTime, 'path') as PathValue,
+      feather: Number(this.evalAnim(layer, `masks.${m.id}.feather`, m.feather, compTime, 'number')),
+      opacity: Number(this.evalAnim(layer, `masks.${m.id}.opacity`, m.opacity, compTime, 'number')),
+    }));
+  }
+
+  objects(layer: Layer, compTime: number): EvaluatedObject3D[] {
+    return (layer.objects ?? []).map((o) => {
+      const descs = object3DDescriptors(o.kind);
+      const typeOf = new Map(descs.map((d) => [d.key, d.type]));
+      const props: Record<string, PropValue> = {};
+      for (const [key, prop] of Object.entries(o.props)) props[key] = this.evalAnim(layer, `objects.${o.id}.${key}`, prop, compTime, typeOf.get(key) ?? 'number');
+      return { id: o.id, kind: o.kind, name: o.name, visible: o.visible, parentId: o.parentId ?? null, assetId: o.assetId ?? null, props };
+    });
+  }
+
+  /* ---------------------------------------------------------------- matrices */
+
+  localMatrix(layer: Layer, compTime: number, tr = this.transform(layer, compTime)): Mat2D {
+    let m = M.translate(tr.position[0], tr.position[1]);
+    if (tr.rotation) m = M.multiply(m, M.rotation(degToRad(tr.rotation)));
+    if (tr.skew) {
+      const axis = degToRad(tr.skewAxis);
+      m = M.multiply(m, M.rotation(axis));
+      m = M.multiply(m, M.shearX(degToRad(-tr.skew)));
+      m = M.multiply(m, M.rotation(-axis));
+    }
+    m = M.multiply(m, M.scaling(tr.scale[0], tr.scale[1]));
+    if (tr.anchor[0] || tr.anchor[1]) m = M.multiply(m, M.translate(-tr.anchor[0], -tr.anchor[1]));
+    return m;
+  }
+
+  /** The layer a layer is transformed relative to: explicit parent, else its group. */
+  transformParent(layer: Layer): Layer | undefined {
+    if (layer.parentId) {
+      const p = this.layer(layer.parentId);
+      if (p) return p;
+    }
+    if (layer.groupId) return this.layer(layer.groupId);
+    return undefined;
+  }
+
+  /** Composition-space matrix of a layer including parents and groups (without camera). */
+  worldMatrix(layer: Layer, compTime: number, guard: Set<string> = new Set()): Mat2D {
+    const key = `${layer.id}@${compTime}`;
+    const hit = this.worldCache.get(key);
+    if (hit) return hit;
+    const local = this.localMatrix(layer, compTime);
+    let world = local;
+    const parent = this.transformParent(layer);
+    if (parent && !guard.has(parent.id)) {
+      guard.add(layer.id);
+      world = M.multiply(this.worldMatrix(parent, compTime, guard), local);
+    }
+    this.worldCache.set(key, world);
+    return world;
+  }
+
+  /** Accumulated 2.5D depth along the parent chain. */
+  worldDepth(layer: Layer, compTime: number, guard: Set<string> = new Set()): number {
+    const key = `${layer.id}@${compTime}`;
+    const hit = this.depthCache.get(key);
+    if (hit !== undefined) return hit;
+    let d = layer.transform.depth ? Number(this.evalAnim(layer, 'transform.depth', layer.transform.depth, compTime, 'number')) : 0;
+    const parent = this.transformParent(layer);
+    if (parent && !guard.has(parent.id)) {
+      guard.add(layer.id);
+      d += this.worldDepth(parent, compTime, guard);
+    }
+    this.depthCache.set(key, d);
+    return d;
+  }
+
+  /** Topmost active camera layer at this time. */
+  camera(compTime: number): CameraState | null {
+    if (this.cameraCache.has(compTime)) return this.cameraCache.get(compTime)!;
+    let state: CameraState | null = null;
+    for (const l of this.comp.layers) {
+      if (l.type !== 'camera' || !l.visible || !this.isActive(l, compTime)) continue;
+      const w = this.worldMatrix(l, compTime);
+      const p = this.props(l, compTime);
+      const dec = M.decompose(w);
+      state = {
+        layerId: l.id,
+        position: [w.tx, w.ty],
+        zoom: Number(p.zoom ?? 1),
+        rotation: (dec.rotation * 180) / Math.PI,
+        perspective: Number(p.perspective ?? 0),
+      };
+      break;
+    }
+    this.cameraCache.set(compTime, state);
+    return state;
+  }
+
+  /**
+   * Camera view matrix for a given depth. Returns null when the depth is behind the camera.
+   */
+  viewMatrix(compTime: number, depth: number): Mat2D | null {
+    const cam = this.camera(compTime);
+    if (!cam) return null;
+    let f = 1;
+    if (cam.perspective > 0) {
+      const denom = cam.perspective + depth;
+      if (denom <= 1e-3) return M.scaling(0, 0);
+      f = cam.perspective / denom;
+    }
+    let m = M.translate(this.comp.width / 2, this.comp.height / 2);
+    m = M.multiply(m, M.rotation(degToRad(-cam.rotation)));
+    m = M.multiply(m, M.scaling(cam.zoom * f, cam.zoom * f));
+    m = M.multiply(m, M.translate(-cam.position[0], -cam.position[1]));
+    return m;
+  }
+
+  /** Final composition-space matrix used for rendering (world + camera when applicable). */
+  renderMatrix(layer: Layer, compTime: number): Mat2D {
+    const world = this.worldMatrix(layer, compTime);
+    if (layer.type === 'adjustment' || layer.type === 'camera') return world;
+    const view = this.viewMatrix(compTime, this.worldDepth(layer, compTime));
+    return view ? M.multiply(view, world) : world;
+  }
+
+  /** Layers that should render: visible, in range, solo-aware, not a matte source, enclosing groups rendered. */
+  renderableLayers(compTime: number, matteSources: Set<string>): Layer[] {
+    const anySolo = this.comp.layers.some((l) => l.solo);
+    const ok = new Map<string, boolean>();
+    const check = (l: Layer, guard: Set<string>): boolean => {
+      const cached = ok.get(l.id);
+      if (cached !== undefined) return cached;
+      let r = !matteSources.has(l.id) && l.visible && this.isActive(l, compTime);
+      if (r && anySolo && !l.solo && l.type !== 'adjustment' && l.type !== 'group' && l.type !== 'camera') {
+        // members of a soloed group stay visible
+        let g = l.groupId ? this.layer(l.groupId) : undefined;
+        let soloed = false;
+        const seen = new Set<string>();
+        while (g && !seen.has(g.id)) {
+          if (g.solo) soloed = true;
+          seen.add(g.id);
+          g = g.groupId ? this.layer(g.groupId) : undefined;
+        }
+        r = soloed;
+      }
+      if (r && l.groupId && !guard.has(l.groupId)) {
+        const g = this.layer(l.groupId);
+        guard.add(l.id);
+        r = !!g && g.type === 'group' && check(g, guard);
+      }
+      ok.set(l.id, r);
+      return r;
+    };
+    return this.comp.layers.filter((l) => check(l, new Set()));
+  }
+}
+
+/* small fast-path property lookup (avoid parsing paths in hot loops) */
+function getPropFast(layer: Layer, path: string): AnimProp | undefined {
+  const dot = path.indexOf('.');
+  if (dot < 0) return path === 'timeRemap' ? layer.timeRemap ?? undefined : undefined;
+  const head = path.slice(0, dot);
+  const rest = path.slice(dot + 1);
+  if (head === 'transform') return layer.transform[rest];
+  if (head === 'props') return layer.props[rest];
+  const dot2 = rest.indexOf('.');
+  if (dot2 < 0) return undefined;
+  const owner = rest.slice(0, dot2);
+  const key = rest.slice(dot2 + 1);
+  if (head === 'effects') return layer.effects.find((e) => e.id === owner)?.params[key];
+  if (head === 'masks') {
+    const m = layer.masks.find((x) => x.id === owner);
+    return m ? (m as unknown as Record<string, AnimProp>)[key] : undefined;
+  }
+  if (head === 'objects') return layer.objects?.find((o) => o.id === owner)?.props[key];
+  return undefined;
+}
+
+export { getPropFast };
+
+/** Convenience: evaluate a single property of a layer in a composition at comp time. */
+export function evaluateLayerValue(comp: Composition, layerId: string, path: string, compTime: number): PropValue | undefined {
+  const layer = findLayer(comp, layerId);
+  if (!layer) return undefined;
+  const ev = new CompositionEvaluator(null, comp);
+  const d = getPropDescriptor(layer, path);
+  return ev.value(layer, path, compTime, d?.default);
+}

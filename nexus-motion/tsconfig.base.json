@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker.ImportScripts"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "useDefineForClassFields": true,
+    "types": ["vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@nexus/core": ["packages/core/src/index.ts"],
+      "@nexus/core/*": ["packages/core/src/*"],
+      "@nexus/engine": ["packages/engine/src/index.ts"],
+      "@nexus/engine/*": ["packages/engine/src/*"],
+      "@nexus/scripting": ["packages/scripting/src/index.ts"],
+      "@nexus/scripting/*": ["packages/scripting/src/*"],
+      "@nexus/ai": ["packages/ai/src/index.ts"],
+      "@nexus/ai/*": ["packages/ai/src/*"]
+    }
+  }
+}

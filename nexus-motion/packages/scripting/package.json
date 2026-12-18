@@ -1,0 +1,12 @@
+{
+  "name": "@nexus/scripting",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@nexus/core": "0.1.0",
+    "sucrase": "^3.35.0"
+  }
+}

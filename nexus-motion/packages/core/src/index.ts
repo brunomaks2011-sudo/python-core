@@ -1,0 +1,33 @@
+/**
+ * @nexus/core — the platform-independent heart of NEXUS MOTION:
+ * document model, property registries, animation math and evaluation.
+ */
+export * from './math/vec';
+export * as Mat from './math/matrix';
+export type { Mat2D } from './math/matrix';
+export * from './math/color';
+export * from './math/bezier';
+export * from './math/path';
+export * from './math/random';
+export * from './math/noise';
+
+export * from './model/types';
+export * from './model/ids';
+export * from './model/factory';
+export * from './model/query';
+
+export * from './registry/descriptors';
+export * from './registry/layerTypes';
+export * from './registry/effects';
+export * from './registry/objects3d';
+export * from './shaders/annotations';
+
+export * from './animation/easing';
+export * from './animation/interpolate';
+export * from './animation/keyframes';
+export * from './animation/evaluator';
+
+export * from './project/ops';
+export * from './project/serialize';
+
+export * from './codegen/declarative';

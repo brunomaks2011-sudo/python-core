@@ -1,0 +1,31 @@
+{
+  "name": "nexus-motion",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NEXUS MOTION — a code-first motion graphics, animation and compositing studio.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "npm run dev -w @nexus/studio",
+    "build": "npm run build -w @nexus/studio && npm run build -w @nexus/desktop",
+    "build:web": "npm run build -w @nexus/studio",
+    "start": "npm run build && electron apps/desktop",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "e2e": "node tests/e2e/run.mjs",
+    "package": "npm run build && npm run package -w @nexus/desktop"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@nexus/studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "@nexus/ai": "0.1.0",
+    "@nexus/core": "0.1.0",
+    "@nexus/engine": "0.1.0",
+    "@nexus/scripting": "0.1.0",
+    "dockview": "^4.11.0",
+    "immer": "^10.1.1",
+    "lucide-react": "^0.540.0",
+    "monaco-editor": "^0.52.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.6"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.1.0"
+  }
+}

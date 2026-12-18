@@ -1,0 +1,22 @@
+{
+  "name": "@nexus/desktop",
+  "productName": "NEXUS MOTION",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NEXUS MOTION desktop application (Electron shell)",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "package": "electron-builder --config electron-builder.yml"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  },
+  "devDependencies": {
+    "@nexus/ai": "0.1.0",
+    "@nexus/core": "0.1.0",
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.0"
+  }
+}
