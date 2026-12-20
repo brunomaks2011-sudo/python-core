@@ -1,0 +1,322 @@
+/**
+ * Macro API: scripts that edit the open project (rename, distribute, stagger, add
+ * expressions to the selection...). A macro runs in the sandbox against a private copy
+ * of the project; the host validates the returned project and commits it as one undo
+ * step, so a failing macro never leaves the project half-edited.
+ *
+ *   for (const l of selection) l.set("rotation", random(-15, 15));
+ *   comp.layers.forEach((l, i) => (l.inPoint = i * 0.1));
+ */
+import {
+  cloneLayer,
+  createComposition,
+  deleteLayers,
+  evaluateProp,
+  getPropForEdit,
+  normalizeGroups,
+  reorderLayers,
+  setLayerProp,
+  type Composition,
+  type Layer,
+  type PropValue,
+  type Project,
+} from '@nexus/core';
+import { LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
+import { coerce, describe, ScriptError } from './values';
+
+export interface MacroContext {
+  /** Private, mutable copy of the project. */
+  project: Project;
+  compId: string | null;
+  selection: string[];
+  /** Playhead (composition seconds). */
+  time: number;
+  log: (level: LogLevel, args: unknown[]) => void;
+}
+
+const MACRO_SCRIPT_ID = '__macro__';
+
+class MacroLayer extends LayerHandle {
+  constructor(
+    private readonly mb: SceneBuilder,
+    layer: Layer,
+    private readonly comp: Composition,
+    private readonly now: () => number,
+  ) {
+    super(mb, layer);
+  }
+
+  override get name(): string {
+    return this.layer.name;
+  }
+  override set name(v: string) {
+    this.layer.name = String(v);
+  }
+  get index(): number {
+    return this.comp.layers.indexOf(this.layer) + 1;
+  }
+  get inPoint(): number {
+    return this.layer.inPoint;
+  }
+  set inPoint(v: number) {
+    this.layer.inPoint = num(v, 'inPoint');
+  }
+  get outPoint(): number {
+    return this.layer.outPoint;
+  }
+  set outPoint(v: number) {
+    this.layer.outPoint = num(v, 'outPoint');
+  }
+  get startTime(): number {
+    return this.layer.startTime;
+  }
+  /** Moving the start time slides the layer (keyframes move with it). */
+  set startTime(v: number) {
+    const d = num(v, 'startTime') - this.layer.startTime;
+    this.layer.startTime += d;
+    this.layer.inPoint += d;
+    this.layer.outPoint += d;
+  }
+  get visible(): boolean {
+    return this.layer.visible;
+  }
+  set visible(v: boolean) {
+    this.layer.visible = !!v;
+  }
+  get locked(): boolean {
+    return this.layer.locked;
+  }
+  set locked(v: boolean) {
+    this.layer.locked = !!v;
+  }
+  get solo(): boolean {
+    return this.layer.solo;
+  }
+  set solo(v: boolean) {
+    this.layer.solo = !!v;
+  }
+  get shy(): boolean {
+    return !!this.layer.shy;
+  }
+  set shy(v: boolean) {
+    this.layer.shy = !!v;
+  }
+  get blendMode(): string {
+    return this.layer.blendMode;
+  }
+  set blendMode(v: string) {
+    this.mb.applyProps(this, { blendMode: v }, false);
+  }
+  get label(): string {
+    return this.layer.label ?? '';
+  }
+  set label(v: string) {
+    this.layer.label = String(v);
+  }
+  get parentLayer(): MacroLayer | null {
+    const p = this.layer.parentId ? this.comp.layers.find((l) => l.id === this.layer.parentId) : undefined;
+    return p ? new MacroLayer(this.mb, p, this.comp, this.now) : null;
+  }
+
+  /** Value at a composition time (default: the playhead). */
+  override get(prop: string, time = this.now()): unknown {
+    return super.get(prop, time);
+  }
+
+  /**
+   * Set values the way the inspector does: animated properties get a keyframe at
+   * `time` (default: the playhead), static ones change their value.
+   */
+  override set(propOrValues: string | Record<string, unknown>, value?: unknown, time?: number): this {
+    if (typeof propOrValues === 'string') this.setOne(propOrValues, value, time ?? this.now());
+    else {
+      const t = typeof value === 'number' ? value : this.now();
+      for (const [k, v] of Object.entries(propOrValues ?? {})) this.setOne(k, v, t);
+    }
+    return this;
+  }
+
+  private setOne(key: string, v: unknown, time: number): void {
+    const t = this.mb.target(this, key);
+    const prop = getPropForEdit(this.layer, t.path, () => ({ value: 0 }));
+    if (!prop) throw new ScriptError(`Cannot set "${key}"`);
+    const lt = (time - this.layer.startTime) / (this.layer.stretch || 1);
+    const mapped = t.map ? t.map(v) : v;
+    let value: PropValue;
+    if (t.component !== undefined) {
+      const cur = evaluateProp(prop, lt, t.type);
+      const vec = Array.isArray(cur) ? [...(cur as number[])] : [0, 0];
+      vec[t.component] = coerce('number', mapped, key) as number;
+      value = vec;
+    } else value = coerce(t.type, mapped, `${this.layer.name}.${key}`);
+    setLayerProp(this.layer, t.path, value, time);
+  }
+
+  /** Remove animation, keeping the value at `time`. */
+  clearKeys(prop: string, time = this.now()): this {
+    const t = this.mb.target(this, prop);
+    const p = getPropForEdit(this.layer, t.path);
+    if (p?.keyframes?.length) {
+      p.value = evaluateProp(p, (time - this.layer.startTime) / (this.layer.stretch || 1), t.type);
+      delete p.keyframes;
+    }
+    return this;
+  }
+
+  /** Remove an expression (pass null) or set one. */
+  override expression(prop: string, code: string | null = null): this {
+    if (code === null) {
+      const t = this.mb.target(this, prop);
+      const p = getPropForEdit(this.layer, t.path);
+      if (p) {
+        delete p.expression;
+        delete p.expressionEnabled;
+      }
+      return this;
+    }
+    return super.expression(prop, code);
+  }
+
+  get effects(): Array<{ id: string; type: string; name: string; enabled: boolean }> {
+    return this.layer.effects.map((e) => ({ id: e.id, type: e.type, name: e.name ?? e.type, enabled: e.enabled }));
+  }
+
+  removeEffect(idOrName: string): this {
+    this.layer.effects = this.layer.effects.filter((e) => e.id !== idOrName && e.name !== idOrName && e.type !== idOrName);
+    return this;
+  }
+
+  duplicate(): MacroLayer {
+    const copy = cloneLayer(this.layer);
+    copy.name = `${this.layer.name} copy`;
+    copy.script = null;
+    this.comp.layers.splice(this.comp.layers.indexOf(this.layer), 0, copy);
+    return new MacroLayer(this.mb, copy, this.comp, this.now);
+  }
+
+  remove(): void {
+    deleteLayers(this.comp, new Set([this.layer.id]));
+  }
+
+  /** Move to a 1-based layer index (1 = top). */
+  moveTo(index: number): this {
+    reorderLayers(this.comp, [this.layer.id], Math.max(0, Math.floor(num(index, 'index')) - 1));
+    return this;
+  }
+
+  /** Detach from the generating scene script so re-runs no longer touch it. */
+  detach(): this {
+    this.layer.script = null;
+    return this;
+  }
+}
+
+class MacroComp {
+  private readonly b: SceneBuilder;
+  constructor(
+    private readonly ctx: MacroContext,
+    readonly comp: Composition,
+  ) {
+    this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log });
+  }
+  private wrap = (l: Layer) => new MacroLayer(this.b, l, this.comp, () => this.ctx.time);
+
+  get id(): string {
+    return this.comp.id;
+  }
+  get name(): string {
+    return this.comp.name;
+  }
+  set name(v: string) {
+    this.comp.name = String(v);
+  }
+  get width(): number {
+    return this.comp.width;
+  }
+  get height(): number {
+    return this.comp.height;
+  }
+  get fps(): number {
+    return this.comp.fps;
+  }
+  set fps(v: number) {
+    this.comp.fps = Math.max(1, Math.min(240, num(v, 'fps')));
+  }
+  get duration(): number {
+    return this.comp.duration;
+  }
+  set duration(v: number) {
+    const d = Math.max(1 / this.comp.fps, num(v, 'duration'));
+    const fullWorkArea = Math.abs(this.comp.workArea[1] - this.comp.duration) < 1e-6;
+    this.comp.duration = d;
+    if (fullWorkArea || this.comp.workArea[1] > d) this.comp.workArea = [Math.min(this.comp.workArea[0], d), d];
+  }
+  get background(): string {
+    return this.comp.background;
+  }
+  set background(v: string) {
+    this.comp.background = coerce('color', v, 'background') as string;
+  }
+  /** Top-first, like the timeline. */
+  get layers(): MacroLayer[] {
+    return this.comp.layers.map(this.wrap);
+  }
+  layer(q: string | number): MacroLayer | null {
+    const l = typeof q === 'number' ? this.comp.layers[Math.floor(q) - 1] : this.comp.layers.find((x) => x.name === q || x.id === q);
+    return l ? this.wrap(l) : null;
+  }
+  /** Create a layer on top of the composition (same options as scene.create). */
+  add(type: string, props: Record<string, unknown> = {}): MacroLayer {
+    const h = this.b.create(type, props);
+    const layer = h.layer;
+    layer.script = null;
+    this.comp.layers.unshift(layer);
+    normalizeGroups(this.comp);
+    return this.wrap(layer);
+  }
+  marker(time: number, label = '', opts: { color?: string; duration?: number } = {}): void {
+    this.comp.markers.push({ id: `mk_${Date.now().toString(36)}_${this.comp.markers.length}`, time: num(time, 'marker time'), label: String(label), color: opts.color, duration: opts.duration });
+  }
+}
+
+function num(v: unknown, what: string): number {
+  return coerce('number', v, what) as number;
+}
+
+export interface MacroApi {
+  globals: Record<string, unknown>;
+}
+
+export function createMacroApi(ctx: MacroContext): MacroApi {
+  const compObj = (c: Composition | undefined) => (c ? new MacroComp(ctx, c) : null);
+  const active = compObj(ctx.project.compositions.find((c) => c.id === ctx.compId));
+  const selection = active ? active.layers.filter((l) => ctx.selection.includes(l.id)) : [];
+  const project = {
+    get name() {
+      return ctx.project.name;
+    },
+    set name(v: string) {
+      ctx.project.name = String(v);
+    },
+    get compositions() {
+      return ctx.project.compositions.map((c) => new MacroComp(ctx, c));
+    },
+    comp: (q: string) => compObj(ctx.project.compositions.find((c) => c.name === q || c.id === q)),
+    get assets() {
+      return ctx.project.assets.map((a) => Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration }));
+    },
+    createComposition: (opts: { name?: string; width?: number; height?: number; fps?: number; duration?: number; background?: string } = {}) => {
+      const c = createComposition(opts);
+      ctx.project.compositions.push(c);
+      return new MacroComp(ctx, c);
+    },
+  };
+  const globals: Record<string, unknown> = {
+    project,
+    comp: active,
+    selection,
+    time: ctx.time,
+    describe,
+  };
+  return { globals };
+}

@@ -1,0 +1,1100 @@
+/**
+ * The scene scripting API. A scene script describes layers in code:
+ *
+ *   const circle = scene.create("circle", { x: 200, y: 300, radius: 80, color: "#00FFFF" });
+ *   animate(circle, { x: 900, rotation: 360, scale: 1.5, duration: 3, easing: "easeInOut" });
+ *
+ * The builder produces ordinary project layers (with keyframes, effects, masks,
+ * expressions) tagged with a ScriptBinding, so everything a script creates can then be
+ * edited in the timeline and inspector. This module is pure: it runs inside the sandbox
+ * worker and in unit tests.
+ */
+import {
+  createEffect,
+  createLayer,
+  createMask,
+  createObject3D,
+  createRandom,
+  ellipsePath,
+  evaluateProp,
+  getEffectDescriptor,
+  getLayerType,
+  getPropForEdit,
+  getPropType,
+  hsl,
+  isBlendMode,
+  isPathValue,
+  layerPropDescriptors,
+  lerpColor,
+  listEasingNames,
+  noise3,
+  object3DDescriptors,
+  OBJECT3D_KINDS,
+  parseEasing,
+  parseSvgPath,
+  polygonPath,
+  rectPath,
+  setKeyframe,
+  setSeparatePosition,
+  starPath,
+  TRANSFORM_PROPS,
+  effectRegistry,
+  type AnimProp,
+  type Composition,
+  type Effect,
+  type Layer,
+  type LayerType,
+  type Marker,
+  type MatteMode,
+  type Object3D,
+  type Object3DKind,
+  type PathValue,
+  type Project,
+  type PropValue,
+  type ValueType,
+} from '@nexus/core';
+import { coerce, describe, plain, ScriptError } from './values';
+
+export type LogLevel = 'log' | 'info' | 'warn' | 'error';
+
+export interface SceneContext {
+  project: Project;
+  comp: Composition;
+  scriptId: string;
+  seed?: number;
+  log: (level: LogLevel, args: unknown[]) => void;
+  limits?: Partial<SceneLimits>;
+}
+
+export interface SceneLimits {
+  maxLayers: number;
+  maxKeyframes: number;
+}
+
+export interface CompPatch {
+  background?: string;
+  duration?: number;
+  fps?: number;
+  width?: number;
+  height?: number;
+  transparent?: boolean;
+  markers?: Marker[];
+}
+
+export interface SceneOutput {
+  /** Top-first, like Composition.layers. */
+  layers: Layer[];
+  comp: CompPatch;
+  warnings: string[];
+}
+
+const SHAPE_ALIASES: Record<string, string> = {
+  rect: 'rectangle',
+  rectangle: 'rectangle',
+  square: 'rectangle',
+  circle: 'ellipse',
+  ellipse: 'ellipse',
+  oval: 'ellipse',
+  polygon: 'polygon',
+  star: 'star',
+  path: 'path',
+  line: 'path',
+  shape: '',
+};
+
+const TYPE_ALIASES: Record<string, LayerType> = {
+  text: 'text',
+  solid: 'solid',
+  image: 'image',
+  video: 'video',
+  audio: 'audio',
+  null: 'null',
+  nullObject: 'null',
+  group: 'group',
+  precomp: 'precomp',
+  comp: 'precomp',
+  composition: 'precomp',
+  adjustment: 'adjustment',
+  shader: 'shader',
+  particles: 'particles',
+  scene3d: 'scene3d',
+  '3d': 'scene3d',
+  camera: 'camera',
+};
+
+const CONTROL_KEYS = new Set(['key', 'name', 'parent', 'group', 'start', 'inPoint', 'end', 'outPoint', 'duration', 'startTime', 'offset', 'stretch', 'speed', 'blendMode', 'blend', 'motionBlur', 'visible', 'label', 'asset', 'composition', 'comp', 'matte', 'notes', 'shy']);
+const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold']);
+const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
+
+interface Target {
+  path: string;
+  type: ValueType;
+  /** Component index when an alias addresses one dimension of a vector. */
+  component?: number;
+  /** Convert a script value to the stored value (e.g. circle radius → size). */
+  map?: (v: unknown) => unknown;
+}
+
+const isHandle = (v: unknown): v is LayerHandle => v instanceof LayerHandle;
+
+/* ------------------------------------------------------------------------------ handles */
+
+export class LayerHandle {
+  /** @internal */
+  constructor(
+    private readonly b: SceneBuilder,
+    /** @internal */ readonly layer: Layer,
+  ) {}
+
+  get id(): string {
+    return this.layer.id;
+  }
+  get name(): string {
+    return this.layer.name;
+  }
+  get type(): string {
+    return this.layer.type === 'shape' ? String(this.layer.props.shape?.value ?? 'shape') : this.layer.type;
+  }
+  get start(): number {
+    return this.layer.inPoint;
+  }
+  get end(): number {
+    return this.layer.outPoint;
+  }
+
+  /** Set static values (replaces any animation of those properties). */
+  set(props: Record<string, unknown>): this {
+    this.b.applyProps(this, props, false);
+    return this;
+  }
+
+  /** Current value of a property at a composition time (default: the layer's start). */
+  get(prop: string, time = this.layer.inPoint): unknown {
+    const t = this.b.target(this, prop);
+    const p = getPropForEdit(this.layer, t.path);
+    if (!p) return undefined;
+    const v = evaluateProp(p, this.b.localTime(this.layer, time), t.type);
+    return t.component !== undefined && Array.isArray(v) ? v[t.component] : v;
+  }
+
+  animate(opts: Record<string, unknown>): Tween {
+    return this.b.animate(this, opts);
+  }
+
+  /** Add one keyframe at composition time `time`. */
+  key(prop: string, time: number, value: unknown, easing?: unknown): this {
+    this.b.keyframe(this, prop, time, value, easing);
+    return this;
+  }
+
+  /** Add several keyframes: [[time, value, easing?], ...]. */
+  keys(prop: string, frames: Array<[number, unknown, unknown?]>): this {
+    if (!Array.isArray(frames)) throw new ScriptError('keys(prop, frames): frames must be an array of [time, value, easing?]');
+    for (const f of frames) this.b.keyframe(this, prop, Number(f[0]), f[1], f[2]);
+    return this;
+  }
+
+  /** Attach a per-frame expression (After Effects style) to a property. */
+  expression(prop: string, code: string): this {
+    this.b.expression(this, prop, code);
+    return this;
+  }
+
+  effect(type: string, params: Record<string, unknown> = {}): EffectHandle {
+    return this.b.addEffect(this, type, params);
+  }
+
+  mask(spec: Record<string, unknown>): this {
+    this.b.addMask(this, spec);
+    return this;
+  }
+
+  /** Use another layer as this layer's track matte. */
+  matte(source: LayerHandle | string, mode: MatteMode = 'alpha'): this {
+    const src = this.b.resolveLayer(source, 'matte');
+    if (!['alpha', 'alphaInverted', 'luma', 'lumaInverted'].includes(mode)) throw new ScriptError(`matte(): unknown mode "${mode}" (alpha, alphaInverted, luma, lumaInverted)`);
+    this.layer.matte = { layerId: src.id, mode };
+    return this;
+  }
+
+  parent(target: LayerHandle | string | null): this {
+    this.layer.parentId = target === null ? null : this.b.resolveLayer(target, 'parent').id;
+    return this;
+  }
+
+  /** Add a 3D object to a 3D scene layer. */
+  object(kind: string, props: Record<string, unknown> = {}): ObjectHandle {
+    return this.b.addObject(this, kind, props);
+  }
+
+  /** Trim the layer in time (composition seconds). */
+  trim(start: number, end: number): this {
+    this.layer.inPoint = Number(start);
+    this.layer.outPoint = Number(end);
+    return this;
+  }
+
+  toString(): string {
+    return `[Layer ${this.layer.name}]`;
+  }
+}
+
+export class EffectHandle {
+  /** @internal */
+  constructor(
+    private readonly b: SceneBuilder,
+    /** @internal */ readonly owner: LayerHandle,
+    /** @internal */ readonly effect: Effect,
+  ) {}
+  get id(): string {
+    return this.effect.id;
+  }
+  set(params: Record<string, unknown>): this {
+    for (const [k, v] of Object.entries(params)) this.b.setStatic(this.owner, this.b.effectTarget(this, k), v);
+    return this;
+  }
+  animate(opts: Record<string, unknown>): Tween {
+    return this.b.animate(this, opts);
+  }
+  key(param: string, time: number, value: unknown, easing?: unknown): this {
+    this.b.keyframeTarget(this.owner, this.b.effectTarget(this, param), time, value, easing);
+    return this;
+  }
+  expression(param: string, code: string): this {
+    this.b.expressionTarget(this.owner, this.b.effectTarget(this, param), code);
+    return this;
+  }
+  enable(on = true): this {
+    this.effect.enabled = !!on;
+    return this;
+  }
+}
+
+export class ObjectHandle {
+  /** @internal */
+  constructor(
+    private readonly b: SceneBuilder,
+    /** @internal */ readonly owner: LayerHandle,
+    /** @internal */ readonly object: Object3D,
+  ) {}
+  get id(): string {
+    return this.object.id;
+  }
+  set(props: Record<string, unknown>): this {
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'name') this.object.name = String(v);
+      else if (k === 'visible') this.object.visible = !!v;
+      else if (k === 'parent') this.object.parentId = v instanceof ObjectHandle ? v.id : v === null ? null : String(v);
+      else if (k === 'asset') this.object.assetId = this.b.resolveAsset(v, ['model', 'image']).id;
+      else this.b.setStatic(this.owner, this.b.objectTarget(this, k), v);
+    }
+    return this;
+  }
+  animate(opts: Record<string, unknown>): Tween {
+    return this.b.animate(this, opts);
+  }
+  key(prop: string, time: number, value: unknown, easing?: unknown): this {
+    this.b.keyframeTarget(this.owner, this.b.objectTarget(this, prop), time, value, easing);
+    return this;
+  }
+  expression(prop: string, code: string): this {
+    this.b.expressionTarget(this.owner, this.b.objectTarget(this, prop), code);
+    return this;
+  }
+}
+
+export interface Tween {
+  start: number;
+  end: number;
+}
+
+type Animatable = LayerHandle | EffectHandle | ObjectHandle;
+
+/* ------------------------------------------------------------------------------ builder */
+
+export class SceneBuilder {
+  readonly handles: LayerHandle[] = [];
+  readonly warnings: string[] = [];
+  private keys = new Map<string, number>();
+  private typeCounters = new Map<string, number>();
+  private patch: CompPatch = {};
+  private markers: Marker[] = [];
+  private keyframeCount = 0;
+  private readonly limits: SceneLimits;
+  readonly rng: () => number;
+
+  constructor(readonly ctx: SceneContext) {
+    this.limits = { maxLayers: 2000, maxKeyframes: 200_000, ...ctx.limits };
+    this.rng = createRandom(ctx.seed ?? ctx.scriptId);
+  }
+
+  get comp(): Composition {
+    return this.ctx.comp;
+  }
+
+  warn(msg: string): void {
+    if (this.warnings.length < 200 && !this.warnings.includes(msg)) {
+      this.warnings.push(msg);
+      this.ctx.log('warn', [msg]);
+    }
+  }
+
+  localTime(layer: Layer, t: number): number {
+    return (t - layer.startTime) / (layer.stretch || 1);
+  }
+
+  /* ---------------------------------------------------------------- creation */
+
+  create(kind: string, props: Record<string, unknown> = {}): LayerHandle {
+    if (typeof kind !== 'string') throw new ScriptError('scene.create(type, props): type must be a string such as "circle" or "text"');
+    if (this.handles.length >= this.limits.maxLayers) throw new ScriptError(`Too many layers (limit ${this.limits.maxLayers})`);
+    props = props && typeof props === 'object' ? props : {};
+    let type: LayerType;
+    let shape: string | null = null;
+    if (kind in SHAPE_ALIASES) {
+      type = 'shape';
+      shape = SHAPE_ALIASES[kind] || null;
+    } else if (kind in TYPE_ALIASES) type = TYPE_ALIASES[kind];
+    else {
+      const known = [...Object.keys(SHAPE_ALIASES), ...Object.keys(TYPE_ALIASES)].join(', ');
+      throw new ScriptError(`Unknown layer type "${kind}". Use one of: ${known}`);
+    }
+    const counter = (this.typeCounters.get(kind) ?? 0) + 1;
+    this.typeCounters.set(kind, counter);
+    const defaultName = `${kind[0].toUpperCase()}${kind.slice(1)} ${counter}`;
+    const layer = createLayer(type, this.comp, { name: typeof props.name === 'string' ? props.name : defaultName });
+    if (shape) layer.props.shape = { value: shape };
+    if (kind === 'line') layer.props.fillEnabled = { value: false };
+    if (kind === 'line') layer.props.strokeEnabled = { value: true };
+    if (kind === 'square' && props.size === undefined && props.width === undefined) layer.props.size = { value: [200, 200] };
+    const baseKey = typeof props.key === 'string' && props.key ? props.key : layer.name;
+    const n = (this.keys.get(baseKey) ?? 0) + 1;
+    this.keys.set(baseKey, n);
+    layer.script = { scriptId: this.ctx.scriptId, key: n === 1 ? baseKey : `${baseKey}#${n}`, overrides: [] };
+    const h = new LayerHandle(this, layer);
+    this.handles.push(h);
+    this.applyProps(h, props, true);
+    return h;
+  }
+
+  group(nameOrProps: string | Record<string, unknown>, children: LayerHandle[] = [], props: Record<string, unknown> = {}): LayerHandle {
+    const p = typeof nameOrProps === 'string' ? { ...props, name: nameOrProps } : { ...nameOrProps };
+    const g = this.create('group', p);
+    if (!Array.isArray(children)) throw new ScriptError('scene.group(name, children): children must be an array of layers');
+    for (const c of children) {
+      if (!isHandle(c)) throw new ScriptError('scene.group(): children must be layers returned by scene.create()');
+      c.layer.groupId = g.id;
+    }
+    return g;
+  }
+
+  /* ---------------------------------------------------------------- property targets */
+
+  target(h: LayerHandle, key: string): Target {
+    const layer = h.layer;
+    const shape = layer.type === 'shape' ? String(layer.props.shape?.value) : '';
+    const sep = !!layer.separatePosition;
+    switch (key) {
+      case 'x':
+        return sep ? { path: 'transform.positionX', type: 'number' } : { path: 'transform.position', type: 'vec2', component: 0 };
+      case 'y':
+        return sep ? { path: 'transform.positionY', type: 'number' } : { path: 'transform.position', type: 'vec2', component: 1 };
+      case 'z':
+        return { path: 'transform.depth', type: 'number' };
+      case 'anchorX':
+        return { path: 'transform.anchor', type: 'vec2', component: 0 };
+      case 'anchorY':
+        return { path: 'transform.anchor', type: 'vec2', component: 1 };
+      case 'scaleX':
+        return { path: 'transform.scale', type: 'vec2', component: 0 };
+      case 'scaleY':
+        return { path: 'transform.scale', type: 'vec2', component: 1 };
+      case 'scale':
+        return { path: 'transform.scale', type: 'vec2', map: (v) => (typeof v === 'number' ? [v, v] : v) };
+      case 'color':
+      case 'fill':
+        if (layer.type === 'shape' || layer.type === 'text') return { path: 'props.fill', type: 'color' };
+        if ('color' in layer.props) return { path: 'props.color', type: 'color' };
+        if ('tint' in layer.props) return { path: 'props.tint', type: 'color' };
+        break;
+      case 'strokeColor':
+        return { path: 'props.stroke', type: 'color' };
+      case 'radius':
+        if (shape === 'ellipse') return { path: 'props.size', type: 'vec2', map: (v) => (typeof v === 'number' ? [v * 2, v * 2] : v) };
+        if (shape === 'rectangle') return { path: 'props.cornerRadius', type: 'number' };
+        if (shape === 'polygon' || shape === 'star') return { path: 'props.outerRadius', type: 'number' };
+        break;
+      case 'width':
+        if (this.vecSize(layer)) return { path: 'props.size', type: 'vec2', component: 0 };
+        break;
+      case 'height':
+        if (this.vecSize(layer)) return { path: 'props.size', type: 'vec2', component: 1 };
+        break;
+      case 'size':
+        if (this.vecSize(layer)) return { path: 'props.size', type: 'vec2', map: (v) => (typeof v === 'number' ? [v, v] : v) };
+        break;
+      case 'sides':
+        return { path: 'props.points', type: 'number' };
+    }
+    if (key.startsWith('transform.') || key.startsWith('props.')) {
+      return { path: key, type: getPropType(layer, key) };
+    }
+    if (TRANSFORM_KEYS.has(key)) {
+      if (key === 'position' && sep) return { path: 'transform.position', type: 'vec2' };
+      return { path: `transform.${key}`, type: TRANSFORM_PROPS.find((p) => p.key === key)!.type };
+    }
+    const d = layerPropDescriptors(layer).find((p) => p.key === key);
+    if (d) return { path: `props.${key}`, type: d.type };
+    const known = ['x', 'y', 'scale', 'rotation', 'opacity', 'anchor', ...layerPropDescriptors(layer).map((p) => p.key)];
+    throw new ScriptError(`"${key}" is not a property of ${layer.type} layer "${layer.name}". Known: ${known.slice(0, 40).join(', ')}`);
+  }
+
+  private vecSize(layer: Layer): boolean {
+    return layerPropDescriptors(layer).some((d) => d.key === 'size' && d.type === 'vec2');
+  }
+
+  effectTarget(e: EffectHandle, param: string): Target {
+    const d = getEffectDescriptor(e.effect.type);
+    const pd = d?.params.find((p) => p.key === param) ?? (d?.dynamicParams?.(e.effect) ?? []).find((p) => p.key === param);
+    if (!pd && !(param in e.effect.params)) throw new ScriptError(`Effect "${e.effect.type}" has no parameter "${param}". Parameters: ${(d?.params ?? []).map((p) => p.key).join(', ')}`);
+    return { path: `effects.${e.effect.id}.${param}`, type: pd?.type ?? 'number' };
+  }
+
+  objectTarget(o: ObjectHandle, prop: string): Target {
+    const pd = object3DDescriptors(o.object.kind).find((p) => p.key === prop);
+    if (!pd) throw new ScriptError(`3D ${o.object.kind} has no property "${prop}". Properties: ${object3DDescriptors(o.object.kind).map((p) => p.key).join(', ')}`);
+    return { path: `objects.${o.object.id}.${prop}`, type: pd.type };
+  }
+
+  private prop(layer: Layer, path: string): AnimProp {
+    const p = getPropForEdit(layer, path, () => ({ value: 0 }));
+    if (!p) throw new ScriptError(`Cannot address property "${path}"`);
+    return p;
+  }
+
+  /** Full stored value for a target (vector components merged into the current vector). */
+  private fullValue(layer: Layer, t: Target, v: unknown, base: PropValue, what: string): PropValue {
+    const mapped = t.map ? t.map(v) : v;
+    if (t.component !== undefined) {
+      const vec = Array.isArray(base) ? [...(base as number[])] : [0, 0];
+      vec[t.component] = coerce('number', mapped, what) as number;
+      return vec;
+    }
+    return coerce(t.type, mapped, what);
+  }
+
+  setStatic(h: LayerHandle, t: Target, v: unknown): void {
+    const p = this.prop(h.layer, t.path);
+    const base = t.component !== undefined ? evaluateProp(p, 0, t.type) : p.value;
+    p.value = this.fullValue(h.layer, t, v, base, `${h.name}.${t.path}`);
+    delete p.keyframes;
+  }
+
+  keyframeTarget(h: LayerHandle, t: Target, time: number, v: unknown, easing?: unknown): void {
+    if (!Number.isFinite(time)) throw new ScriptError('Keyframe time must be a number (seconds)');
+    if (++this.keyframeCount > this.limits.maxKeyframes) throw new ScriptError(`Too many keyframes (limit ${this.limits.maxKeyframes})`);
+    const p = this.prop(h.layer, t.path);
+    const lt = this.localTime(h.layer, time);
+    const base = evaluateProp(p, lt, t.type);
+    const value = this.fullValue(h.layer, t, v, base, `${h.name}.${t.path}`);
+    setKeyframe(p, lt, value, easing === undefined ? undefined : parseEasing(easing));
+  }
+
+  keyframe(h: LayerHandle, prop: string, time: number, v: unknown, easing?: unknown): void {
+    if (prop === 'x' || prop === 'y') this.ensureSeparate(h);
+    this.keyframeTarget(h, this.target(h, prop), time, v, easing);
+  }
+
+  expressionTarget(h: LayerHandle, t: Target, code: string): void {
+    if (typeof code !== 'string') throw new ScriptError('expression(prop, code): code must be a string');
+    if (t.component !== undefined) throw new ScriptError(`Expressions apply to whole properties; use "${t.path.split('.').pop()}" instead of a single dimension`);
+    const p = this.prop(h.layer, t.path);
+    p.expression = code;
+    p.expressionEnabled = true;
+  }
+
+  expression(h: LayerHandle, prop: string, code: string): void {
+    this.expressionTarget(h, this.target(h, prop), code);
+  }
+
+  private ensureSeparate(h: LayerHandle): void {
+    if (!h.layer.separatePosition) setSeparatePosition(h.layer, true);
+  }
+
+  /* ---------------------------------------------------------------- props */
+
+  applyProps(h: LayerHandle, props: Record<string, unknown>, creating: boolean): void {
+    const layer = h.layer;
+    const comp = this.comp;
+    const shape = layer.type === 'shape' ? String(layer.props.shape?.value) : '';
+    const entries = Object.entries(props);
+    // explicit timing first so durations measure from the right start
+    const num = (v: unknown, what: string) => coerce('number', v, `${layer.name}.${what}`) as number;
+    for (const [k, v] of entries) {
+      if (v === undefined) continue;
+      switch (k) {
+        case 'start':
+        case 'inPoint':
+          layer.inPoint = num(v, k);
+          break;
+        case 'startTime':
+        case 'offset':
+          layer.startTime = num(v, k);
+          break;
+        case 'stretch':
+          layer.stretch = Math.max(0.01, num(v, k));
+          break;
+        case 'speed':
+          layer.stretch = 1 / Math.max(0.01, num(v, k));
+          break;
+      }
+    }
+    for (const [k, v] of entries) {
+      if (v === undefined) continue;
+      if (k === 'end' || k === 'outPoint') layer.outPoint = num(v, k);
+      if (k === 'duration') layer.outPoint = layer.inPoint + Math.max(0, num(v, k));
+    }
+    if (creating && props.outPoint === undefined && props.end === undefined && props.duration === undefined) layer.outPoint = Math.max(layer.inPoint + 1 / comp.fps, comp.duration);
+
+    const timed = props.outPoint !== undefined || props.end !== undefined || props.duration !== undefined;
+    const hasX = 'x' in props;
+    const hasY = 'y' in props;
+    if ((hasX || hasY) && !layer.separatePosition) {
+      const cur = (layer.transform.position.value as number[]) ?? [comp.width / 2, comp.height / 2];
+      layer.transform.position = { value: [hasX ? num(props.x, 'x') : cur[0], hasY ? num(props.y, 'y') : cur[1]] };
+    }
+
+    for (const [k, v] of entries) {
+      if (v === undefined) continue;
+      if (k === 'x' || k === 'y') {
+        if (layer.separatePosition) this.setStatic(h, this.target(h, k), v);
+        continue;
+      }
+      if (CONTROL_KEYS.has(k)) {
+        this.applyControl(h, k, v, timed);
+        continue;
+      }
+      switch (k) {
+        case 'stroke':
+          if (layer.type === 'shape' || layer.type === 'text') {
+            if (v === false || v === null) {
+              layer.props.strokeEnabled = { value: false };
+              continue;
+            }
+            if (typeof v === 'object' && !Array.isArray(v)) {
+              const s = v as Record<string, unknown>;
+              layer.props.strokeEnabled = { value: true };
+              if (s.color !== undefined) this.setStatic(h, { path: 'props.stroke', type: 'color' }, s.color);
+              if (s.width !== undefined) this.setStatic(h, { path: 'props.strokeWidth', type: 'number' }, s.width);
+              if (s.dash !== undefined) this.setStatic(h, { path: 'props.dash', type: 'number' }, s.dash);
+              if (s.gap !== undefined) this.setStatic(h, { path: 'props.gap', type: 'number' }, s.gap);
+              continue;
+            }
+            layer.props.strokeEnabled = { value: true };
+            this.setStatic(h, { path: 'props.stroke', type: 'color' }, v);
+            continue;
+          }
+          break;
+        case 'strokeWidth':
+          if (layer.type === 'shape' || layer.type === 'text') layer.props.strokeEnabled = { value: true };
+          break;
+        case 'fill':
+        case 'color':
+          if ((layer.type === 'shape' || layer.type === 'text') && (v === false || v === null || v === 'none')) {
+            layer.props.fillEnabled = { value: false };
+            continue;
+          }
+          break;
+        case 'gradient':
+          this.applyGradient(h, v);
+          continue;
+        case 'points':
+          if (Array.isArray(v) && layer.type === 'shape') {
+            layer.props.shape = { value: 'path' };
+            layer.props.path = { value: pointsPath(v, props.closed !== false && shape !== 'path' ? true : props.closed === true) };
+            continue;
+          }
+          break;
+        case 'closed':
+          continue;
+        case 'd':
+        case 'svg':
+          if (layer.type === 'shape') {
+            const paths = parseSvgPath(String(v));
+            if (!paths.length) throw new ScriptError(`${layer.name}: could not parse SVG path data`);
+            layer.props.shape = { value: 'path' };
+            layer.props.path = { value: paths[0] };
+            if (paths.length > 1) this.warn(`${layer.name}: SVG path has ${paths.length} subpaths; only the first is used (create one shape per subpath)`);
+            continue;
+          }
+          break;
+        case 'path':
+          if (layer.type === 'shape' && isPathValue(v)) {
+            layer.props.shape = { value: 'path' };
+            layer.props.path = { value: v };
+            continue;
+          }
+          break;
+        case 'objects':
+          if (layer.type === 'scene3d' && Array.isArray(v)) {
+            for (const o of v) {
+              const spec = (o ?? {}) as Record<string, unknown>;
+              const { kind, ...rest } = spec;
+              h.object(String(kind ?? 'box'), rest);
+            }
+            continue;
+          }
+          break;
+      }
+      try {
+        const t = this.target(h, k);
+        this.setStatic(h, t, v);
+      } catch (e) {
+        if (e instanceof ScriptError) this.warn(e.message);
+        else throw e;
+      }
+    }
+  }
+
+  private applyControl(h: LayerHandle, k: string, v: unknown, timed: boolean): void {
+    const layer = h.layer;
+    switch (k) {
+      case 'name':
+        layer.name = String(v);
+        break;
+      case 'parent':
+        layer.parentId = v === null ? null : this.resolveLayer(v, 'parent').id;
+        break;
+      case 'group':
+        layer.groupId = v === null ? null : this.resolveLayer(v, 'group').id;
+        break;
+      case 'blendMode':
+      case 'blend':
+        if (!isBlendMode(v)) throw new ScriptError(`Unknown blend mode ${describe(v)}`);
+        layer.blendMode = v;
+        break;
+      case 'motionBlur':
+        layer.motionBlur = !!v;
+        break;
+      case 'visible':
+        layer.visible = !!v;
+        break;
+      case 'shy':
+        layer.shy = !!v;
+        break;
+      case 'label':
+        layer.label = String(v);
+        break;
+      case 'notes':
+        layer.notes = String(v);
+        break;
+      case 'asset': {
+        const kinds = layer.type === 'audio' ? ['audio', 'video'] : layer.type === 'video' ? ['video'] : layer.type === 'image' ? ['image'] : ['image', 'video', 'audio', 'model'];
+        const a = this.resolveAsset(v, kinds);
+        layer.source = { ...(layer.source ?? {}), assetId: a.id };
+        // footage stops where the media ends unless the script set the timing itself
+        if ((layer.type === 'video' || layer.type === 'audio') && a.duration && !timed) layer.outPoint = Math.min(layer.outPoint, layer.inPoint + a.duration * (layer.stretch || 1));
+        break;
+      }
+      case 'composition':
+      case 'comp': {
+        if (layer.type !== 'precomp') {
+          this.warn(`"${k}" only applies to precomp layers`);
+          break;
+        }
+        const c = this.ctx.project.compositions.find((x) => x.id === v || x.name === v);
+        if (!c) throw new ScriptError(`Composition ${describe(v)} not found. Compositions: ${this.ctx.project.compositions.map((x) => x.name).join(', ')}`);
+        if (c.id === this.comp.id) throw new ScriptError('A composition cannot contain itself');
+        layer.source = { compositionId: c.id };
+        break;
+      }
+      case 'matte': {
+        const m = v as { layer?: unknown; mode?: MatteMode } | LayerHandle;
+        if (isHandle(m)) h.matte(m);
+        else if (m && typeof m === 'object') h.matte(this.resolveLayer(m.layer, 'matte'), m.mode ?? 'alpha');
+        break;
+      }
+      case 'key':
+      case 'start':
+      case 'inPoint':
+      case 'end':
+      case 'outPoint':
+      case 'duration':
+      case 'startTime':
+      case 'offset':
+      case 'stretch':
+      case 'speed':
+        break;
+    }
+  }
+
+  private applyGradient(h: LayerHandle, v: unknown): void {
+    if (h.layer.type !== 'shape') {
+      this.warn('gradient only applies to shape layers');
+      return;
+    }
+    const g = (v ?? {}) as { type?: string; colors?: unknown[]; from?: unknown; to?: unknown; start?: unknown; end?: unknown };
+    const colors = Array.isArray(g.colors) ? g.colors : [g.from ?? '#00E5FF', g.to ?? '#7C4DFF'];
+    h.layer.props.fillEnabled = { value: true };
+    h.layer.props.fillType = { value: g.type === 'radial' ? 'radial' : 'linear' };
+    this.setStatic(h, { path: 'props.fill', type: 'color' }, colors[0]);
+    this.setStatic(h, { path: 'props.fill2', type: 'color' }, colors[colors.length - 1]);
+    if (colors.length > 2) this.warn('Gradients support two colors; extra colors are ignored');
+    if (g.start !== undefined) this.setStatic(h, { path: 'props.gradientStart', type: 'vec2' }, g.start);
+    if (g.end !== undefined) this.setStatic(h, { path: 'props.gradientEnd', type: 'vec2' }, g.end);
+  }
+
+  resolveLayer(v: unknown, what: string): LayerHandle {
+    if (isHandle(v)) return v;
+    if (typeof v === 'string') {
+      const h = this.handles.find((x) => x.name === v || x.id === v);
+      if (h) return h;
+      // a layer that already exists in the composition (made by hand, not by this script)
+      const existing = this.comp.layers.find((l) => (l.name === v || l.id === v) && l.script?.scriptId !== this.ctx.scriptId);
+      if (existing) return new LayerHandle(this, existing);
+    }
+    throw new ScriptError(`${what}: ${describe(v)} is not a layer of this composition`);
+  }
+
+  resolveAsset(v: unknown, kinds: string[]) {
+    const assets = this.ctx.project.assets;
+    const a = assets.find((x) => x.id === v || x.name === v) ?? assets.find((x) => typeof v === 'string' && x.name.replace(/\.[^.]+$/, '') === v);
+    if (!a) throw new ScriptError(`Asset ${describe(v)} not found. Import it in the Project panel first. Assets: ${assets.map((x) => x.name).join(', ') || '(none)'}`);
+    if (!kinds.includes(a.kind)) throw new ScriptError(`Asset "${a.name}" is ${a.kind}; expected ${kinds.join(' or ')}`);
+    return a;
+  }
+
+  /* ---------------------------------------------------------------- effects, masks, objects */
+
+  addEffect(h: LayerHandle, type: string, params: Record<string, unknown>): EffectHandle {
+    if (!getEffectDescriptor(type)) {
+      const all = effectRegistry.all().map((d) => d.type);
+      const near = all.filter((t) => t.toLowerCase().includes(String(type).toLowerCase().slice(0, 4)));
+      throw new ScriptError(`Unknown effect "${type}".${near.length ? ` Did you mean ${near.slice(0, 4).join(', ')}?` : ''} Effects: ${all.join(', ')}`);
+    }
+    const desc = getLayerType(h.layer.type);
+    if (desc && !desc.effects) throw new ScriptError(`${h.layer.type} layers cannot have effects`);
+    const effect = createEffect(type);
+    h.layer.effects.push(effect);
+    const eh = new EffectHandle(this, h, effect);
+    for (const [k, v] of Object.entries(params ?? {})) {
+      if (k === 'name') effect.name = String(v);
+      else if (k === 'enabled') effect.enabled = !!v;
+      else {
+        try {
+          this.setStatic(h, this.effectTarget(eh, k), v);
+        } catch (e) {
+          if (e instanceof ScriptError) this.warn(e.message);
+          else throw e;
+        }
+      }
+    }
+    return eh;
+  }
+
+  addMask(h: LayerHandle, spec: Record<string, unknown>): void {
+    spec = spec ?? {};
+    let path: PathValue;
+    const cx = Number(spec.x ?? 0);
+    const cy = Number(spec.y ?? 0);
+    if (isPathValue(spec.path)) path = spec.path;
+    else if (Array.isArray(spec.rect)) path = rectPath(Number(spec.rect[0]), Number(spec.rect[1]), Number(spec.radius ?? 0), cx, cy);
+    else if (Array.isArray(spec.ellipse)) path = ellipsePath(Number(spec.ellipse[0]), Number(spec.ellipse[1]), cx, cy);
+    else if (typeof spec.circle === 'number') path = ellipsePath(spec.circle * 2, spec.circle * 2, cx, cy);
+    else if (typeof spec.d === 'string') path = parseSvgPath(spec.d)[0] ?? rectPath(100, 100);
+    else if (Array.isArray(spec.points)) path = pointsPath(spec.points, true);
+    else throw new ScriptError('mask(): give rect: [w, h], ellipse: [w, h], circle: r, points: [[x, y]...], d: "M..." or path');
+    const mode = (spec.mode as string) ?? 'add';
+    if (!['add', 'subtract', 'intersect', 'none'].includes(mode)) throw new ScriptError(`mask(): unknown mode "${mode}"`);
+    h.layer.masks.push(createMask({ name: typeof spec.name === 'string' ? spec.name : `Mask ${h.layer.masks.length + 1}`, mode: mode as 'add', inverted: !!spec.inverted, path, feather: Number(spec.feather ?? 0) }));
+    if (spec.opacity !== undefined) h.layer.masks[h.layer.masks.length - 1].opacity = { value: Number(spec.opacity) };
+  }
+
+  addObject(h: LayerHandle, kind: string, props: Record<string, unknown>): ObjectHandle {
+    if (h.layer.type !== 'scene3d') throw new ScriptError('object() is only available on 3D scene layers (scene.create("scene3d"))');
+    if (!OBJECT3D_KINDS.includes(kind as Object3DKind)) throw new ScriptError(`Unknown 3D object "${kind}". Kinds: ${OBJECT3D_KINDS.join(', ')}`);
+    const obj = createObject3D(kind as Object3DKind);
+    h.layer.objects = [...(h.layer.objects ?? []), obj];
+    const oh = new ObjectHandle(this, h, obj);
+    try {
+      oh.set(props ?? {});
+    } catch (e) {
+      if (e instanceof ScriptError) this.warn(e.message);
+      else throw e;
+    }
+    return oh;
+  }
+
+  /* ---------------------------------------------------------------- animation */
+
+  animate(target: Animatable | Animatable[], opts: Record<string, unknown>): Tween {
+    if (Array.isArray(target)) {
+      const stagger = Number(opts?.stagger ?? 0);
+      let start = Infinity;
+      let end = -Infinity;
+      target.forEach((t, i) => {
+        const r = this.animate(t, { ...opts, stagger: undefined, delay: Number(opts?.delay ?? opts?.at ?? 0) + i * stagger });
+        start = Math.min(start, r.start);
+        end = Math.max(end, r.end);
+      });
+      return { start: Number.isFinite(start) ? start : 0, end: Number.isFinite(end) ? end : 0 };
+    }
+    if (!(target instanceof LayerHandle || target instanceof EffectHandle || target instanceof ObjectHandle)) {
+      throw new ScriptError('animate(target, props): target must be a layer, effect or 3D object created by the script');
+    }
+    if (!opts || typeof opts !== 'object') throw new ScriptError('animate(target, props): props must be an object');
+    const duration = Math.max(0, Number(opts.duration ?? 1));
+    const t0 = Number(opts.delay ?? opts.at ?? 0);
+    const t1 = t0 + duration;
+    if (!Number.isFinite(t0) || !Number.isFinite(duration)) throw new ScriptError('animate(): duration and delay must be numbers');
+    const easing = parseEasing(opts.easing ?? opts.ease ?? 'easeInOut');
+    const from = (opts.from && typeof opts.from === 'object' ? opts.from : {}) as Record<string, unknown>;
+    const repeat = Math.max(0, Math.min(1000, Math.floor(Number(opts.repeat ?? 0))));
+    const yoyo = !!opts.yoyo;
+    const keysToAnimate = Object.keys(opts).filter((k) => !ANIM_KEYS.has(k));
+    for (const k of Object.keys(from)) if (!keysToAnimate.includes(k)) keysToAnimate.push(k);
+    if (!keysToAnimate.length) this.warn('animate(): nothing to animate — pass target values such as { x: 900, opacity: 1 }');
+
+    const owner = target instanceof LayerHandle ? target : target.owner;
+    // one-dimensional position animation uses separated X/Y tracks so x and y can be timed independently
+    if (target instanceof LayerHandle) {
+      const hasX = keysToAnimate.includes('x');
+      const hasY = keysToAnimate.includes('y');
+      if (hasX !== hasY && !target.layer.separatePosition) this.ensureSeparate(target);
+    }
+    let end = t1;
+    for (const k of keysToAnimate) {
+      const t = target instanceof LayerHandle ? this.target(target, k) : target instanceof EffectHandle ? this.effectTarget(target, k) : this.objectTarget(target, k);
+      if (target instanceof LayerHandle && k === 'position' && target.layer.separatePosition) {
+        // animate both separated tracks
+        const toV = coerce('vec2', opts[k] ?? from[k], 'position') as number[];
+        const fromV = from[k] !== undefined ? (coerce('vec2', from[k], 'position') as number[]) : undefined;
+        end = Math.max(end, this.tween(owner, this.target(target, 'x'), fromV?.[0], opts[k] === undefined ? undefined : toV[0], t0, t1, easing, repeat, yoyo));
+        end = Math.max(end, this.tween(owner, this.target(target, 'y'), fromV?.[1], opts[k] === undefined ? undefined : toV[1], t0, t1, easing, repeat, yoyo));
+        continue;
+      }
+      end = Math.max(end, this.tween(owner, t, from[k], opts[k], t0, t1, easing, repeat, yoyo));
+    }
+    return { start: t0, end };
+  }
+
+  private tween(h: LayerHandle, t: Target, fromV: unknown, toV: unknown, t0: number, t1: number, easing: ReturnType<typeof parseEasing>, repeat: number, yoyo: boolean): number {
+    const layer = h.layer;
+    const p = this.prop(layer, t.path);
+    const lt0 = this.localTime(layer, t0);
+    const lt1 = this.localTime(layer, t1);
+    const what = `${layer.name}.${t.path}`;
+    const startBase = evaluateProp(p, lt0, t.type);
+    const a = fromV !== undefined ? this.fullValue(layer, t, fromV, startBase, what) : startBase;
+    // vector components merge into the value the property has at each end, so animating
+    // scaleX and scaleY in one call (or x and y) composes instead of overwriting
+    const endBase = evaluateProp(p, lt1, t.type);
+    const b = toV !== undefined ? this.fullValue(layer, t, toV, endBase, what) : endBase;
+    // a tween overrides keyframes inside its span
+    if (p.keyframes?.length) p.keyframes = p.keyframes.filter((k) => k.time < lt0 - 1e-6 || k.time > lt1 + 1e-6);
+    this.keyframeCount += 2 + repeat * 2;
+    if (this.keyframeCount > this.limits.maxKeyframes) throw new ScriptError(`Too many keyframes (limit ${this.limits.maxKeyframes})`);
+    if (lt1 - lt0 < 1e-6) {
+      // zero duration: jump to the new value at t0, holding the previous value until then
+      const prev = [...(p.keyframes ?? [])].reverse().find((k) => k.time < lt0 - 1e-6);
+      if (prev) prev.easing = { type: 'hold' };
+      else {
+        const lin = this.localTime(layer, layer.inPoint);
+        if (lt0 > lin + 1e-6) setKeyframe(p, lin, startBase, { type: 'hold' });
+      }
+      setKeyframe(p, lt0, b, { type: 'hold' });
+      return t1;
+    }
+    setKeyframe(p, lt0, a, easing);
+    setKeyframe(p, lt1, b);
+    const span = lt1 - lt0;
+    let cursor = lt1;
+    let forward = false;
+    for (let i = 0; i < repeat; i++) {
+      if (yoyo) {
+        const kf = (p.keyframes ?? []).find((k) => Math.abs(k.time - cursor) < 1e-6);
+        if (kf) kf.easing = easing;
+        setKeyframe(p, cursor + span, forward ? b : a);
+        forward = !forward;
+      } else {
+        // jump back to the start value, then replay
+        setKeyframe(p, cursor + 1e-3, a, easing);
+        setKeyframe(p, cursor + 1e-3 + span, b);
+        cursor += 1e-3;
+      }
+      cursor += span;
+    }
+    return t0 + (cursor - lt0) * (layer.stretch || 1);
+  }
+
+  /* ---------------------------------------------------------------- composition settings */
+
+  setBackground(c: unknown): void {
+    this.patch.background = coerce('color', c, 'scene.background') as string;
+  }
+  setDuration(s: unknown): void {
+    const d = coerce('number', s, 'scene.setDuration') as number;
+    if (d <= 0 || d > 3600 * 3) throw new ScriptError('Duration must be between 0 and 3 hours');
+    this.patch.duration = d;
+  }
+  setFps(f: unknown): void {
+    const n = coerce('number', f, 'scene.setFps') as number;
+    if (n < 1 || n > 240) throw new ScriptError('fps must be between 1 and 240');
+    this.patch.fps = n;
+  }
+  setSize(w: unknown, h: unknown): void {
+    const W = Math.round(coerce('number', w, 'scene.setSize') as number);
+    const H = Math.round(coerce('number', h, 'scene.setSize') as number);
+    if (W < 16 || H < 16 || W > 8192 || H > 8192) throw new ScriptError('Size must be between 16 and 8192 pixels');
+    this.patch.width = W;
+    this.patch.height = H;
+  }
+  setTransparent(on: unknown): void {
+    this.patch.transparent = !!on;
+  }
+  addMarker(time: unknown, label: unknown = '', opts: { color?: string; duration?: number } = {}): void {
+    this.markers.push({ id: `mk_${this.ctx.scriptId}_${this.markers.length}`, time: coerce('number', time, 'scene.marker') as number, label: String(label), color: opts.color, duration: opts.duration });
+  }
+
+  finish(): SceneOutput {
+    // later-created layers draw on top
+    const layers = this.handles.map((h) => h.layer).reverse();
+    // references may point at generated layers or at layers the user made by hand
+    const known = new Set([...layers.map((l) => l.id), ...this.comp.layers.filter((l) => l.script?.scriptId !== this.ctx.scriptId).map((l) => l.id)]);
+    for (const l of layers) {
+      if (l.groupId && !known.has(l.groupId)) l.groupId = null;
+      if (l.parentId && !known.has(l.parentId)) l.parentId = null;
+      if (l.matte && !known.has(l.matte.layerId)) l.matte = null;
+    }
+    const comp: CompPatch = { ...this.patch };
+    if (this.markers.length) comp.markers = this.markers;
+    return { layers, comp, warnings: this.warnings };
+  }
+}
+
+function pointsPath(points: unknown[], closed: boolean): PathValue {
+  const vertices = points.map((pt, i) => {
+    if (!Array.isArray(pt) || pt.length < 2) throw new ScriptError(`points[${i}] must be [x, y] (optionally [x, y, inX, inY, outX, outY])`);
+    const [x, y, ix = 0, iy = 0, ox = 0, oy = 0] = pt.map(Number);
+    return { p: [x, y] as [number, number], i: [ix, iy] as [number, number], o: [ox, oy] as [number, number] };
+  });
+  return { closed, vertices };
+}
+
+/* ------------------------------------------------------------------------------ globals */
+
+export interface SceneApi {
+  scene: Record<string, unknown>;
+  globals: Record<string, unknown>;
+  builder: SceneBuilder;
+}
+
+/** Build the objects visible to a scene script. */
+export function createSceneApi(ctx: SceneContext): SceneApi {
+  const b = new SceneBuilder(ctx);
+  const comp = ctx.comp;
+  const scene = Object.freeze({
+    width: comp.width,
+    height: comp.height,
+    fps: comp.fps,
+    duration: comp.duration,
+    frameDuration: 1 / comp.fps,
+    center: [comp.width / 2, comp.height / 2] as const,
+    name: comp.name,
+    create: (type: string, props?: Record<string, unknown>) => b.create(type, props ?? {}),
+    group: (name: string | Record<string, unknown>, children?: LayerHandle[], props?: Record<string, unknown>) => b.group(name, children ?? [], props ?? {}),
+    camera: (props?: Record<string, unknown>) => b.create('camera', props ?? {}),
+    background: (c: unknown) => b.setBackground(c),
+    setDuration: (s: unknown) => b.setDuration(s),
+    setFps: (f: unknown) => b.setFps(f),
+    setSize: (w: unknown, h: unknown) => b.setSize(w, h),
+    transparent: (on: unknown = true) => b.setTransparent(on),
+    marker: (time: unknown, label?: unknown, opts?: { color?: string; duration?: number }) => b.addMarker(time, label, opts ?? {}),
+    find: (name: string) => b.handles.find((h) => h.name === name) ?? null,
+    get layers() {
+      return [...b.handles];
+    },
+    asset: (name: string) => {
+      const a = b.resolveAsset(name, ['image', 'video', 'audio', 'font', 'model', 'other']);
+      return Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration });
+    },
+    assets: () => ctx.project.assets.map((a) => Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration })),
+    compositions: () => ctx.project.compositions.map((c) => Object.freeze({ id: c.id, name: c.name, width: c.width, height: c.height, duration: c.duration, fps: c.fps })),
+  });
+
+  let rng = b.rng;
+  const random = (a?: number, c?: number) => {
+    const r = rng();
+    if (a === undefined) return r;
+    if (c === undefined) return r * a;
+    return a + r * (c - a);
+  };
+  const timeline = (start = 0) => {
+    let cursor = Number(start) || 0;
+    const tl = {
+      get cursor() {
+        return cursor;
+      },
+      /** Animate starting at the cursor, then move the cursor to the end. */
+      to(target: Animatable | Animatable[], opts: Record<string, unknown>) {
+        const r = b.animate(target, { ...opts, delay: cursor + Number(opts?.delay ?? 0) });
+        cursor = r.end;
+        return tl;
+      },
+      /** Animate starting at the cursor without moving it (parallel). */
+      with(target: Animatable | Animatable[], opts: Record<string, unknown>) {
+        b.animate(target, { ...opts, delay: cursor + Number(opts?.delay ?? 0) });
+        return tl;
+      },
+      at(t: number) {
+        cursor = Number(t) || 0;
+        return tl;
+      },
+      wait(s: number) {
+        cursor += Number(s) || 0;
+        return tl;
+      },
+    };
+    return tl;
+  };
+
+  const globals: Record<string, unknown> = {
+    scene,
+    animate: (target: Animatable | Animatable[], opts: Record<string, unknown>) => b.animate(target, opts),
+    timeline,
+    stagger: (i: number, step: number, base = 0) => base + i * step,
+    random,
+    randomInt: (a: number, c: number) => Math.floor(random(a, c + 1)),
+    pick: <T>(arr: T[]) => (Array.isArray(arr) && arr.length ? arr[Math.floor(rng() * arr.length)] : undefined),
+    seed: (s: number | string) => {
+      rng = createRandom(s);
+    },
+    noise: (x: number, y = 0, z = 0) => noise3(Number(x), Number(y), Number(z)),
+    lerp: (a: number, c: number, t: number) => a + (c - a) * t,
+    clamp: (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)),
+    map: (v: number, a1: number, a2: number, b1: number, b2: number) => b1 + ((v - a1) / (a2 - a1 || 1)) * (b2 - b1),
+    range: (a: number, c?: number, step = 1) => {
+      const [lo, hi] = c === undefined ? [0, a] : [a, c];
+      const n = Math.max(0, Math.min(100_000, Math.ceil((hi - lo) / (step || 1))));
+      return Array.from({ length: n }, (_, i) => lo + i * step);
+    },
+    hsl: (h: number, s: number, l: number, a = 1) => hsl(h, s, l, a),
+    rgb: (r: number, g: number, bb: number, a = 1) => coerce('color', [r, g, bb, a], 'rgb()'),
+    mixColor: (a: string, c: string, t: number) => lerpColor(String(a), String(c), Number(t)),
+    path: (points: unknown[], closed = true) => pointsPath(points, closed),
+    svgPath: (d: string) => parseSvgPath(String(d))[0] ?? null,
+    polygon: (sides: number, radius: number) => polygonPath(sides, radius),
+    starShape: (points: number, outer: number, inner: number) => starPath(points, outer, inner),
+    easings: Object.freeze(listEasingNames()),
+    // Math.random() is seeded too, so a script generates the same layers on every run
+    // (stable keys and positions are what make re-runs merge cleanly)
+    Math: Object.create(Math, { random: { value: createRandom(`${ctx.seed ?? ctx.scriptId}:math`), enumerable: false } }) as Math,
+    deg: (rad: number) => (rad * 180) / Math.PI,
+    rad: (deg: number) => (deg * Math.PI) / 180,
+    PI: Math.PI,
+    TAU: Math.PI * 2,
+  };
+  return { scene, globals, builder: b };
+}
+
+export { plain };

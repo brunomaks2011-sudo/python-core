@@ -1,0 +1,176 @@
+/**
+ * Merging scene-script output into a composition.
+ *
+ * Scene scripts generate layers that carry a ScriptBinding { scriptId, key, overrides }.
+ * When the script runs again, layers are matched by key: the regenerated layer replaces
+ * the old one, but every property the user edited visually (recorded in `overrides`)
+ * is carried over, together with UI state (visibility, solo, lock, label...). Layers the
+ * script no longer produces are removed; layers not created by the script are untouched.
+ * This is what makes code and visual editing coexist non-destructively.
+ */
+import type { AnimProp, Composition, Layer } from '../model/types';
+import { getProp, getPropForEdit } from '../model/query';
+import { normalizeGroups } from './ops';
+
+/** Layer-level fields a user can override on script layers (`layer.<field>` paths). */
+export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source'] as const;
+export type LayerOverrideField = (typeof LAYER_OVERRIDE_FIELDS)[number];
+
+/** Fields always kept from the existing layer (pure UI state). */
+const UI_FIELDS = ['visible', 'solo', 'locked', 'shy', 'muted', 'label', 'collapsed', 'notes'] as const;
+
+const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+/** Record that the user changed `path` on a script-generated layer. */
+export function markScriptOverride(layer: Layer, path: string): void {
+  if (layer.script && !layer.script.overrides.includes(path)) layer.script.overrides.push(path);
+}
+
+/** Forget overrides (e.g. "Reset to script" in the inspector). Without paths, clears all. */
+export function clearScriptOverrides(layer: Layer, paths?: string[]): void {
+  if (!layer.script) return;
+  layer.script.overrides = paths ? layer.script.overrides.filter((p) => !paths.includes(p)) : [];
+}
+
+function copyLayerField(out: Layer, old: Layer, field: string): void {
+  switch (field) {
+    case 'timing':
+      out.inPoint = old.inPoint;
+      out.outPoint = old.outPoint;
+      out.startTime = old.startTime;
+      out.stretch = old.stretch;
+      break;
+    case 'name':
+    case 'blendMode':
+    case 'parentId':
+    case 'groupId':
+    case 'matte':
+    case 'effects':
+    case 'masks':
+    case 'motionBlur':
+    case 'timeRemap':
+    case 'objects':
+    case 'source':
+      (out as unknown as Record<string, unknown>)[field] = clone((old as unknown as Record<string, unknown>)[field]);
+      break;
+  }
+}
+
+/** Reuse ids of effects/masks/objects that match by position and type, so selections,
+ * diagnostics and override paths (which embed those ids) stay valid across runs. */
+function adoptChildIds(out: Layer, old: Layer): void {
+  out.effects.forEach((e, i) => {
+    const o = old.effects[i];
+    if (o && o.type === e.type) e.id = o.id;
+  });
+  out.masks.forEach((m, i) => {
+    const o = old.masks[i];
+    if (o) m.id = o.id;
+  });
+  out.objects?.forEach((obj, i) => {
+    const o = old.objects?.[i];
+    if (o && o.kind === obj.kind) obj.id = o.id;
+  });
+}
+
+function mergeLayer(old: Layer, gen: Layer): Layer {
+  const out: Layer = { ...gen, id: old.id };
+  for (const f of UI_FIELDS) (out as unknown as Record<string, unknown>)[f] = (old as unknown as Record<string, unknown>)[f];
+  adoptChildIds(out, old);
+  const overrides = [...(old.script?.overrides ?? [])];
+  for (const path of overrides) {
+    if (path.startsWith('layer.')) {
+      copyLayerField(out, old, path.slice(6));
+      continue;
+    }
+    const src = getProp(old, path);
+    if (!src) continue;
+    const dst = getPropForEdit(out, path, () => clone(src));
+    if (dst && dst !== src) {
+      const copy = clone(src) as AnimProp;
+      for (const k of Object.keys(dst)) delete (dst as unknown as Record<string, unknown>)[k];
+      Object.assign(dst, copy);
+    }
+  }
+  out.script = { scriptId: gen.script!.scriptId, key: gen.script!.key, overrides };
+  return out;
+}
+
+export interface MergeStats {
+  added: number;
+  updated: number;
+  removed: number;
+}
+
+/**
+ * Replace the layers of `scriptId` in `comp` by `generated` (top-first order), keeping
+ * user overrides. Generated layers must carry `script` bindings with unique keys.
+ */
+export function mergeScriptLayers(comp: Composition, scriptId: string, generated: Layer[]): MergeStats {
+  const existing = new Map<string, Layer>();
+  let firstIndex = -1;
+  let othersBefore = 0;
+  comp.layers.forEach((l) => {
+    if (l.script?.scriptId === scriptId) {
+      existing.set(l.script.key, l);
+      if (firstIndex < 0) firstIndex = othersBefore;
+    } else if (firstIndex < 0) othersBefore++;
+  });
+  const stats: MergeStats = { added: 0, updated: 0, removed: 0 };
+  const idMap = new Map<string, string>();
+  const result: Layer[] = [];
+  const seen = new Set<string>();
+  for (const g of generated) {
+    const key = g.script?.key;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    g.script = { scriptId, key, overrides: [] };
+    const old = existing.get(key);
+    if (old && old.type === g.type) {
+      idMap.set(g.id, old.id);
+      result.push(mergeLayer(old, g));
+      existing.delete(key);
+      stats.updated++;
+    } else {
+      result.push(g);
+      stats.added++;
+    }
+  }
+  stats.removed = existing.size;
+  const removedIds = new Set([...existing.values()].map((l) => l.id));
+  const remap = (id: string | null | undefined) => (id ? (idMap.get(id) ?? id) : id);
+  for (const l of result) {
+    l.parentId = remap(l.parentId) ?? null;
+    l.groupId = remap(l.groupId) ?? null;
+    if (l.matte) l.matte = { ...l.matte, layerId: remap(l.matte.layerId)! };
+  }
+  const others = comp.layers.filter((l) => l.script?.scriptId !== scriptId);
+  const at = firstIndex < 0 ? 0 : Math.min(firstIndex, others.length);
+  comp.layers = [...others.slice(0, at), ...result, ...others.slice(at)];
+  // drop references to layers that no longer exist
+  const alive = new Set(comp.layers.map((l) => l.id));
+  for (const l of comp.layers) {
+    if (l.parentId && (!alive.has(l.parentId) || removedIds.has(l.parentId))) l.parentId = null;
+    if (l.groupId && !alive.has(l.groupId)) l.groupId = null;
+    if (l.matte && !alive.has(l.matte.layerId)) l.matte = null;
+  }
+  normalizeGroups(comp);
+  return stats;
+}
+
+/** Remove every layer generated by a script (e.g. when the script is deleted). */
+export function removeScriptLayers(comp: Composition, scriptId: string): number {
+  return mergeScriptLayers(comp, scriptId, []).removed;
+}
+
+/** Detach layers from their script so they become ordinary, hand-editable layers. */
+export function bakeScriptLayers(comp: Composition, scriptId: string): number {
+  let n = 0;
+  for (const l of comp.layers) {
+    if (l.script?.scriptId === scriptId) {
+      l.script = null;
+      n++;
+    }
+  }
+  return n;
+}

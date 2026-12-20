@@ -167,11 +167,15 @@ export class Engine {
   async renderExact(compId: string, time: number, o: RenderOptions = {}): Promise<RenderStats> {
     this.exporting = true;
     try {
+      // An expression resolver may answer asynchronously (sandbox worker): it then
+      // exposes pending()/flush(), and the frame is prepared again once values arrive.
+      const expr = o.expressions as (ExpressionResolver & { pending?: () => boolean; flush?: () => Promise<void> }) | undefined;
       for (let i = 0; i < 8; i++) {
         this.waits.clear();
         this.prepare(compId, time, o);
-        if (!this.waits.size) break;
-        await Promise.allSettled([...this.waits]);
+        const exprBusy = !!expr?.pending?.();
+        if (!this.waits.size && !exprBusy) break;
+        await Promise.allSettled([...this.waits, ...(exprBusy && expr?.flush ? [expr.flush()] : [])]);
         await this.assets.idle();
       }
       return this.render(compId, time, o);

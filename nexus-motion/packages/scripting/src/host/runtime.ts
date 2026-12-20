@@ -1,0 +1,184 @@
+/**
+ * ScriptRuntime — runs scene scripts, macros and declarative compositions in
+ * disposable sandbox workers.
+ *
+ * Each run gets a fresh worker (a spare one is kept warm so runs start instantly) that
+ * is terminated afterwards, so scripts cannot keep state, timers or loops alive.
+ * Results are validated and repaired before they reach the project.
+ */
+import {
+  getLayerType,
+  migrateProject,
+  PROJECT_FORMAT,
+  PROJECT_VERSION,
+  type Composition,
+  type Layer,
+  type Project,
+  type Script,
+} from '@nexus/core';
+import type { ScriptDiagnostic } from '../sandbox/compile';
+import type { SceneOutput } from '../sandbox/sceneApi';
+import { WorkerChannel, type RunLog, type RunResult, type WorkerFactory } from './channel';
+
+export interface ScriptRuntimeOptions {
+  createWorker: WorkerFactory;
+  /** Wall-clock limit for scene scripts and macros. */
+  timeoutMs?: number;
+}
+
+export interface RunOptions {
+  timeoutMs?: number;
+  onLog?: (l: RunLog) => void;
+  signal?: AbortSignal;
+}
+
+/** Data sent to workers: asset thumbnails and AI history are not needed there. */
+export function projectForSandbox(project: Project): Project {
+  return {
+    ...project,
+    assets: project.assets.map(({ thumbnail: _t, ai: _ai, ...a }) => a),
+    ai: { routing: {}, history: [] },
+    renderQueue: [],
+  };
+}
+
+function repairComposition(comp: Composition): Composition {
+  const p = migrateProject({ format: PROJECT_FORMAT, version: PROJECT_VERSION, compositions: [comp], activeCompositionId: comp.id });
+  return p.compositions[0];
+}
+
+/** Validate layers produced by a script against the composition they go into. */
+export function sanitizeSceneOutput(output: SceneOutput, comp: Composition, scriptId?: string): SceneOutput {
+  const layers = (Array.isArray(output?.layers) ? output.layers : []).filter((l): l is Layer => !!l && typeof l === 'object' && !!getLayerType((l as Layer).type));
+  // repair against the layers the script output may reference (hand-made parents, groups, mattes)
+  const others = comp.layers.filter((l) => !scriptId || l.script?.scriptId !== scriptId);
+  const ids = new Set(layers.map((l) => l.id));
+  const shell: Composition = { ...comp, layers: [...layers, ...others.filter((l) => !ids.has(l.id))] };
+  const repaired = repairComposition(JSON.parse(JSON.stringify(shell)));
+  const byId = new Map(repaired.layers.map((l) => [l.id, l]));
+  const out = layers.map((l) => byId.get(l.id)!).filter(Boolean);
+  const patch = output?.comp && typeof output.comp === 'object' ? output.comp : {};
+  return { layers: out, comp: patch, warnings: Array.isArray(output?.warnings) ? output.warnings.map(String).slice(0, 200) : [] };
+}
+
+export class ScriptRuntime {
+  private spare: WorkerChannel | null = null;
+  private util: WorkerChannel | null = null;
+  private readonly timeoutMs: number;
+  private disposed = false;
+
+  constructor(private readonly opts: ScriptRuntimeOptions) {
+    this.timeoutMs = opts.timeoutMs ?? 10_000;
+  }
+
+  /** Start a worker in the background so the next run does not wait for startup. */
+  prewarm(): void {
+    if (this.disposed || (this.spare && this.spare.alive)) return;
+    this.spare = new WorkerChannel(this.opts.createWorker);
+  }
+
+  private take(): WorkerChannel {
+    const w = this.spare && this.spare.alive ? this.spare : new WorkerChannel(this.opts.createWorker);
+    this.spare = null;
+    // keep the next one warm, off the critical path
+    setTimeout(() => this.prewarm(), 50);
+    return w;
+  }
+
+  private utilChannel(): WorkerChannel {
+    if (!this.util || !this.util.alive) this.util = new WorkerChannel(this.opts.createWorker);
+    return this.util;
+  }
+
+  private async once<T>(fn: (w: WorkerChannel) => Promise<RunResult<T>>): Promise<RunResult<T>> {
+    const w = this.take();
+    try {
+      await w.ready;
+      return await fn(w);
+    } finally {
+      w.terminate('run finished');
+    }
+  }
+
+  /** Run a scene script; returns the layers it generates (not yet merged). */
+  async runScene(project: Project, script: Script, opts: RunOptions & { seed?: number | string } = {}): Promise<RunResult<SceneOutput>> {
+    const compId = script.compositionId ?? project.activeCompositionId;
+    const comp = project.compositions.find((c) => c.id === compId);
+    if (!comp) return { ok: false, error: { message: 'This scene script is not attached to a composition' }, logs: [], durationMs: 0 };
+    const res = await this.once((w) =>
+      w.request<'scene'>(
+        { type: 'scene', project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed },
+        { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
+      ),
+    );
+    if (!res.ok) return res;
+    try {
+      return { ...res, value: sanitizeSceneOutput(res.value, comp, script.id) };
+    } catch (e) {
+      return { ok: false, error: { message: `Script produced invalid layers: ${(e as Error).message}` }, logs: res.logs, durationMs: res.durationMs };
+    }
+  }
+
+  /** Run a macro; returns the edited project (validated), ready to commit as one undo step. */
+  async runMacro(
+    project: Project,
+    code: string,
+    ctx: { compId: string | null; selection: string[]; time: number; language?: Script['language']; name?: string },
+    opts: RunOptions = {},
+  ): Promise<RunResult<Project>> {
+    const res = await this.once((w) =>
+      w.request<'macro'>(
+        { type: 'macro', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, code, language: ctx.language ?? 'javascript', name: ctx.name ?? 'macro' },
+        { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
+      ),
+    );
+    if (!res.ok) return res;
+    try {
+      const edited = migrateProject(res.value.project);
+      // keep host-only data the sandbox never saw
+      const thumbs = new Map(project.assets.map((a) => [a.id, a]));
+      edited.assets = edited.assets.map((a) => ({ ...a, thumbnail: thumbs.get(a.id)?.thumbnail, ai: thumbs.get(a.id)?.ai ?? a.ai }));
+      edited.ai = project.ai;
+      edited.renderQueue = project.renderQueue;
+      return { ...res, value: edited };
+    } catch (e) {
+      return { ok: false, error: { message: `Macro produced an invalid project: ${(e as Error).message}` }, logs: res.logs, durationMs: res.durationMs };
+    }
+  }
+
+  /** Evaluate declarative composition code (see generateCompositionCode) into a Composition. */
+  async runDeclarative(project: Project, code: string, compId: string, opts: RunOptions = {}): Promise<RunResult<Composition>> {
+    const res = await this.once((w) => w.request<'declarative'>({ type: 'declarative', project: projectForSandbox(project), compId, code }, { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal }));
+    if (!res.ok) return res;
+    try {
+      return { ...res, value: repairComposition(res.value.composition) };
+    } catch (e) {
+      return { ok: false, error: { message: `Invalid composition: ${(e as Error).message}` }, logs: res.logs, durationMs: res.durationMs };
+    }
+  }
+
+  /** Syntax check (no execution) for live editor diagnostics. */
+  async check(code: string, language: Script['language'], name = 'script'): Promise<ScriptDiagnostic | null> {
+    const w = this.utilChannel();
+    await w.ready;
+    const res = await w.request<'check'>({ type: 'check', code, language, name }, { timeoutMs: 3000 });
+    return res.ok ? res.value : null;
+  }
+
+  async checkExpression(code: string): Promise<string | null> {
+    const w = this.utilChannel();
+    await w.ready;
+    const res = await w.request<'checkExpression'>({ type: 'checkExpression', code }, { timeoutMs: 3000 });
+    return res.ok ? res.value : res.error.message;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.spare?.terminate('disposed');
+    this.util?.terminate('disposed');
+    this.spare = null;
+    this.util = null;
+  }
+}
+
+export type { RunLog, RunResult };

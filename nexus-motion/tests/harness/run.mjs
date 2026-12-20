@@ -38,6 +38,7 @@ try {
     scenes: Object.fromEntries(Object.entries(results.scenes).map(([k, v]) => [k, { ms: Math.round(v.ms), diagnostics: v.diagnostics }])),
     blends: results.blends,
     exports: Object.fromEntries(Object.entries(results.exports).map(([k, v]) => [k, typeof v === 'object' && v && 'bytes' in v ? `${v.bytes}B ${v.video ?? ''} ${v.audio ?? ''} ${v.warnings?.join('; ') ?? ''}`.trim() : v])),
+    scripting: results.scripting,
     errors: results.errors,
     console: consoleLines.filter((l) => !l.includes('GPU stall')).map((l) => l.slice(0, 300)),
   };

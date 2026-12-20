@@ -19,10 +19,12 @@ import {
   type Project,
 } from '@nexus/core';
 import { Engine, Exporter } from '@nexus/engine';
+import { scriptingTests } from './scripting';
 
 type Result = Record<string, unknown>;
-const results: { scenes: Result; effects: Record<string, { diag: string[]; nonEmpty: boolean; ms: number }>; blends: Result; exports: Result; errors: string[] } = {
+const results: { scenes: Result; effects: Record<string, { diag: string[]; nonEmpty: boolean; ms: number }>; blends: Result; exports: Result; scripting: Result; errors: string[] } = {
   scenes: {},
+  scripting: {},
   effects: {},
   blends: {},
   exports: {},
@@ -285,6 +287,7 @@ async function main() {
     if (!only || only === 'effects') await effectsGrid(engine);
     if (!only || only === 'blends') await blendGrid(engine);
     if (!only || only === 'exports') await exports();
+    if (!only || only === 'scripting') results.scripting = await scriptingTests(engine, out);
   } catch (e) {
     results.errors.push(`main: ${(e as Error).stack ?? e}`);
   }

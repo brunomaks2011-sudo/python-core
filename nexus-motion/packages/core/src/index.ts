@@ -29,6 +29,7 @@ export * from './animation/keyframes';
 export * from './animation/evaluator';
 
 export * from './project/ops';
+export * from './project/scriptMerge';
 export * from './project/serialize';
 
 export * from './codegen/declarative';

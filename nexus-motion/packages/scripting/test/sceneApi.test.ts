@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import { createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
+import { runScript } from '../src/sandbox/compile';
+import { createSceneApi } from '../src/sandbox/sceneApi';
+
+async function run(code: string, project = createProject(), scriptId = 'scr_test') {
+  const comp = project.compositions[0];
+  const logs: string[] = [];
+  const api = createSceneApi({ project, comp, scriptId, log: (level, args) => logs.push(`${level}:${args.join(' ')}`) });
+  await runScript({ code, language: 'typescript', name: 'test', scripts: project.scripts, globals: { ...api.globals, console: { log: (...a: unknown[]) => logs.push(a.join(' ')) } } });
+  return { out: api.builder.finish(), logs, comp, project };
+}
+
+const at = (l: Layer, path: string, t: number) => {
+  const [group, key] = path.split('.');
+  const p = (l as unknown as Record<string, Record<string, Parameters<typeof evaluateProp>[0]>>)[group][key];
+  return evaluateProp(p, (t - l.startTime) / l.stretch, Array.isArray(p?.value) ? 'vec2' : 'number');
+};
+
+describe('scene API', () => {
+  it('runs the example from the spec', async () => {
+    const { out } = await run(`
+      const circle = scene.create("circle", { x: 200, y: 300, radius: 80, color: "#00FFFF" });
+      animate(circle, { x: 900, rotation: 360, scale: 1.5, duration: 3, easing: "easeInOut" });
+    `);
+    expect(out.layers).toHaveLength(1);
+    const l = out.layers[0];
+    expect(l.type).toBe('shape');
+    expect(l.props.shape.value).toBe('ellipse');
+    expect(l.props.size.value).toEqual([160, 160]);
+    expect(l.props.fill.value).toBe('#00ffff');
+    // x alone animates on a separated X track; y stays 300
+    expect(l.separatePosition).toBe(true);
+    expect(at(l, 'transform.positionX', 0)).toBe(200);
+    expect(at(l, 'transform.positionX', 3)).toBe(900);
+    expect(at(l, 'transform.positionY', 1.5)).toBe(300);
+    expect(at(l, 'transform.rotation', 3)).toBe(360);
+    expect(at(l, 'transform.scale', 3)).toEqual([1.5, 1.5]);
+    const mid = at(l, 'transform.positionX', 1.5) as number;
+    expect(mid).toBeGreaterThan(500);
+    expect(mid).toBeLessThan(600);
+    expect(l.script).toMatchObject({ scriptId: 'scr_test', key: 'Circle 1' });
+  });
+
+  it('runs the default scene script', async () => {
+    const { out, comp } = await run(DEFAULT_SCENE_SCRIPT);
+    expect(out.layers).toHaveLength(13);
+    expect(out.comp.background).toBe('#0b0d12');
+    const title = out.layers.find((l) => l.name === 'Title')!;
+    expect(title.effects[0].type).toBe('glow');
+    expect(title.transform.opacity.keyframes?.map((k) => k.value)).toEqual([0, 1]);
+    const dot = out.layers.find((l) => l.name === 'Dot 3')!;
+    expect(dot.transform.rotation.expression).toBe('time * 90');
+    // later-created layers are on top
+    expect(out.layers[0].name).toBe('Dot 12');
+    expect(comp.layers).toHaveLength(0);
+  });
+
+  it('composes x/y and vector components animated together', async () => {
+    const { out } = await run(`
+      const a = scene.create("rect", { x: 100, y: 100 });
+      animate(a, { x: 500, y: 300, duration: 2 });
+      animate(a, { scaleX: 2, scaleY: 3, duration: 1, delay: 1 });
+    `);
+    const l = out.layers[0];
+    expect(l.separatePosition).toBeFalsy();
+    expect(at(l, 'transform.position', 2)).toEqual([500, 300]);
+    expect(at(l, 'transform.scale', 2)).toEqual([2, 3]);
+    expect(at(l, 'transform.scale', 0.5)).toEqual([1, 1]);
+  });
+
+  it('supports from-only, stagger, repeat/yoyo and zero-duration sets', async () => {
+    const { out } = await run(`
+      const dots = range(3).map(i => scene.create("circle", { name: "d" + i, x: 100 + i * 50, y: 200, opacity: 1 }));
+      animate(dots, { from: { opacity: 0 }, duration: 0.5, stagger: 0.25 });
+      animate(dots[0], { rotation: 90, duration: 1, delay: 1, repeat: 2, yoyo: true });
+      animate(dots[1], { y: 400, duration: 0, at: 2 });
+    `);
+    const d = (n: string) => out.layers.find((l) => l.name === n)!;
+    expect(at(d('d0'), 'transform.opacity', 0)).toBe(0);
+    expect(at(d('d0'), 'transform.opacity', 0.5)).toBe(1);
+    expect(at(d('d2'), 'transform.opacity', 0.5)).toBe(0);
+    expect(at(d('d2'), 'transform.opacity', 1)).toBe(1);
+    expect(at(d('d0'), 'transform.rotation', 2)).toBe(90);
+    expect(at(d('d0'), 'transform.rotation', 3)).toBe(0);
+    expect(at(d('d0'), 'transform.rotation', 4)).toBe(90);
+    expect(at(d('d1'), 'transform.positionY', 1.99)).toBe(200);
+    expect(at(d('d1'), 'transform.positionY', 2)).toBe(400);
+  });
+
+  it('creates effects, masks, mattes, parents, groups and 3D objects', async () => {
+    const { out } = await run(`
+      const bg = scene.create("solid", { color: "#112233" });
+      const ctrl = scene.create("null", { name: "Ctrl", x: 960, y: 540 });
+      const t = scene.create("text", { text: "Hi", fontSize: 200, parent: ctrl });
+      const fx = t.effect("blur", { amount: 12 });
+      fx.animate({ amount: 0, duration: 1 });
+      t.mask({ rect: [400, 200], feather: 10 });
+      const m = scene.create("rect", { width: 300, height: 100 });
+      t.matte(m, "luma");
+      const g = scene.group("Group", [bg]);
+      const s3 = scene.create("scene3d");
+      s3.object("torusKnot", { color: "#FF00FF" }).animate({ rotation: [0, 360, 0], duration: 2 });
+      scene.marker(1, "Beat");
+      scene.setDuration(12);
+    `);
+    const t = out.layers.find((l) => l.type === 'text')!;
+    const ctrl = out.layers.find((l) => l.name === 'Ctrl')!;
+    expect(t.parentId).toBe(ctrl.id);
+    expect(t.effects[0].params.amount.keyframes?.length).toBe(2);
+    expect(t.masks[0].feather.value).toBe(10);
+    expect(t.matte?.mode).toBe('luma');
+    const solid = out.layers.find((l) => l.type === 'solid')!;
+    const group = out.layers.find((l) => l.type === 'group')!;
+    expect(solid.groupId).toBe(group.id);
+    const s3 = out.layers.find((l) => l.type === 'scene3d')!;
+    expect(s3.objects?.[0].kind).toBe('torusKnot');
+    expect(out.comp.duration).toBe(12);
+    expect(out.comp.markers?.[0].label).toBe('Beat');
+  });
+
+  it('reports helpful errors and warnings', async () => {
+    await expect(run(`scene.create("hexagon")`)).rejects.toThrow(/Unknown layer type "hexagon"/);
+    await expect(run(`scene.create("circle").effect("blurr")`)).rejects.toThrow(/Unknown effect "blurr".*blur/);
+    const { out } = await run(`scene.create("circle", { colour: "red" })`);
+    expect(out.warnings.join()).toMatch(/"colour" is not a property/);
+  });
+
+  it('is deterministic: random and Math.random are seeded', async () => {
+    const code = `for (let i = 0; i < 5; i++) scene.create("circle", { x: random(0, 1000), y: Math.random() * 100 });`;
+    const a = await run(code);
+    const b = await run(code);
+    expect(a.out.layers.map((l) => l.transform.position.value)).toEqual(b.out.layers.map((l) => l.transform.position.value));
+  });
+
+  it('merges re-runs non-destructively: visual edits survive, ids stay stable', async () => {
+    const project = createProject();
+    const comp = project.compositions[0];
+    const script = createScript({ code: '', compositionId: comp.id });
+    const v1 = await run(`scene.create("circle", { name: "Ball", x: 100, y: 100, color: "#ff0000" }); scene.create("rect", { name: "Box" });`, project, script.id);
+    mergeScriptLayers(comp, script.id, v1.out.layers);
+    const ball = comp.layers.find((l) => l.name === 'Ball')!;
+    const ballId = ball.id;
+    // the user drags the ball in the viewer
+    setLayerProp(ball, 'transform.position', [700, 400], 0);
+    const v2 = await run(`scene.create("circle", { name: "Ball", x: 100, y: 100, color: "#00ff00" });`, project, script.id);
+    const r = mergeScriptLayers(comp, script.id, v2.out.layers);
+    expect(r.removed).toBe(1);
+    const ball2 = comp.layers.find((l) => l.name === 'Ball')!;
+    expect(ball2.id).toBe(ballId);
+    expect(ball2.transform.position.value).toEqual([700, 400]);
+    expect(ball2.props.fill.value).toBe('#00ff00');
+    expect(comp.layers.some((l) => l.name === 'Box')).toBe(false);
+  });
+
+  it('can reference hand-made layers by name', async () => {
+    const project = createProject();
+    const { out } = await run(
+      `scene.create("text", { text: "child", parent: "Rig" });`,
+      (() => {
+        const comp = project.compositions[0];
+        comp.layers.push(createLayer('null', comp, { name: 'Rig' }));
+        return project;
+      })(),
+    );
+    expect(out.layers[0].parentId).toBe(project.compositions[0].layers[0].id);
+  });
+});

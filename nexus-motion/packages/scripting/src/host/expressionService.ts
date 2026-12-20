@@ -1,0 +1,297 @@
+/**
+ * ExpressionService — evaluates expressions in a long-lived sandbox worker and serves
+ * the results synchronously to the renderer through the core ExpressionResolver.
+ *
+ *  - Values are cached per composition frame; a miss returns undefined (the renderer
+ *    falls back to keyframed values), queues the frame, and `onUpdate` fires when the
+ *    values arrive so the view re-renders.
+ *  - Misses are batched per microtask, and playback can `prefetch` upcoming frames.
+ *  - Exact renders (export) call `flush()` and wait (Engine.renderExact does this).
+ *  - An expression that hangs the worker is found by probing, disabled, and reported;
+ *    the worker is restarted.
+ */
+import type { Composition, ExpressionResolver, Project, PropValue } from '@nexus/core';
+import { expressionSites, exprKey } from '../sandbox/expressions';
+import type { EvaluateResult } from '../protocol';
+import { WorkerChannel, type WorkerFactory } from './channel';
+import { projectForSandbox } from './runtime';
+
+export type AsyncExpressionResolver = ExpressionResolver & {
+  /** Resolves when every queued frame has been evaluated. */
+  flush(): Promise<void>;
+  /** True while frames are queued or being evaluated. */
+  pending(): boolean;
+};
+
+export interface ExpressionServiceOptions {
+  createWorker: WorkerFactory;
+  /** New values arrived — re-render. */
+  onUpdate?: () => void;
+  /** The set of expression errors changed. Keys are `${compId}|${layerId}|${path}`. */
+  onErrors?: (errors: ReadonlyMap<string, string>) => void;
+  /** Per-batch time limit before the worker is considered hung. */
+  timeoutMs?: number;
+  /** Frames per worker message. */
+  maxBatch?: number;
+  /** Cached frames (all compositions). */
+  cacheSize?: number;
+}
+
+type FrameReq = { compId: string; time: number };
+
+const tkey = (t: number) => Math.round(t * 1e4) / 1e4;
+const frameKey = (compId: string, t: number) => `${compId}@${tkey(t)}`;
+
+export class ExpressionService {
+  readonly resolver: AsyncExpressionResolver;
+  private project: Project | null = null;
+  private version = 0;
+  private compsWithExpr = new Set<string>();
+  private channel: WorkerChannel | null = null;
+  private uploaded = -1;
+  private cache = new Map<string, Record<string, PropValue>>();
+  private queue = new Map<string, FrameReq>();
+  private inflight: Promise<void> | null = null;
+  private scheduled = false;
+  private skip = new Set<string>();
+  private failures = new Map<string, number>();
+  private readonly errorMap = new Map<string, string>();
+  private disposed = false;
+  private readonly timeoutMs: number;
+  private readonly maxBatch: number;
+  private readonly cacheSize: number;
+
+  constructor(private readonly opts: ExpressionServiceOptions) {
+    this.timeoutMs = opts.timeoutMs ?? 4000;
+    this.maxBatch = opts.maxBatch ?? 48;
+    this.cacheSize = opts.cacheSize ?? 6000;
+    const resolver = ((compId: string, layerId: string, path: string, t: number) => {
+      if (!this.compsWithExpr.has(compId)) return undefined;
+      const entry = this.cache.get(frameKey(compId, t));
+      if (entry) return entry[exprKey(layerId, path)];
+      this.enqueue(compId, t);
+      return undefined;
+    }) as AsyncExpressionResolver;
+    resolver.flush = () => this.flush();
+    resolver.pending = () => this.queue.size > 0 || this.inflight !== null;
+    this.resolver = resolver;
+  }
+
+  get errors(): ReadonlyMap<string, string> {
+    return this.errorMap;
+  }
+
+  /** True when any composition of the current project uses expressions. */
+  get active(): boolean {
+    return this.compsWithExpr.size > 0;
+  }
+
+  setProject(project: Project): void {
+    if (project === this.project) return;
+    this.project = project;
+    this.version++;
+    this.cache.clear();
+    this.queue.clear();
+    this.failures.clear();
+    const next = new Set<string>();
+    const liveKeys = new Set<string>();
+    for (const c of project.compositions) {
+      const sites = expressionSites(c);
+      if (sites.length) next.add(c.id);
+      for (const s of sites) liveKeys.add(`${c.id}|${exprKey(s.layerId, s.path)}`);
+    }
+    this.compsWithExpr = next;
+    // forget errors and disabled expressions that no longer exist or whose code changed
+    let changed = false;
+    for (const k of [...this.errorMap.keys()]) {
+      if (!liveKeys.has(k)) {
+        this.errorMap.delete(k);
+        changed = true;
+      }
+    }
+    for (const k of [...this.skip]) if (!liveKeys.has(k)) this.skip.delete(k);
+    if (changed) this.opts.onErrors?.(this.errorMap);
+    if (!next.size) {
+      // nothing to evaluate: release the worker
+      this.channel?.terminate('no expressions');
+      this.channel = null;
+      this.uploaded = -1;
+    }
+  }
+
+  /** Re-enable expressions disabled after a timeout (e.g. after the user edited them). */
+  resetDisabled(): void {
+    this.skip.clear();
+    this.cache.clear();
+  }
+
+  /** Queue frames ahead of playback. */
+  prefetch(compId: string, times: number[]): void {
+    if (!this.compsWithExpr.has(compId)) return;
+    for (const t of times) if (!this.cache.has(frameKey(compId, t))) this.enqueue(compId, t);
+  }
+
+  isCached(compId: string, t: number): boolean {
+    return !this.compsWithExpr.has(compId) || this.cache.has(frameKey(compId, t));
+  }
+
+  async flush(): Promise<void> {
+    for (let i = 0; i < 10_000 && !this.disposed; i++) {
+      if (this.queue.size && !this.inflight) this.pump();
+      if (!this.inflight) return;
+      await this.inflight;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.channel?.terminate('disposed');
+    this.channel = null;
+    this.queue.clear();
+  }
+
+  /* ---------------------------------------------------------------- internals */
+
+  private enqueue(compId: string, t: number): void {
+    const k = frameKey(compId, t);
+    if (this.queue.has(k)) return;
+    this.queue.set(k, { compId, time: tkey(t) });
+    if (!this.scheduled) {
+      this.scheduled = true;
+      queueMicrotask(() => {
+        this.scheduled = false;
+        this.pump();
+      });
+    }
+  }
+
+  private pump(): void {
+    if (this.inflight || !this.queue.size || this.disposed) return;
+    const batch: FrameReq[] = [];
+    for (const [k, r] of this.queue) {
+      batch.push(r);
+      this.queue.delete(k);
+      if (batch.length >= this.maxBatch) break;
+    }
+    const version = this.version;
+    this.inflight = this.send(batch, version)
+      .catch((e) => console.error('[expressions]', e))
+      .finally(() => {
+        this.inflight = null;
+        if (this.queue.size) this.pump();
+      });
+  }
+
+  private ensureChannel(): WorkerChannel {
+    if (!this.channel || !this.channel.alive) {
+      this.channel = new WorkerChannel(this.opts.createWorker);
+      this.uploaded = -1;
+    }
+    return this.channel;
+  }
+
+  private async upload(ch: WorkerChannel, version: number): Promise<boolean> {
+    if (this.uploaded === version) return true;
+    await ch.ready;
+    const res = await ch.request<'setProject'>({ type: 'setProject', project: projectForSandbox(this.project!), version }, { timeoutMs: 15_000 });
+    if (!res.ok) return false;
+    this.uploaded = version;
+    return true;
+  }
+
+  private async send(batch: FrameReq[], version: number): Promise<void> {
+    if (!this.project || version !== this.version) return;
+    const ch = this.ensureChannel();
+    if (!(await this.upload(ch, version)) || version !== this.version) return this.retry(batch, version);
+    const res = await ch.request<'evaluate'>({ type: 'evaluate', version, requests: batch, skip: [...this.skip].map((k) => k.slice(k.indexOf('|') + 1)) }, { timeoutMs: this.timeoutMs });
+    if (version !== this.version) return;
+    if (!res.ok) {
+      if (res.timedOut) {
+        await this.findHungExpressions(batch, version);
+        if (version === this.version) for (const r of batch) this.enqueue(r.compId, r.time);
+        return;
+      }
+      return this.retry(batch, version, res.error.message);
+    }
+    if (res.value.version !== version) return this.retry(batch, version);
+    this.store(res.value.results);
+  }
+
+  private retry(batch: FrameReq[], version: number, reason?: string): void {
+    if (version !== this.version) return;
+    for (const r of batch) {
+      const k = frameKey(r.compId, r.time);
+      const n = (this.failures.get(k) ?? 0) + 1;
+      this.failures.set(k, n);
+      if (n < 3) this.enqueue(r.compId, r.time);
+      else {
+        // give up on this frame: render keyframed values instead of looping forever
+        this.cache.set(k, {});
+        if (reason) console.warn(`[expressions] frame ${k} failed: ${reason}`);
+      }
+    }
+    this.uploaded = -1;
+  }
+
+  private store(results: EvaluateResult[]): void {
+    let errorsChanged = false;
+    for (const r of results) {
+      this.cache.set(frameKey(r.compId, r.time), r.values);
+      const comp = this.project?.compositions.find((c) => c.id === r.compId);
+      if (!comp) continue;
+      for (const s of expressionSites(comp)) {
+        const local = exprKey(s.layerId, s.path);
+        const key = `${r.compId}|${local}`;
+        if (this.skip.has(key)) continue;
+        const msg = r.errors[local];
+        if (msg !== undefined) {
+          if (this.errorMap.get(key) !== msg) {
+            this.errorMap.set(key, msg);
+            errorsChanged = true;
+          }
+        } else if (local in r.values && this.errorMap.delete(key)) errorsChanged = true;
+      }
+    }
+    while (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value!);
+    if (errorsChanged) this.opts.onErrors?.(this.errorMap);
+    this.opts.onUpdate?.();
+  }
+
+  /** The worker hung on a batch: evaluate expressions one at a time to find the culprit(s). */
+  private async findHungExpressions(batch: FrameReq[], version: number): Promise<void> {
+    const comps = new Set(batch.map((b) => b.compId));
+    let found = false;
+    for (const compId of comps) {
+      const comp = this.project?.compositions.find((c: Composition) => c.id === compId);
+      const time = batch.find((b) => b.compId === compId)!.time;
+      if (!comp) continue;
+      const sites = expressionSites(comp).slice(0, 64);
+      for (const s of sites) {
+        if (version !== this.version) return;
+        const local = exprKey(s.layerId, s.path);
+        const key = `${compId}|${local}`;
+        if (this.skip.has(key)) continue;
+        const ch = this.ensureChannel();
+        if (!(await this.upload(ch, version))) return;
+        const res = await ch.request<'evaluate'>({ type: 'evaluate', version, requests: [{ compId, time }], only: [local] }, { timeoutMs: Math.min(1500, this.timeoutMs) });
+        if (!res.ok && res.timedOut) {
+          this.skip.add(key);
+          this.errorMap.set(key, 'This expression ran too long (infinite loop?) and was disabled. Edit it to try again.');
+          found = true;
+        }
+      }
+    }
+    if (!found) {
+      // every expression alone is fine: the combination is too slow; disable the whole batch's comps
+      for (const compId of comps) {
+        const comp = this.project?.compositions.find((c) => c.id === compId);
+        for (const s of comp ? expressionSites(comp) : []) {
+          const key = `${compId}|${exprKey(s.layerId, s.path)}`;
+          this.skip.add(key);
+          this.errorMap.set(key, 'Expressions in this composition are too slow to evaluate and were disabled.');
+        }
+      }
+    }
+    this.opts.onErrors?.(this.errorMap);
+  }
+}
