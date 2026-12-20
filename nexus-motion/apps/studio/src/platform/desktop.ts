@@ -1,0 +1,247 @@
+/**
+ * Desktop (Electron) implementation of the platform. Everything privileged happens in the
+ * main process (apps/desktop/src/main.ts); this file only speaks the IPC protocol through
+ * the preload bridge, which exposes a fixed list of channels.
+ */
+import { parseProject, serializeProject, type Asset, type Project } from '@nexus/core';
+import type { FfmpegBridge, FfmpegJob, FfmpegSession } from '@nexus/engine';
+import type { ImportedFile, NexusBridge, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
+
+interface WireProject {
+  json: string;
+  path?: string;
+  id?: string;
+}
+
+/** Media served by the main process through the nexus-asset:// protocol. */
+export function localAssetUrl(fileUri: string): string {
+  const path = decodeURIComponent(fileUri.replace(/^file:\/\//, ''));
+  return `nexus-asset://local/${encodeURIComponent(path)}`;
+}
+
+export class DesktopPlatform implements Platform {
+  readonly kind = 'desktop' as const;
+  readonly storageLabel = 'your computer';
+  readonly ffmpeg: FfmpegBridge;
+  private closeHandler: (() => boolean) | null = null;
+  private aiStreams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
+  private nextStream = 1;
+
+  constructor(private readonly bridge: NexusBridge) {
+    const b = bridge;
+    this.ffmpeg = {
+      available: () => b.invoke<boolean>('ffmpeg:available'),
+      async begin(job: FfmpegJob): Promise<FfmpegSession> {
+        const id = await b.invoke<string>('ffmpeg:begin', job);
+        return {
+          write: (rgba) => b.invoke('ffmpeg:write', id, rgba),
+          finish: () => b.invoke<{ data?: Uint8Array; path?: string }>('ffmpeg:finish', id),
+          abort: () => b.invoke('ffmpeg:abort', id),
+        };
+      },
+    };
+    bridge.on('app:before-close', () => {
+      const allow = this.closeHandler ? this.closeHandler() : true;
+      bridge.send('app:close-response', allow);
+    });
+    bridge.on('ai:chunk', (id, chunk) => this.aiStreams.get(String(id))?.enqueue(chunk as Uint8Array));
+    bridge.on('ai:end', (id, error) => {
+      const c = this.aiStreams.get(String(id));
+      if (!c) return;
+      this.aiStreams.delete(String(id));
+      if (error) c.error(new Error(String(error)));
+      else c.close();
+    });
+  }
+
+  /* ------------------------------------------------------------ projects */
+
+  recentProjects(): Promise<StoredProjectInfo[]> {
+    return this.bridge.invoke('project:recent');
+  }
+
+  async loadProject(id: string) {
+    const r = await this.bridge.invoke<WireProject | null>('project:load', id);
+    return r ? { project: parseProject(r.json), id: r.path ?? id, path: r.path } : null;
+  }
+
+  async saveProject(project: Project, opts: { path?: string | null; saveAs?: boolean; thumbnail?: string }): Promise<SaveResult | null> {
+    const r = await this.bridge.invoke<{ path: string; name: string } | null>('project:save', {
+      json: serializeProject({ ...project, modifiedAt: new Date().toISOString() }),
+      path: opts.saveAs ? null : (opts.path ?? null),
+      name: project.name,
+      thumbnail: opts.thumbnail,
+    });
+    return r ? { id: r.path, path: r.path, name: r.name } : null;
+  }
+
+  async openProjectFile() {
+    const r = await this.bridge.invoke<WireProject | null>('project:open');
+    return r ? { project: parseProject(r.json), id: r.path ?? '', path: r.path } : null;
+  }
+
+  async deleteProject(id: string): Promise<void> {
+    await this.bridge.invoke('project:forget', id);
+  }
+
+  exportProjectFile(project: Project): Promise<string | null> {
+    return this.bridge.invoke('project:collect', serializeProject(project));
+  }
+
+  /* ------------------------------------------------------------ recovery + versions */
+
+  async writeRecovery(project: Project, meta: { id?: string | null; path?: string | null }): Promise<void> {
+    await this.bridge.invoke('recovery:write', { json: serializeProject(project, false), id: meta.id ?? null, path: meta.path ?? null });
+  }
+
+  async readRecovery() {
+    const r = await this.bridge.invoke<{ json: string; savedAt: string; id: string | null; path: string | null } | null>('recovery:read');
+    if (!r) return null;
+    try {
+      return { project: parseProject(r.json), savedAt: r.savedAt, id: r.id, path: r.path };
+    } catch {
+      return null;
+    }
+  }
+
+  async clearRecovery(): Promise<void> {
+    await this.bridge.invoke('recovery:clear');
+  }
+
+  async saveVersion(projectId: string, project: Project, label: string): Promise<void> {
+    await this.bridge.invoke('version:save', { projectId, json: serializeProject(project, false), label });
+  }
+
+  listVersions(projectId: string): Promise<VersionInfo[]> {
+    return this.bridge.invoke('version:list', projectId);
+  }
+
+  async loadVersion(projectId: string, versionId: string): Promise<Project | null> {
+    const json = await this.bridge.invoke<string | null>('version:load', projectId, versionId);
+    return json ? parseProject(json) : null;
+  }
+
+  /* ------------------------------------------------------------ assets */
+
+  pickFiles(accept: string, multiple = true): Promise<File[]> {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = accept;
+      input.multiple = multiple;
+      input.onchange = () => resolve([...(input.files ?? [])]);
+      input.addEventListener('cancel', () => resolve([]));
+      input.click();
+    });
+  }
+
+  async importFile(file: File): Promise<ImportedFile> {
+    const path = this.bridge.pathForFile?.(file) ?? '';
+    if (path) {
+      const uri = await this.bridge.invoke<string>('asset:register', path);
+      return { name: file.name, mime: file.type, bytes: file.size, uri, previewUrl: localAssetUrl(uri), file };
+    }
+    const stored = await this.storeBytes(file.name, file, file.type);
+    return { name: file.name, mime: file.type, bytes: stored.bytes, uri: stored.uri, previewUrl: localAssetUrl(stored.uri), file };
+  }
+
+  async storeBytes(name: string, data: Blob, mime: string): Promise<{ uri: string; bytes: number }> {
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    return this.bridge.invoke('asset:store', { name, mime, bytes });
+  }
+
+  assetUrl(asset: Asset): string {
+    if (asset.uri.startsWith('file://')) return localAssetUrl(asset.uri);
+    if (asset.uri.startsWith('builtin://')) return new URL(`./samples/${asset.uri.slice(10)}`, document.baseURI).href;
+    if (asset.uri.startsWith('idb://')) throw new Error('This asset was stored by the web version; re-import it on desktop');
+    return asset.uri;
+  }
+
+  /* ------------------------------------------------------------ export */
+
+  saveOutput(data: Uint8Array | Blob, suggestedName: string, mime: string, opts: { path?: string | null } = {}): Promise<string | null> {
+    const send = async () => (data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data);
+    return send().then((bytes) => this.bridge.invoke<string | null>('output:save', { data: bytes, name: suggestedName, mime, path: opts.path ?? null }));
+  }
+
+  chooseOutputPath(suggestedName: string, extension: string): Promise<string | null> {
+    return this.bridge.invoke('output:choose', { name: suggestedName, extension });
+  }
+
+  async writeOutputFile(folder: string, name: string, data: Uint8Array): Promise<void> {
+    await this.bridge.invoke('output:write', { folder, name, data });
+  }
+
+  async reveal(path: string): Promise<void> {
+    await this.bridge.invoke('shell:reveal', path);
+  }
+
+  /* ------------------------------------------------------------ secrets */
+
+  secretStatus(names: string[]): Promise<SecretStatus[]> {
+    return this.bridge.invoke('secrets:status', names);
+  }
+
+  async setSecret(name: string, value: string): Promise<void> {
+    await this.bridge.invoke('secrets:set', name, value);
+  }
+
+  async deleteSecret(name: string): Promise<void> {
+    await this.bridge.invoke('secrets:delete', name);
+  }
+
+  /**
+   * Requests are performed by the main process, which adds the key from the keychain or
+   * environment. The response body is streamed back over IPC.
+   */
+  providerFetch(provider: string): ProviderFetch {
+    return async (input, init) => {
+      const req = new Request(input, init);
+      const id = `s${this.nextStream++}`;
+      const body = req.body ? new Uint8Array(await req.arrayBuffer()) : null;
+      const headers: Record<string, string> = {};
+      req.headers.forEach((v, k) => (headers[k] = v));
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start: (c) => {
+          controller = c;
+        },
+        cancel: () => {
+          this.aiStreams.delete(id);
+          void this.bridge.invoke('ai:abort', id);
+        },
+      });
+      this.aiStreams.set(id, controller);
+      const abort = () => void this.bridge.invoke('ai:abort', id);
+      init?.signal?.addEventListener('abort', abort, { once: true });
+      const head = await this.bridge.invoke<{ status: number; statusText: string; headers: Record<string, string> }>('ai:fetch', {
+        id,
+        provider,
+        url: req.url,
+        method: req.method,
+        headers,
+        body,
+      });
+      return new Response(head.status === 204 ? null : stream, { status: head.status, statusText: head.statusText, headers: head.headers });
+    };
+  }
+
+  /* ------------------------------------------------------------ settings */
+
+  getSetting<T>(key: string): Promise<T | undefined> {
+    return this.bridge.invoke('settings:get', key);
+  }
+
+  async setSetting(key: string, value: unknown): Promise<void> {
+    await this.bridge.invoke('settings:set', key, value);
+  }
+
+  onBeforeClose(handler: () => boolean): void {
+    this.closeHandler = handler;
+  }
+
+  setTitle(title: string): void {
+    document.title = title;
+    this.bridge.send('window:title', title);
+  }
+}

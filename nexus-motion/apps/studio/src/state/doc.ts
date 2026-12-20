@@ -1,0 +1,198 @@
+/**
+ * Document store: the project plus undo/redo history.
+ *
+ * Every change goes through `apply` (one undo step) or a transaction
+ * (`begin` → `preview`* → `commit`/`cancel`) used by drags, so a whole drag is one step and
+ * every intermediate frame is computed from the same base (no drift). Projects are
+ * immutable (immer), so history entries share structure and cost little memory.
+ */
+import { create } from 'zustand';
+import { produce, setAutoFreeze, type Draft } from 'immer';
+import { createProject, type Project } from '@nexus/core';
+
+// Projects are large; freezing every produced tree costs more than it protects.
+setAutoFreeze(false);
+
+export interface HistoryEntry {
+  project: Project;
+  label: string;
+  at: number;
+}
+
+export interface DocState {
+  project: Project;
+  /** Increments on every change, including transient previews. */
+  version: number;
+  savedVersion: number;
+  /** Storage id (web) or file path (desktop) of the open project. */
+  fileId: string | null;
+  filePath: string | null;
+  past: HistoryEntry[];
+  future: HistoryEntry[];
+  txn: { base: Project; label: string } | null;
+  mergeKey: string | null;
+  mergeAt: number;
+}
+
+const HISTORY_LIMIT = 300;
+const MERGE_WINDOW_MS = 1200;
+
+export const useDoc = create<DocState>(() => ({
+  project: createProject({ name: 'Untitled Project' }),
+  version: 1,
+  savedVersion: 1,
+  fileId: null,
+  filePath: null,
+  past: [],
+  future: [],
+  txn: null,
+  mergeKey: null,
+  mergeAt: 0,
+}));
+
+export type Recipe = (draft: Draft<Project>) => void;
+
+export const doc = {
+  get project(): Project {
+    return useDoc.getState().project;
+  },
+
+  /** Apply a change as one undo step. Consecutive changes with the same `merge` key coalesce. */
+  apply(label: string, recipe: Recipe, opts: { merge?: string } = {}): boolean {
+    const s = useDoc.getState();
+    if (s.txn) {
+      const next = produce(s.project, recipe);
+      if (next !== s.project) useDoc.setState({ project: next, version: s.version + 1 });
+      return next !== s.project;
+    }
+    const next = produce(s.project, recipe);
+    if (next === s.project) return false;
+    const now = performance.now();
+    const merge = !!opts.merge && opts.merge === s.mergeKey && now - s.mergeAt < MERGE_WINDOW_MS && s.past.length > 0;
+    const past = merge ? s.past : [...s.past, { project: s.project, label, at: Date.now() }].slice(-HISTORY_LIMIT);
+    useDoc.setState({ project: next, version: s.version + 1, past, future: [], mergeKey: opts.merge ?? null, mergeAt: now });
+    return true;
+  },
+
+  /** Replace the project wholesale as one undo step (macros, AI edits, version restore). */
+  replace(label: string, project: Project): void {
+    const s = useDoc.getState();
+    if (s.txn) doc.cancel();
+    const cur = useDoc.getState();
+    useDoc.setState({
+      project,
+      version: cur.version + 1,
+      past: [...cur.past, { project: cur.project, label, at: Date.now() }].slice(-HISTORY_LIMIT),
+      future: [],
+      mergeKey: null,
+    });
+  },
+
+  begin(label: string): void {
+    const s = useDoc.getState();
+    if (s.txn) doc.commit();
+    useDoc.setState({ txn: { base: useDoc.getState().project, label } });
+  },
+
+  /** During a transaction: recompute the project from the transaction base. */
+  preview(recipe: Recipe): void {
+    const s = useDoc.getState();
+    if (!s.txn) return;
+    const next = produce(s.txn.base, recipe);
+    useDoc.setState({ project: next, version: s.version + 1 });
+  },
+
+  get inTransaction(): boolean {
+    return !!useDoc.getState().txn;
+  },
+
+  commit(): void {
+    const s = useDoc.getState();
+    if (!s.txn) return;
+    if (s.project === s.txn.base) {
+      useDoc.setState({ txn: null });
+      return;
+    }
+    useDoc.setState({
+      txn: null,
+      past: [...s.past, { project: s.txn.base, label: s.txn.label, at: Date.now() }].slice(-HISTORY_LIMIT),
+      future: [],
+      mergeKey: null,
+    });
+  },
+
+  cancel(): void {
+    const s = useDoc.getState();
+    if (!s.txn) return;
+    useDoc.setState({ project: s.txn.base, txn: null, version: s.version + 1 });
+  },
+
+  undo(): string | null {
+    const s = useDoc.getState();
+    if (s.txn) {
+      doc.cancel();
+      return null;
+    }
+    const entry = s.past[s.past.length - 1];
+    if (!entry) return null;
+    useDoc.setState({
+      project: entry.project,
+      past: s.past.slice(0, -1),
+      future: [...s.future, { project: s.project, label: entry.label, at: Date.now() }],
+      version: s.version + 1,
+      mergeKey: null,
+    });
+    return entry.label;
+  },
+
+  redo(): string | null {
+    const s = useDoc.getState();
+    const entry = s.future[s.future.length - 1];
+    if (!entry || s.txn) return null;
+    useDoc.setState({
+      project: entry.project,
+      future: s.future.slice(0, -1),
+      past: [...s.past, { project: s.project, label: entry.label, at: Date.now() }],
+      version: s.version + 1,
+      mergeKey: null,
+    });
+    return entry.label;
+  },
+
+  /** Jump in history: n < 0 undoes, n > 0 redoes. */
+  step(n: number): void {
+    for (let i = 0; i < Math.abs(n); i++) if (!(n < 0 ? doc.undo() : doc.redo())) break;
+  },
+
+  /** Load a different project (clears history). */
+  load(project: Project, file: { id?: string | null; path?: string | null } = {}, opts: { dirty?: boolean } = {}): void {
+    const s = useDoc.getState();
+    const version = s.version + 1;
+    useDoc.setState({
+      project,
+      version,
+      savedVersion: opts.dirty ? -1 : version,
+      fileId: file.id ?? null,
+      filePath: file.path ?? null,
+      past: [],
+      future: [],
+      txn: null,
+      mergeKey: null,
+    });
+  },
+
+  markSaved(file: { id?: string | null; path?: string | null } = {}, name?: string): void {
+    const s = useDoc.getState();
+    useDoc.setState({
+      savedVersion: s.version,
+      fileId: file.id ?? s.fileId,
+      filePath: file.path ?? s.filePath,
+      project: name && name !== s.project.name ? { ...s.project, name } : s.project,
+    });
+  },
+
+  get dirty(): boolean {
+    const s = useDoc.getState();
+    return s.version !== s.savedVersion;
+  },
+};

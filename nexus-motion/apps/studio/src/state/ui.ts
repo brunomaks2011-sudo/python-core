@@ -1,0 +1,118 @@
+/** Transient UI state: dialogs, toasts, console output, script status and diagnostics. */
+import { create } from 'zustand';
+import type { ScriptDiagnostic } from '@nexus/scripting';
+
+export type DialogId =
+  | { id: 'welcome' }
+  | { id: 'new-comp' }
+  | { id: 'comp-settings'; compId: string }
+  | { id: 'export'; compId: string }
+  | { id: 'settings'; tab?: 'general' | 'ai' | 'shortcuts' | 'about' }
+  | { id: 'versions' }
+  | { id: 'confirm'; title: string; message: string; confirmLabel?: string; danger?: boolean; resolve: (ok: boolean) => void }
+  | { id: 'prompt'; title: string; label: string; value: string; resolve: (v: string | null) => void }
+  | { id: 'recovery'; savedAt: string; resolve: (ok: boolean) => void }
+  | { id: 'shortcuts' };
+
+export interface Toast {
+  id: number;
+  kind: 'info' | 'success' | 'error' | 'warn';
+  text: string;
+  detail?: string;
+  action?: { label: string; run: () => void };
+}
+
+export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'debug';
+
+export interface ConsoleEntry {
+  id: number;
+  level: ConsoleLevel;
+  text: string;
+  /** Origin: script name, 'expressions', 'engine', 'ai', 'system'... */
+  source: string;
+  time: number;
+  /** Jump target for errors in scripts. */
+  scriptId?: string;
+  line?: number;
+  column?: number;
+}
+
+export interface ScriptStatus {
+  running: boolean;
+  ok: boolean | null;
+  error: ScriptDiagnostic | null;
+  warnings: string[];
+  durationMs: number;
+  lastRun: number;
+  layers?: number;
+}
+
+export interface UIState {
+  dialogs: DialogId[];
+  toasts: Toast[];
+  console: ConsoleEntry[];
+  scripts: Record<string, ScriptStatus>;
+  /** Expression errors keyed `${compId}|${layerId}|${path}`. */
+  exprErrors: Record<string, string>;
+  /** Engine diagnostics (missing media, shader errors) keyed by engine key. */
+  engineDiagnostics: Record<string, string>;
+  paletteOpen: boolean;
+  status: string;
+  renderMs: number;
+  fps: number;
+}
+
+export const useUI = create<UIState>(() => ({
+  dialogs: [],
+  toasts: [],
+  console: [],
+  scripts: {},
+  exprErrors: {},
+  engineDiagnostics: {},
+  paletteOpen: false,
+  status: 'Ready',
+  renderMs: 0,
+  fps: 0,
+}));
+
+let toastId = 1;
+let logId = 1;
+const MAX_LOG = 2000;
+
+export const ui = {
+  open(d: DialogId): void {
+    useUI.setState((s) => ({ dialogs: [...s.dialogs.filter((x) => x.id !== d.id), d] }));
+  },
+  close(id: DialogId['id']): void {
+    useUI.setState((s) => ({ dialogs: s.dialogs.filter((x) => x.id !== id) }));
+  },
+  confirm(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
+    return new Promise((resolve) => ui.open({ id: 'confirm', title, message, ...opts, resolve }));
+  },
+  prompt(title: string, label: string, value = ''): Promise<string | null> {
+    return new Promise((resolve) => ui.open({ id: 'prompt', title, label, value, resolve }));
+  },
+  toast(text: string, kind: Toast['kind'] = 'info', opts: { detail?: string; action?: Toast['action']; ms?: number } = {}): void {
+    const id = toastId++;
+    useUI.setState((s) => ({ toasts: [...s.toasts.slice(-4), { id, kind, text, detail: opts.detail, action: opts.action }] }));
+    setTimeout(() => ui.dismiss(id), opts.ms ?? (kind === 'error' ? 8000 : 3500));
+  },
+  dismiss(id: number): void {
+    useUI.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+  },
+  log(level: ConsoleLevel, text: string, source = 'system', extra: Partial<ConsoleEntry> = {}): void {
+    const entry: ConsoleEntry = { id: logId++, level, text, source, time: Date.now(), ...extra };
+    useUI.setState((s) => ({ console: [...(s.console.length >= MAX_LOG ? s.console.slice(-MAX_LOG / 2) : s.console), entry] }));
+  },
+  clearConsole(): void {
+    useUI.setState({ console: [] });
+  },
+  status(text: string): void {
+    useUI.setState({ status: text });
+  },
+  setScript(id: string, patch: Partial<ScriptStatus>): void {
+    useUI.setState((s) => ({
+      scripts: { ...s.scripts, [id]: { running: false, ok: null, error: null, warnings: [], durationMs: 0, lastRun: 0, ...s.scripts[id], ...patch } },
+    }));
+  },
+};

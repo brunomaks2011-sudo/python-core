@@ -8,6 +8,7 @@
 export { ScriptRuntime, sanitizeSceneOutput, projectForSandbox, type ScriptRuntimeOptions, type RunOptions } from './host/runtime';
 export { ExpressionService, type AsyncExpressionResolver, type ExpressionServiceOptions } from './host/expressionService';
 export { WorkerChannel, type RunLog, type RunResult, type WorkerFactory } from './host/channel';
+export { createSandboxWorker } from './host/worker';
 export type { WorkerRequest, WorkerResponse, ResultValues, EvaluateResult } from './protocol';
 export type { ScriptDiagnostic } from './sandbox/compile';
 export type { SceneOutput, CompPatch, LogLevel } from './sandbox/sceneApi';

@@ -1,0 +1,192 @@
+/**
+ * Project lifecycle: new / open / save / save as, autosave, crash recovery and version
+ * history. Storage itself is delegated to the platform (IndexedDB or files on disk).
+ */
+import { createProject, createScript, DEFAULT_SCENE_SCRIPT, type Project } from '@nexus/core';
+import { platform } from '../platform';
+import { doc, useDoc } from '../state/doc';
+import { EMPTY_SELECTION, useEditor } from '../state/editor';
+import { ui } from '../state/ui';
+import { engineHost } from './engineHost';
+import { scripts } from './scripts';
+
+const RECOVERY_INTERVAL_MS = 20_000;
+
+async function thumbnail(): Promise<string | undefined> {
+  try {
+    const c = engineHost.engine?.snapshot(240);
+    return c?.toDataURL('image/jpeg', 0.7);
+  } catch {
+    return undefined;
+  }
+}
+
+function resetEditor(project: Project) {
+  const compId = project.activeCompositionId ?? project.compositions[0]?.id ?? null;
+  const firstScene = project.scripts.find((s) => s.kind === 'scene' && s.compositionId === compId);
+  useEditor.setState({
+    compId,
+    times: {},
+    selection: EMPTY_SELECTION,
+    playing: false,
+    openTabs: firstScene ? [firstScene.id] : [],
+    activeTab: firstScene?.id ?? null,
+    compTrail: [],
+  });
+}
+
+async function confirmDiscard(action: string): Promise<boolean> {
+  if (!doc.dirty) return true;
+  return ui.confirm('Unsaved changes', `The project has unsaved changes. ${action} anyway? Unsaved work will be lost (a recovery copy is kept until you save).`, { confirmLabel: action, danger: true });
+}
+
+export const projectService = {
+  /** New project; with `example`, adds the starter scene script and runs it. */
+  async newProject(opts: { example?: boolean; name?: string; width?: number; height?: number; fps?: number; duration?: number; skipConfirm?: boolean } = {}): Promise<void> {
+    if (!opts.skipConfirm && !(await confirmDiscard('Create a new project'))) return;
+    engineHost.pause();
+    const project = createProject({ name: opts.name ?? 'Untitled Project', width: opts.width, height: opts.height, fps: opts.fps, duration: opts.duration });
+    if (opts.example) {
+      const comp = project.compositions[0];
+      comp.duration = 6;
+      comp.workArea = [0, 6];
+      project.scripts.push(createScript({ name: 'Intro', kind: 'scene', code: DEFAULT_SCENE_SCRIPT, compositionId: comp.id, live: true, origin: 'template' }));
+    }
+    doc.load(project);
+    resetEditor(project);
+    if (opts.example) await scripts.runScene(project.scripts[0].id);
+    // the example run is part of the initial state, not an undo step
+    useDoc.setState((s) => ({ past: [], future: [], savedVersion: s.version }));
+    await platform.clearRecovery();
+  },
+
+  async open(id: string): Promise<boolean> {
+    if (!(await confirmDiscard('Open another project'))) return false;
+    try {
+      const r = await platform.loadProject(id);
+      if (!r) {
+        ui.toast('Project not found', 'error');
+        return false;
+      }
+      engineHost.pause();
+      doc.load(r.project, { id: r.id, path: r.path });
+      resetEditor(r.project);
+      ui.log('info', `Opened ${r.project.name}`, 'project');
+      return true;
+    } catch (err) {
+      ui.toast('Could not open project', 'error', { detail: (err as Error).message });
+      return false;
+    }
+  },
+
+  async openFile(): Promise<boolean> {
+    if (!(await confirmDiscard('Open another project'))) return false;
+    try {
+      const r = await platform.openProjectFile();
+      if (!r) return false;
+      engineHost.pause();
+      doc.load(r.project, { id: platform.kind === 'web' ? null : r.id, path: r.path }, { dirty: platform.kind === 'web' });
+      resetEditor(r.project);
+      ui.log('info', `Opened ${r.project.name}`, 'project');
+      return true;
+    } catch (err) {
+      ui.toast('Could not open project file', 'error', { detail: (err as Error).message });
+      return false;
+    }
+  },
+
+  /** Save (or Save As when the project has never been saved). */
+  async save(opts: { saveAs?: boolean; silent?: boolean } = {}): Promise<boolean> {
+    const s = useDoc.getState();
+    const compId = useEditor.getState().compId;
+    const project: Project = { ...s.project, activeCompositionId: compId ?? s.project.activeCompositionId };
+    const versionAtSave = s.version;
+    try {
+      const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), thumbnail: await thumbnail() });
+      if (!res) return false;
+      // edits made while saving keep the document dirty
+      const cur = useDoc.getState();
+      useDoc.setState({
+        savedVersion: cur.version === versionAtSave ? cur.version : cur.savedVersion,
+        fileId: res.id,
+        filePath: res.path ?? cur.filePath,
+        project: res.name && res.name !== cur.project.name ? { ...cur.project, name: res.name } : cur.project,
+      });
+      await platform.saveVersion(res.id, project, opts.saveAs ? 'Saved as' : opts.silent ? 'Autosave' : 'Saved').catch(() => {});
+      await platform.clearRecovery();
+      if (!opts.silent) ui.toast(`Saved ${res.name ?? project.name}`, 'success', { ms: 1800 });
+      return true;
+    } catch (err) {
+      ui.toast('Save failed', 'error', { detail: (err as Error).message });
+      return false;
+    }
+  },
+
+  async saveVersion(): Promise<void> {
+    const label = await ui.prompt('Save version', 'Describe this version', `Version ${new Date().toLocaleString()}`);
+    if (label == null) return;
+    const s = useDoc.getState();
+    if (!s.fileId && !(await projectService.save())) return;
+    const id = useDoc.getState().fileId!;
+    await platform.saveVersion(id, useDoc.getState().project, label || 'Version');
+    ui.toast('Version saved', 'success');
+  },
+
+  async restoreVersion(versionId: string): Promise<void> {
+    const id = useDoc.getState().fileId;
+    if (!id) return;
+    const p = await platform.loadVersion(id, versionId);
+    if (!p) {
+      ui.toast('Version not found', 'error');
+      return;
+    }
+    doc.replace('Restore version', { ...p, id: useDoc.getState().project.id });
+    ui.toast('Version restored (undo to go back)', 'success');
+  },
+
+  async exportProjectFile(): Promise<void> {
+    const name = await platform.exportProjectFile(useDoc.getState().project);
+    if (name) ui.toast(`Exported ${name}`, 'success');
+  },
+
+  /** Ask to restore unsaved work after a crash. Returns true when restored. */
+  async checkRecovery(): Promise<boolean> {
+    const rec = await platform.readRecovery().catch(() => null);
+    if (!rec) return false;
+    const ok = await new Promise<boolean>((resolve) => ui.open({ id: 'recovery', savedAt: rec.savedAt, resolve }));
+    if (!ok) {
+      await platform.clearRecovery();
+      return false;
+    }
+    doc.load(rec.project, { id: rec.id ?? null, path: rec.path ?? null }, { dirty: true });
+    resetEditor(rec.project);
+    ui.toast('Recovered unsaved work', 'success');
+    return true;
+  },
+
+  startAutosave(): void {
+    let lastRecovery = -1;
+    let lastAutosave = Date.now();
+    setInterval(() => {
+      const s = useDoc.getState();
+      if (s.txn) return;
+      if (doc.dirty && s.version !== lastRecovery) {
+        lastRecovery = s.version;
+        void platform.writeRecovery(s.project, { id: s.fileId, path: s.filePath }).catch(() => {});
+      }
+      const minutes = s.project.settings.autosaveMinutes || 0;
+      if (minutes > 0 && doc.dirty && (s.fileId || s.filePath) && Date.now() - lastAutosave > minutes * 60_000) {
+        lastAutosave = Date.now();
+        void projectService.save({ silent: true });
+      }
+    }, RECOVERY_INTERVAL_MS);
+    platform.onBeforeClose?.(() => !doc.dirty || window.confirm('You have unsaved changes. Quit anyway?'));
+    window.addEventListener('beforeunload', (e) => {
+      if (platform.kind === 'web' && doc.dirty) {
+        const s = useDoc.getState();
+        void platform.writeRecovery(s.project, { id: s.fileId, path: s.filePath });
+        e.preventDefault();
+      }
+    });
+  },
+};

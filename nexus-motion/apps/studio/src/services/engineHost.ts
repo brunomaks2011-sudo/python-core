@@ -1,0 +1,250 @@
+/**
+ * EngineHost — owns the viewer's render engine, the playback clock, audio and the
+ * expression service, and keeps them in sync with the stores.
+ *
+ *  - Renders are coalesced to one per animation frame and only happen when something
+ *    visible changed (document, playhead, view settings, async media/expression updates).
+ *  - Playback follows the audio clock when audio is playing, else the wall clock, and is
+ *    quantized to the composition frame rate.
+ *  - Expressions are evaluated in a sandbox worker; playback prefetches upcoming frames.
+ */
+import { AudioEngine, Engine, type LayerGeometry } from '@nexus/engine';
+import { ExpressionService } from '@nexus/scripting';
+import { findComposition, type Composition, type Project } from '@nexus/core';
+import { platform } from '../platform';
+import { useDoc } from '../state/doc';
+import { editor, useEditor } from '../state/editor';
+import { ui, useUI } from '../state/ui';
+import { createSandboxWorker } from './workers';
+
+type Listener = () => void;
+
+class EngineHost {
+  engine: Engine | null = null;
+  audio: AudioEngine | null = null;
+  readonly expressions: ExpressionService;
+  private ready: Promise<Engine> | null = null;
+  private frameQueued = false;
+  private dirty = true;
+  private listeners = new Set<Listener>();
+  private playStart = { wall: 0, time: 0 };
+  private lastFrame = -1;
+  private fpsCounter = { frames: 0, since: performance.now() };
+  private viewQuality = 1;
+  private lastProject: Project | null = null;
+  error: string | null = null;
+
+  constructor() {
+    this.expressions = new ExpressionService({
+      createWorker: createSandboxWorker,
+      onUpdate: () => this.invalidate(),
+      onErrors: (errors) => useUI.setState({ exprErrors: Object.fromEntries(errors) }),
+    });
+  }
+
+  /** Create the WebGL engine (once). */
+  init(): Promise<Engine> {
+    this.ready ??= Engine.create({
+      resolveAssetUrl: (asset) => platform.assetUrl(asset),
+      onInvalidate: () => this.invalidate(),
+      onDiagnostics: (d) => useUI.setState({ engineDiagnostics: Object.fromEntries(d) }),
+    }).then(
+      (engine) => {
+        this.engine = engine;
+        this.audio = new AudioEngine(engine.assets, () => this.invalidate());
+        this.syncProject();
+        this.invalidate();
+        return engine;
+      },
+      (err) => {
+        this.error = String(err?.message ?? err);
+        ui.log('error', `Could not start the GPU renderer: ${this.error}`, 'engine');
+        throw err;
+      },
+    );
+    return this.ready;
+  }
+
+  get canvas(): HTMLCanvasElement | null {
+    return this.engine?.canvas ?? null;
+  }
+
+  /** Subscribe to "a frame was rendered" (overlays, meters). */
+  onFrame(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  setViewQuality(q: number): void {
+    const v = Math.max(0.1, Math.min(2, q));
+    if (Math.abs(v - this.viewQuality) > 1e-3) {
+      this.viewQuality = v;
+      this.invalidate();
+    }
+  }
+
+  get quality(): number {
+    return this.viewQuality;
+  }
+
+  invalidate(): void {
+    this.dirty = true;
+    this.queue();
+  }
+
+  private queue() {
+    if (this.frameQueued) return;
+    this.frameQueued = true;
+    requestAnimationFrame(() => this.tick());
+  }
+
+  private syncProject() {
+    const project = useDoc.getState().project;
+    if (project === this.lastProject) return;
+    this.lastProject = project;
+    this.engine?.setProject(project);
+    this.expressions.setProject(project);
+  }
+
+  private tick() {
+    this.frameQueued = false;
+    const e = useEditor.getState();
+    const project = useDoc.getState().project;
+    const comp = findComposition(project, e.compId);
+    if (e.playing && comp) {
+      this.advancePlayback(comp);
+      this.queue();
+    }
+    if (!this.dirty || !this.engine || !comp) return;
+    this.dirty = false;
+    this.syncProject();
+    const time = editor.time(comp.id);
+    try {
+      const stats = this.engine.render(comp.id, time, {
+        quality: this.viewQuality,
+        playing: e.playing,
+        expressions: this.expressions.resolver,
+        motionBlur: comp.motionBlur.enabled,
+      });
+      this.fpsCounter.frames++;
+      const now = performance.now();
+      if (now - this.fpsCounter.since > 500) {
+        useUI.setState({ renderMs: stats.ms, fps: (this.fpsCounter.frames * 1000) / (now - this.fpsCounter.since) });
+        this.fpsCounter = { frames: 0, since: now };
+      }
+    } catch (err) {
+      ui.log('error', `Render failed: ${(err as Error).message}`, 'engine');
+    }
+    for (const l of this.listeners) l();
+  }
+
+  /* ------------------------------------------------------------ playback */
+
+  play(): void {
+    const comp = editor.comp();
+    if (!comp || useEditor.getState().playing) return;
+    let t = editor.time();
+    const [wa0, wa1] = comp.workArea;
+    if (t >= wa1 - 1 / comp.fps || t < wa0) t = wa0;
+    editor.setTime(t);
+    this.playStart = { wall: performance.now(), time: t };
+    this.lastFrame = -1;
+    useEditor.setState({ playing: true });
+    this.audio?.play(useDoc.getState().project, comp.id, t, { expressions: this.expressions.resolver });
+    this.prefetch(comp, t);
+    this.queue();
+  }
+
+  pause(): void {
+    if (!useEditor.getState().playing) return;
+    useEditor.setState({ playing: false });
+    this.audio?.stop();
+    const comp = editor.comp();
+    if (comp) editor.setFrameTime(editor.time());
+    this.invalidate();
+  }
+
+  toggle(): void {
+    if (useEditor.getState().playing) this.pause();
+    else this.play();
+  }
+
+  private advancePlayback(comp: Composition) {
+    const [wa0, wa1] = comp.workArea;
+    const audioClock = this.audio?.isPlaying ? this.audio.time : null;
+    let t = audioClock ?? this.playStart.time + (performance.now() - this.playStart.wall) / 1000;
+    if (t >= wa1) {
+      if (useEditor.getState().loop) {
+        t = wa0;
+        this.playStart = { wall: performance.now(), time: wa0 };
+        this.audio?.play(useDoc.getState().project, comp.id, wa0, { expressions: this.expressions.resolver });
+      } else {
+        editor.setTime(Math.max(wa0, wa1 - 1 / comp.fps));
+        this.pause();
+        return;
+      }
+    }
+    const frame = Math.floor(t * comp.fps + 1e-6);
+    if (frame !== this.lastFrame) {
+      this.lastFrame = frame;
+      editor.setTime(frame / comp.fps);
+      if (frame % 12 === 0) this.prefetch(comp, frame / comp.fps);
+    }
+  }
+
+  /** Warm the expression cache for the next second of playback. */
+  private prefetch(comp: Composition, from: number) {
+    if (!this.expressions.active) return;
+    const times: number[] = [];
+    for (let i = 0; i < comp.fps * 1.5; i++) {
+      const t = from + i / comp.fps;
+      if (t > comp.workArea[1]) break;
+      times.push(t);
+    }
+    this.expressions.prefetch(comp.id, times);
+  }
+
+  scrubAudio(time: number): void {
+    const comp = editor.comp();
+    if (comp && this.audio && !useEditor.getState().playing) this.audio.scrub(useDoc.getState().project, comp.id, time);
+  }
+
+  /* ------------------------------------------------------------ queries */
+
+  geometry(layerId: string): LayerGeometry | null {
+    const compId = useEditor.getState().compId;
+    return compId && this.engine ? this.engine.geometry(compId, layerId) : null;
+  }
+
+  hitTest(point: [number, number]): string | null {
+    const compId = useEditor.getState().compId;
+    return compId && this.engine ? this.engine.hitTest(compId, point) : null;
+  }
+
+  /** Exact render of the current frame (media loaded, expressions evaluated). */
+  async exactFrame(maxWidth = 0): Promise<HTMLCanvasElement | null> {
+    const engine = this.engine;
+    const comp = editor.comp();
+    if (!engine || !comp) return null;
+    await engine.renderExact(comp.id, editor.time(), { quality: 1, expressions: this.expressions.resolver, motionBlur: comp.motionBlur.enabled });
+    const shot = engine.snapshot(maxWidth);
+    this.invalidate();
+    return shot;
+  }
+}
+
+export const engineHost = new EngineHost();
+
+// re-render on any relevant store change
+useDoc.subscribe((s, p) => {
+  if (s.project !== p.project) engineHost.invalidate();
+});
+useEditor.subscribe((s, p) => {
+  if (s.compId !== p.compId) {
+    engineHost.pause();
+    engineHost.invalidate();
+  }
+  const id = s.compId;
+  if (id && s.times[id] !== p.times[id]) engineHost.invalidate();
+  if (s.viewer !== p.viewer) engineHost.invalidate();
+});

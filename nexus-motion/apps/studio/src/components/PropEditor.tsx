@@ -1,0 +1,234 @@
+/**
+ * Property editing shared by the Inspector and the Timeline: a value editor for any
+ * descriptor type, and a full property row (stopwatch, keyframe navigation, expression).
+ */
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, Diamond, RotateCcw, Timer } from 'lucide-react';
+import {
+  evaluateProp,
+  findKeyframeAt,
+  getPropDescriptor,
+  hasExpression,
+  isAnimatableDescriptor,
+  isAnimated,
+  pathBounds,
+  type AnimProp,
+  type Layer,
+  type PathValue,
+  type PropValue,
+  type PropertyDescriptor,
+} from '@nexus/core';
+import * as A from '../state/actions';
+import { doc, useDoc } from '../state/doc';
+import { editor, useEditor } from '../state/editor';
+import { useUI } from '../state/ui';
+import { engineHost } from '../services/engineHost';
+import { ColorField, NumberField, Select, TextField, Toggle, VectorField, type EditPhase } from './fields';
+
+const FONT_FAMILIES = ['Inter', 'JetBrains Mono', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana', 'Trebuchet MS', 'Impact', 'system-ui', 'serif', 'sans-serif', 'monospace'];
+
+export function displayValue(layer: Layer, path: string, prop: AnimProp, compTime: number, descriptorType: string): PropValue {
+  const compId = useEditor.getState().compId;
+  if (compId && hasExpression(prop)) {
+    const v = engineHost.expressions.resolver(compId, layer.id, path, compTime);
+    if (v !== undefined) return v;
+  }
+  return evaluateProp(prop, (compTime - layer.startTime) / (layer.stretch || 1), descriptorType as never);
+}
+
+/** Editor for one value; `onEdit` receives transaction phases. */
+export function ValueEditor({ d, value, onEdit, layer }: { d: PropertyDescriptor; value: PropValue; onEdit: (v: PropValue, phase: EditPhase) => void; layer?: Layer }) {
+  const project = useDoc((s) => s.project);
+  const percent = d.display === 'percent';
+  switch (d.type) {
+    case 'number':
+    case 'angle':
+    case 'percent':
+      return <NumberField value={Number(value)} onEdit={onEdit} percent={percent || d.type === 'percent'} unit={d.unit} step={d.step} min={d.min} max={d.max} />;
+    case 'vec2':
+    case 'vec3':
+      return <VectorField value={(value as number[]).slice()} onEdit={onEdit as (v: number[], p: EditPhase) => void} percent={percent} step={d.step} labels={d.type === 'vec2' ? ['X', 'Y'] : ['X', 'Y', 'Z']} />;
+    case 'color':
+      return <ColorField value={String(value)} onEdit={onEdit} />;
+    case 'boolean':
+      return <Toggle value={!!value} onChange={(v) => onEdit(v, 'set')} />;
+    case 'enum':
+      return <Select value={String(value)} options={d.options ?? []} onChange={(v) => onEdit(v, 'set')} />;
+    case 'string':
+      return <TextField value={String(value)} onCommit={(v) => onEdit(v, 'set')} />;
+    case 'text':
+      return <TextField value={String(value)} onCommit={(v) => onEdit(v, 'set')} multiline rows={2} />;
+    case 'font': {
+      const fonts = project.assets.filter((a) => a.kind === 'font');
+      const options = [...FONT_FAMILIES.map((f) => ({ value: f, label: f })), ...fonts.map((a) => ({ value: `asset:${a.id}`, label: `${a.name} (project)` }))];
+      if (!options.some((o) => o.value === value)) options.unshift({ value: String(value), label: String(value) });
+      return <Select value={String(value)} options={options} onChange={(v) => onEdit(v, 'set')} />;
+    }
+    case 'asset': {
+      const assets = project.assets.filter((a) => !d.assetKinds || d.assetKinds.includes(a.kind));
+      return <Select value={String(value ?? '')} options={[{ value: '', label: '— none —' }, ...assets.map((a) => ({ value: a.id, label: a.name }))]} onChange={(v) => onEdit(v, 'set')} />;
+    }
+    case 'layer': {
+      const comp = editor.comp();
+      const layers = comp?.layers.filter((l) => l.id !== layer?.id) ?? [];
+      return <Select value={String(value ?? '')} options={[{ value: '', label: '— none —' }, ...layers.map((l) => ({ value: l.id, label: l.name }))]} onChange={(v) => onEdit(v, 'set')} />;
+    }
+    case 'code':
+      return (
+        <button className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('nexus:edit-code-prop', { detail: { layerId: layer?.id, key: d.key } }))}>
+          Edit GLSL…
+        </button>
+      );
+    case 'path': {
+      const p = value as PathValue;
+      const b = p?.vertices?.length ? pathBounds(p) : null;
+      return (
+        <span className="muted" style={{ fontSize: 11 }}>
+          {p?.vertices?.length ?? 0} vertices{p?.closed ? ', closed' : ''}
+          {b ? ` · ${Math.round(b.width)}×${Math.round(b.height)}` : ''}
+        </span>
+      );
+    }
+    default:
+      return <span className="muted">{JSON.stringify(value)}</span>;
+  }
+}
+
+/** Hook-free edit handler: values go through a transaction while scrubbing. */
+export function propEditHandler(layerIds: string[], path: string, label: string) {
+  return (v: PropValue, phase: EditPhase) => {
+    if (phase === 'begin') doc.begin(label);
+    else if (phase === 'preview') A.previewProps(layerIds, () => [[path, v]]);
+    else if (phase === 'commit') doc.commit();
+    else if (phase === 'cancel') doc.cancel();
+    else A.setProp(layerIds, path, v, { label, merge: `${layerIds.join(',')}:${path}` });
+  };
+}
+
+export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact }: { layer: Layer; path: string; prop: AnimProp; d: PropertyDescriptor; extraLayers?: string[]; label?: string; compact?: boolean }) {
+  const time = useEditor((s) => (s.compId ? (s.times[s.compId] ?? 0) : 0));
+  useUI((s) => s.renderMs); // refresh expression values periodically
+  const exprError = useUI((s) => s.exprErrors[`${useEditor.getState().compId}|${layer.id}|${path}`]);
+  const [exprOpen, setExprOpen] = useState(false);
+  const animated = isAnimated(prop);
+  const expr = hasExpression(prop);
+  const animatable = isAnimatableDescriptor(d);
+  const lt = (time - layer.startTime) / (layer.stretch || 1);
+  const value = displayValue(layer, path, prop, time, d.type);
+  const onKey = animated && !!findKeyframeAt(prop, lt, 0.5 / (editor.comp()?.fps ?? 30));
+  const ids = [layer.id, ...extraLayers.filter((x) => x !== layer.id)];
+  const onEdit = propEditHandler(ids, path, `Change ${d.label}`);
+  const kfs = prop.keyframes ?? [];
+  const prevKey = [...kfs].reverse().find((k) => k.time < lt - 1e-4);
+  const nextKey = kfs.find((k) => k.time > lt + 1e-4);
+  const toComp = (t: number) => layer.startTime + t * (layer.stretch || 1);
+  const overridden = !!layer.script?.overrides.includes(path);
+
+  return (
+    <>
+      <div className="prop-row" title={d.description}>
+        {animatable ? (
+          <button className={`stopwatch${animated ? ' on' : ''}`} title={animated ? 'Stop animating (keeps current value)' : 'Animate this property (keyframe at playhead)'} onClick={() => A.toggleStopwatch(layer.id, path)}>
+            <Timer />
+          </button>
+        ) : (
+          <span />
+        )}
+        <span className="label" style={overridden ? { color: '#ffb0ea' } : undefined} title={overridden ? `${d.label} — edited visually (kept when the script re-runs)` : d.label}>
+          {label ?? d.label}
+        </span>
+        <span className={`value${animated ? ' animated' : ''}${expr ? ' expr' : ''}`}>
+          {animated && !compact ? (
+            <>
+              <button className="icon-btn sm" disabled={!prevKey} title="Previous keyframe" onClick={() => prevKey && editor.setFrameTime(toComp(prevKey.time))}>
+                <ChevronLeft />
+              </button>
+              <button className={`icon-btn sm${onKey ? ' on' : ''}`} title={onKey ? 'Keyframe at playhead' : 'Add keyframe at playhead'} onClick={() => A.addKeyframeAtPlayhead(layer.id, path)} style={onKey ? { color: 'var(--key)' } : undefined}>
+                <Diamond />
+              </button>
+              <button className="icon-btn sm" disabled={!nextKey} title="Next keyframe" onClick={() => nextKey && editor.setFrameTime(toComp(nextKey.time))}>
+                <ChevronRight />
+              </button>
+            </>
+          ) : null}
+          <ValueEditor d={d} value={value} onEdit={onEdit} layer={layer} />
+        </span>
+        {animatable ? (
+          <button className={`expr-toggle${expr ? ' on' : ''}`} title={expr ? 'Edit expression' : 'Add expression (JavaScript)'} onClick={() => setExprOpen(!exprOpen)}>
+            ƒ
+          </button>
+        ) : (
+          <span />
+        )}
+      </div>
+      {(exprOpen || (expr && !compact)) && animatable ? <ExpressionBox layer={layer} path={path} prop={prop} error={exprError} onClose={() => setExprOpen(false)} /> : null}
+    </>
+  );
+}
+
+function ExpressionBox({ layer, path, prop, error, onClose }: { layer: Layer; path: string; prop: AnimProp; error?: string; onClose: () => void }) {
+  const [code, setCode] = useState(prop.expression ?? '');
+  const [syntax, setSyntax] = useState<string | null>(null);
+  const enabled = prop.expressionEnabled !== false;
+  const apply = async (text: string) => {
+    const err = text.trim() ? await (await import('../services/scripts')).scripts.runtime.checkExpression(text) : null;
+    setSyntax(err);
+    if (!err) A.setExpression(layer.id, path, text.trim() ? text : null);
+  };
+  return (
+    <div className="expr-box">
+      <textarea
+        className="input"
+        spellCheck={false}
+        placeholder="e.g. wiggle(2, 30)   ·   time * 90   ·   thisComp.layer('Null').transform.position"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        onBlur={() => code !== (prop.expression ?? '') && void apply(code)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void apply(code);
+          if (e.key === 'Escape') onClose();
+        }}
+      />
+      <div className="row" style={{ marginTop: 3 }}>
+        <button className="btn small" onClick={() => void apply(code)}>
+          Apply
+        </button>
+        {prop.expression ? (
+          <>
+            <button className="btn small ghost" onClick={() => A.toggleExpressionEnabled(layer.id, path)}>
+              {enabled ? 'Disable' : 'Enable'}
+            </button>
+            <button
+              className="btn small ghost danger"
+              onClick={() => {
+                setCode('');
+                A.setExpression(layer.id, path, null);
+                onClose();
+              }}
+            >
+              Remove
+            </button>
+          </>
+        ) : null}
+        <span className="grow" />
+        <span className="faint" style={{ fontSize: 10.5 }}>
+          Ctrl+Enter
+        </span>
+      </div>
+      {syntax || error ? <div className="expr-error">{syntax ?? error}</div> : null}
+    </div>
+  );
+}
+
+export function ResetButton({ layer, path }: { layer: Layer; path: string }) {
+  return (
+    <button className="icon-btn sm" title="Reset to default" onClick={() => A.resetProp(layer.id, path)}>
+      <RotateCcw />
+    </button>
+  );
+}
+
+export function descriptorFor(layer: Layer, path: string): PropertyDescriptor | undefined {
+  return getPropDescriptor(layer, path);
+}

@@ -1,0 +1,52 @@
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+
+const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
+/**
+ * Content-Security-Policy for production builds (the dev server needs inline scripts for
+ * hot reload). Scripts only from the app itself; 'unsafe-eval' is required by the script
+ * sandbox worker and by Monaco. Network access from the page is limited to the AI
+ * providers (the desktop app routes those through the main process instead).
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-eval' blob:",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: nexus-asset: https:",
+  "media-src 'self' data: blob: nexus-asset: https:",
+  "font-src 'self' data: blob: nexus-asset:",
+  "connect-src 'self' data: blob: nexus-asset: https: http://localhost:* http://127.0.0.1:*",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-src 'none'",
+  "form-action 'none'",
+].join('; ');
+
+function csp(): Plugin {
+  return {
+    name: 'nexus-csp',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
+  };
+}
+
+export default defineConfig({
+  root: r('.'),
+  base: './',
+  plugins: [react(), csp()],
+  resolve: {
+    alias: [{ find: /^@nexus\/(core|engine|scripting|ai)$/, replacement: r('../../packages/$1/src/index.ts') }],
+  },
+  worker: { format: 'es' },
+  build: {
+    outDir: 'dist',
+    target: 'es2022',
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 12000,
+    sourcemap: false,
+  },
+  server: { port: 5173, strictPort: false },
+});
