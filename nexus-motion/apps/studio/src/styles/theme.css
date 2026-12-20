@@ -9,6 +9,7 @@
   --line-2: #2e3443;
   --text: #d9dee8;
   --text-dim: #8d96a8;
+  --text-2: #a3abbb;
   --text-faint: #5b6375;
   --accent: #00e5ff;
   --accent-2: #7c4dff;
@@ -1232,4 +1233,196 @@ textarea.input:focus {
 .welcome .tile svg {
   color: var(--accent);
   flex: none;
+}
+
+/* ---------------------------------------------------------------- studio additions */
+.panel {
+  position: relative;
+}
+.progress > div {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.15s linear;
+}
+.drop-overlay {
+  position: absolute;
+  inset: 6px;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: rgba(0, 229, 255, 0.06);
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 20;
+}
+.brand-title {
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.form-grid.wide {
+  grid-template-columns: 130px 1fr;
+}
+.badge.ok {
+  color: var(--ok);
+  border-color: rgba(61, 220, 151, 0.4);
+  background: rgba(61, 220, 151, 0.08);
+}
+.badge.err {
+  color: var(--danger);
+  border-color: rgba(255, 79, 106, 0.4);
+  background: rgba(255, 79, 106, 0.08);
+}
+.statusbar .link {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.statusbar .link.err {
+  color: var(--danger);
+}
+
+/* code panel */
+.code-tabs {
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-0);
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+}
+.code-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  max-width: 220px;
+  font-size: 12px;
+  color: var(--text-2);
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.code-tab:hover {
+  color: var(--text);
+  background: var(--bg-1);
+}
+.code-tab.active {
+  color: var(--text);
+  background: var(--bg-1);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.code-tab .close {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  opacity: 0.5;
+  cursor: pointer;
+  padding: 0;
+}
+.code-tab .close:hover {
+  opacity: 1;
+  background: var(--bg-4);
+}
+.code-host {
+  position: absolute;
+  inset: 0;
+}
+.code-status {
+  flex-shrink: 0;
+  min-height: 22px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  border-top: 1px solid var(--line);
+  background: var(--bg-0);
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.code-status.err {
+  color: #ffb3c0;
+  background: rgba(255, 79, 106, 0.08);
+}
+
+/* console */
+.console {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.console-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 10px;
+  border-bottom: 1px solid rgba(35, 40, 53, 0.5);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.console-line svg {
+  flex: none;
+  align-self: center;
+}
+.console-line .src {
+  color: var(--accent-2);
+  flex: none;
+}
+.console-line .txt {
+  flex: 1;
+  min-width: 0;
+}
+.console-line.warn {
+  color: #ffd890;
+  background: rgba(255, 176, 32, 0.05);
+}
+.console-line.error {
+  color: #ffb3c0;
+  background: rgba(255, 79, 106, 0.06);
+}
+.console-line.info {
+  color: #a9e9ff;
+}
+.console-line.debug {
+  color: var(--text-faint);
+}
+.console-line.link {
+  cursor: pointer;
+}
+.console-line.link:hover {
+  background: var(--bg-2);
+}
+.welcome {
+  display: flex;
+  gap: 18px;
+  width: auto;
+}
+.welcome .tile {
+  align-items: center;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
 }

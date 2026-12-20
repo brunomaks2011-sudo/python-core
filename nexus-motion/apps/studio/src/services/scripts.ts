@@ -12,7 +12,7 @@ import { createSandboxWorker } from './workers';
 const LIVE_DELAY_MS = 350;
 
 function logLevel(l: RunLog['level']): ConsoleLevel {
-  return l === 'warn' || l === 'error' || l === 'info' || l === 'debug' ? l : 'log';
+  return l === 'warn' || l === 'error' || l === 'info' ? l : 'log';
 }
 
 /** Apply scene output to a draft composition. */

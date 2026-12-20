@@ -69,6 +69,11 @@ class EngineHost {
     return this.engine?.canvas ?? null;
   }
 
+  /** Decoded media shared with exports and thumbnails. */
+  get assetCache() {
+    return this.engine?.assets ?? null;
+  }
+
   /** Subscribe to "a frame was rendered" (overlays, meters). */
   onFrame(fn: Listener): () => void {
     this.listeners.add(fn);

@@ -38,6 +38,7 @@ import {
   setLayerProp,
   setSeparatePosition,
   slideLayer,
+  sortKfs,
   splitLayer,
   starPath,
   toggleAnimated,
@@ -140,6 +141,12 @@ export function updateComposition(compId: string, patch: Partial<Pick<Compositio
     },
     { merge },
   );
+}
+
+export function updateProjectSettings(patch: Partial<Project['settings']>): void {
+  doc.apply('Project settings', (p) => {
+    Object.assign(p.settings, patch);
+  });
 }
 
 export function duplicateComposition(compId: string): string | null {
@@ -737,6 +744,26 @@ export function previewKeyEasing(key: string, easing: Easing): void {
       markScriptOverride(l, path);
     }),
   );
+}
+
+/** Graph editor drag: set keyframe values and/or layer-times inside a transaction. */
+export function previewKeyEdits(edits: Array<{ key: string; value?: PropValue; time?: number }>): void {
+  doc.preview((p) => {
+    for (const e of edits) {
+      const { layerId, path, kfId } = parseKeyId(e.key);
+      eachLayer(p, [layerId], (l) => {
+        const prop = getPropForEdit(l, path);
+        const kf = prop?.keyframes?.find((k) => k.id === kfId);
+        if (!prop || !kf) return;
+        if (e.value !== undefined) kf.value = cloneValue(e.value);
+        if (e.time !== undefined) {
+          kf.time = e.time;
+          sortKfs(prop);
+        }
+        markScriptOverride(l, path);
+      });
+    }
+  });
 }
 
 let keyClipboard: Array<{ path: string; time: number; value: PropValue; easing?: Easing }> = [];

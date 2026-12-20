@@ -105,6 +105,8 @@ export interface Platform {
    * the stored key for `provider` (the main process does it on desktop).
    */
   providerFetch(provider: string): ProviderFetch;
+  /** Hosts the OpenAI-compatible provider key may be sent to (from the user's base URL). */
+  setCompatibleHosts?(hosts: string[]): void | Promise<void>;
 
   /* app settings (UI preferences, layout) */
   getSetting<T>(key: string): Promise<T | undefined>;

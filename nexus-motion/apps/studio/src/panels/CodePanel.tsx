@@ -1,0 +1,500 @@
+/**
+ * Code panel: Monaco editor with tabs for scene scripts, modules and macros, the active
+ * composition as declarative code, and code-valued properties (GLSL shaders).
+ *
+ *  - Scene scripts run in the sandbox (Ctrl/Cmd+Enter, or live on every edit) and merge
+ *    their layers into the target composition without destroying visual edits.
+ *  - "Composition as code" is regenerated from the project while untouched; Apply
+ *    rebuilds the composition from the edited code.
+ *  - GLSL properties update the layer/effect shader as you type.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Code2, FileCode2, Play, Plus, Radio, Square, Wand2, X } from 'lucide-react';
+import { findComposition, findLayer, getProp, getPropDescriptor, type Composition, type Layer, type Project, type Script } from '@nexus/core';
+import * as A from '../state/actions';
+import { useDoc } from '../state/doc';
+import { editor as ed, useEditor } from '../state/editor';
+import { ui, useUI } from '../state/ui';
+import { scripts } from '../services/scripts';
+import { openMenu } from '../components/Menu';
+import { Select } from '../components/fields';
+import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
+
+type MonacoNS = typeof Monaco;
+
+type TabInfo =
+  | { kind: 'script'; id: string; title: string; script: Script; language: 'javascript' | 'typescript'; typings: 'scene' | 'module' | 'macro' }
+  | { kind: 'comp'; id: string; title: string; comp: Composition; language: 'javascript'; typings: 'declarative' }
+  | { kind: 'prop'; id: string; title: string; layer: Layer; path: string; language: 'glsl' | 'javascript'; typings: 'none'; code: string };
+
+function tabInfo(project: Project, id: string): TabInfo | null {
+  if (id.startsWith('comp-code:')) {
+    const comp = findComposition(project, id.slice(10));
+    return comp ? { kind: 'comp', id, title: `${comp.name} ‹code›`, comp, language: 'javascript', typings: 'declarative' } : null;
+  }
+  if (id.startsWith('prop:')) {
+    const bar = id.indexOf('|');
+    const layerId = id.slice(5, bar);
+    const path = id.slice(bar + 1);
+    for (const c of project.compositions) {
+      const layer = findLayer(c, layerId);
+      if (!layer) continue;
+      const prop = getProp(layer, path);
+      if (!prop) return null;
+      const d = getPropDescriptor(layer, path);
+      const effect = path.startsWith('effects.') ? layer.effects.find((e) => e.id === path.split('.')[1]) : null;
+      const title = `${layer.name} › ${effect ? (effect.name ?? 'Shader') : (d?.label ?? path)}`;
+      return { kind: 'prop', id, title, layer, path, language: 'glsl', typings: 'none', code: String(prop.value ?? '') };
+    }
+    return null;
+  }
+  const script = project.scripts.find((s) => s.id === id);
+  return script ? { kind: 'script', id, title: script.name, script, language: script.language, typings: script.kind } : null;
+}
+
+interface ModelEntry {
+  model: Monaco.editor.ITextModel;
+  view: Monaco.editor.ICodeEditorViewState | null;
+  /** Comp-code tabs: the user edited the generated code (stop regenerating). */
+  dirty: boolean;
+}
+
+const models = new Map<string, ModelEntry>();
+let monacoNS: MonacoNS | null = null;
+let externalEdit = false;
+
+function setModelText(entry: ModelEntry, text: string) {
+  if (entry.model.getValue() === text) return;
+  externalEdit = true;
+  try {
+    entry.model.pushEditOperations([], [{ range: entry.model.getFullModelRange(), text }], () => null);
+  } finally {
+    externalEdit = false;
+  }
+}
+
+export function CodePanel() {
+  const project = useDoc((s) => s.project);
+  const tabs = useEditor((s) => s.openTabs);
+  const active = useEditor((s) => s.activeTab);
+  const compId = useEditor((s) => s.compId);
+  const [showHelp, setShowHelp] = useState(false);
+  const infos = useMemo(() => tabs.map((t) => tabInfo(project, t)).filter((x): x is TabInfo => !!x), [project, tabs]);
+  const info = active ? infos.find((i) => i.id === active) ?? null : null;
+
+  // open something useful on first show
+  useEffect(() => {
+    if (tabs.length) return;
+    const scene = project.scripts.find((s) => s.kind === 'scene' && s.compositionId === compId) ?? project.scripts[0];
+    if (scene) ed.openTab(scene.id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="panel" data-panel="code">
+      <div className="code-tabs">
+        {infos.map((t) => (
+          <div key={t.id} className={`code-tab${t.id === active ? ' active' : ''}`} onClick={() => ed.openTab(t.id)} onAuxClick={(e) => e.button === 1 && ed.closeTab(t.id)} title={t.title} data-tab={t.id}>
+            {t.kind === 'comp' ? <FileCode2 size={12} /> : t.kind === 'prop' ? <Code2 size={12} /> : t.script.kind === 'macro' ? <Wand2 size={12} /> : <Code2 size={12} style={{ color: t.script.kind === 'scene' ? 'var(--accent-2)' : undefined }} />}
+            <span className="ellipsis">{t.title}</span>
+            <StatusDot id={t.id} />
+            <button
+              className="close"
+              onClick={(e) => {
+                e.stopPropagation();
+                ed.closeTab(t.id);
+              }}
+            >
+              <X size={11} />
+            </button>
+          </div>
+        ))}
+        <button
+          className="icon-btn sm"
+          title="New script or view"
+          onClick={(e) =>
+            openMenu(e.clientX, e.clientY, [
+              { label: 'New Scene Script', run: () => ed.openTab(A.newScript('scene')) },
+              { label: 'New Module', run: () => ed.openTab(A.newScript('module')) },
+              { label: 'New Macro', run: () => ed.openTab(A.newScript('macro')) },
+              { separator: true },
+              { label: 'Active Composition as Code', disabled: !compId, run: () => compId && ed.openTab(`comp-code:${compId}`) },
+              ...(project.scripts.length ? [{ separator: true }, ...project.scripts.map((s) => ({ label: `Open ${s.name}`, run: () => ed.openTab(s.id) }))] : []),
+            ])
+          }
+          style={{ margin: '0 4px', flexShrink: 0 }}
+        >
+          <Plus />
+        </button>
+      </div>
+      {info ? <Toolbar info={info} showHelp={showHelp} setShowHelp={setShowHelp} /> : null}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+          {info ? <EditorHost info={info} /> : <NoTab />}
+        </div>
+        {showHelp && info ? <ApiHelp kind={info.kind === 'script' ? info.script.kind : info.kind} /> : null}
+      </div>
+      {info ? <StatusLine info={info} /> : null}
+    </div>
+  );
+}
+
+function NoTab() {
+  return (
+    <div className="empty" style={{ padding: 24 }}>
+      <Code2 size={28} style={{ opacity: 0.4 }} />
+      <div style={{ marginTop: 8 }}>Everything in NEXUS MOTION is code.</div>
+      <div className="faint" style={{ maxWidth: 360, margin: '6px auto 12px' }}>
+        Create a scene script to build animated compositions with the scene API, or open the active composition as declarative code.
+      </div>
+      <div className="row" style={{ justifyContent: 'center', gap: 6 }}>
+        <button className="btn primary" onClick={() => ed.openTab(A.newScript('scene'))}>
+          New scene script
+        </button>
+        <button className="btn" onClick={() => useEditor.getState().compId && ed.openTab(`comp-code:${useEditor.getState().compId}`)}>
+          Composition as code
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StatusDot({ id }: { id: string }) {
+  const s = useUI((st) => st.scripts[id]);
+  if (!s) return null;
+  const color = s.running ? 'var(--warn)' : s.error ? 'var(--danger)' : s.ok ? 'var(--ok)' : 'transparent';
+  return <span style={{ width: 6, height: 6, borderRadius: 3, background: color, flexShrink: 0 }} />;
+}
+
+function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boolean; setShowHelp: (v: boolean) => void }) {
+  const project = useDoc((s) => s.project);
+  const status = useUI((s) => s.scripts[info.id]);
+  const run = () => window.dispatchEvent(new CustomEvent('nexus:run-tab', { detail: info.id }));
+  return (
+    <div className="panel-toolbar">
+      {info.kind === 'script' && info.script.kind === 'scene' ? (
+        <>
+          <button className="btn small primary" onClick={run} title="Run (Ctrl/Cmd+Enter)" data-testid="run-script">
+            {status?.running ? <Square size={12} /> : <Play size={12} />} {status?.running ? 'Stop' : 'Run'}
+          </button>
+          <button className={`btn small${info.script.live ? ' primary' : ''}`} onClick={() => A.updateScript(info.id, { live: !info.script.live }, { label: info.script.live ? 'Disable live run' : 'Enable live run' })} title="Re-run on every edit">
+            <Radio size={12} /> Live
+          </button>
+          <span className="faint" style={{ fontSize: 11 }}>
+            Target
+          </span>
+          <Select
+            value={info.script.compositionId ?? ''}
+            options={[{ value: '', label: '— choose —' }, ...project.compositions.map((c) => ({ value: c.id, label: c.name }))]}
+            onChange={(v) => A.updateScript(info.id, { compositionId: v || null }, { label: 'Script target' })}
+            style={{ maxWidth: 160 }}
+          />
+        </>
+      ) : null}
+      {info.kind === 'script' && info.script.kind === 'macro' ? (
+        <button className="btn small primary" onClick={run} title="Run macro on the project (Ctrl/Cmd+Enter) — one undo step">
+          <Play size={12} /> Run macro
+        </button>
+      ) : null}
+      {info.kind === 'script' && info.script.kind === 'module' ? <span className="faint" style={{ fontSize: 11 }}>Module · import it from scene scripts: import {'{ … }'} from './{info.script.name}'</span> : null}
+      {info.kind === 'comp' ? (
+        <>
+          <button className="btn small primary" onClick={run} title="Rebuild the composition from this code (Ctrl/Cmd+Enter)" data-testid="apply-comp-code">
+            <Play size={12} /> Apply
+          </button>
+          <button
+            className="btn small"
+            onClick={() => {
+              const entry = models.get(info.id);
+              if (entry) {
+                entry.dirty = false;
+                setModelText(entry, scripts.compositionCode(info.comp.id));
+              }
+            }}
+            title="Discard edits and regenerate from the project"
+          >
+            Regenerate
+          </button>
+        </>
+      ) : null}
+      {info.kind === 'prop' ? <span className="faint" style={{ fontSize: 11 }}>Live — the shader recompiles as you type. Tag uniforms with // @param to expose them as animatable properties.</span> : null}
+      {info.kind === 'script' ? (
+        <Select value={info.script.language} options={[{ value: 'javascript', label: 'JavaScript' }, { value: 'typescript', label: 'TypeScript' }]} onChange={(v) => A.updateScript(info.id, { language: v }, { label: 'Script language' })} style={{ width: 104 }} />
+      ) : null}
+      <span className="grow" />
+      <button className={`icon-btn${showHelp ? ' on' : ''}`} title="API reference" onClick={() => setShowHelp(!showHelp)}>
+        <BookOpen />
+      </button>
+    </div>
+  );
+}
+
+function StatusLine({ info }: { info: TabInfo }) {
+  const status = useUI((s) => s.scripts[info.id]);
+  const diags = useUI((s) => s.engineDiagnostics);
+  let text: React.ReactNode = null;
+  let cls = '';
+  if (info.kind === 'script') {
+    if (status?.running) text = 'Running in sandbox…';
+    else if (status?.error) {
+      cls = 'err';
+      text = `${status.error.message}${status.error.line ? ` — line ${status.error.line}` : ''}`;
+    } else if (status?.ok) text = `✓ ${status.layers ?? 0} layers · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${status.warnings.length} warning(s)` : ''}`;
+    else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
+  } else if (info.kind === 'prop') {
+    const effectId = info.path.startsWith('effects.') ? info.path.split('.')[1] : null;
+    const msgs = Object.entries(diags)
+      .filter(([k]) => k.includes(info.layer.id) && (!effectId || k.includes(effectId)))
+      .map(([, v]) => v);
+    if (msgs.length) {
+      cls = 'err';
+      text = msgs.join(' · ');
+    } else text = '✓ Shader compiled';
+  } else text = 'Declarative composition code — edits are applied with Apply (Ctrl/Cmd+Enter)';
+  return <div className={`code-status ${cls}`}>{text}</div>;
+}
+
+/* ------------------------------------------------------------------ editor */
+
+function EditorHost({ info }: { info: TabInfo }) {
+  const host = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
+  const [loaded, setLoaded] = useState(!!monacoNS);
+  const infoRef = useRef(info);
+  infoRef.current = info;
+  const syntaxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const commitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // load Monaco lazily (large bundle) and create the editor once
+  useEffect(() => {
+    let disposed = false;
+    void import('../code/monaco').then(({ setupMonaco }) => {
+      if (disposed || !host.current) return;
+      monacoNS = setupMonaco();
+      const m = monacoNS;
+      const e = m.editor.create(host.current, {
+        theme: 'nexus-dark',
+        automaticLayout: true,
+        fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+        fontSize: 13,
+        lineHeight: 20,
+        minimap: { enabled: true, scale: 1, renderCharacters: false },
+        scrollBeyondLastLine: false,
+        tabSize: 2,
+        smoothScrolling: true,
+        cursorBlinking: 'smooth',
+        renderLineHighlight: 'all',
+        padding: { top: 8 },
+        fixedOverflowWidgets: true,
+        model: null,
+      });
+      e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => window.dispatchEvent(new CustomEvent('nexus:run-tab', { detail: infoRef.current.id })));
+      e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => void import('../services/commands').then(({ run }) => run('file.save')));
+      editorRef.current = e;
+      setLoaded(true);
+    });
+    return () => {
+      disposed = true;
+      const e = editorRef.current;
+      if (e) {
+        const cur = [...models.entries()].find(([, v]) => v.model === e.getModel());
+        if (cur) cur[1].view = e.saveViewState();
+        e.dispose();
+      }
+      editorRef.current = null;
+    };
+  }, []);
+
+  // switch model when the tab changes
+  useEffect(() => {
+    const e = editorRef.current;
+    const m = monacoNS;
+    if (!e || !m) return;
+    const prev = [...models.values()].find((v) => v.model === e.getModel());
+    if (prev) prev.view = e.saveViewState();
+    let entry = models.get(info.id);
+    const initial = info.kind === 'script' ? info.script.code : info.kind === 'comp' ? scripts.compositionCode(info.comp.id) : info.code;
+    if (!entry || entry.model.isDisposed()) {
+      const ext = info.language === 'typescript' ? 'ts' : info.language === 'glsl' ? 'glsl' : 'js';
+      const uri = m.Uri.parse(`file:///nexus/${encodeURIComponent(info.id)}.${ext}`);
+      m.editor.getModel(uri)?.dispose();
+      entry = { model: m.editor.createModel(initial, info.language, uri), view: null, dirty: false };
+      models.set(info.id, entry);
+      const ent = entry;
+      ent.model.onDidChangeContent(() => {
+        if (externalEdit) return;
+        onUserEdit(ent);
+      });
+    } else if (entry.model.getLanguageId() !== info.language) {
+      m.editor.setModelLanguage(entry.model, info.language);
+    }
+    void import('../code/monaco').then(({ applyTypings }) => applyTypings(info.typings));
+    e.setModel(entry.model);
+    if (entry.view) e.restoreViewState(entry.view);
+    e.focus();
+    checkSyntax(entry);
+  }, [info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // external changes (undo, AI edits, visual edits regenerating comp code)
+  useEffect(() => {
+    const entry = models.get(info.id);
+    if (!entry) return;
+    if (info.kind === 'script') setModelText(entry, info.script.code);
+    else if (info.kind === 'prop') setModelText(entry, info.code);
+    else if (info.kind === 'comp' && !entry.dirty) setModelText(entry, scripts.compositionCode(info.comp.id));
+  }, [info]);
+
+  // runtime error markers
+  const status = useUI((s) => s.scripts[info.id]);
+  useEffect(() => {
+    const entry = models.get(info.id);
+    const m = monacoNS;
+    if (!entry || !m) return;
+    const err = status?.error;
+    m.editor.setModelMarkers(
+      entry.model,
+      'nexus-runtime',
+      err?.line && (!err.script || info.kind !== 'script' || err.script === info.script.name || err.script === 'script')
+        ? [{ severity: m.MarkerSeverity.Error, message: err.message, startLineNumber: err.line, startColumn: err.column ?? 1, endLineNumber: err.line, endColumn: (err.column ?? 1) + 200 }]
+        : [],
+    );
+  }, [status, info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // run / apply requests (toolbar button, Ctrl+Enter, command palette)
+  useEffect(() => {
+    const onRun = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail ?? useEditor.getState().activeTab;
+      const cur = infoRef.current;
+      if (id !== cur.id) return;
+      const entry = models.get(cur.id);
+      if (entry) flushCommit(entry);
+      if (cur.kind === 'script') {
+        const st = useUI.getState().scripts[cur.id];
+        if (cur.script.kind === 'scene') {
+          if (st?.running) scripts.cancel(cur.id);
+          else void scripts.runScene(cur.id);
+        } else if (cur.script.kind === 'macro') void scripts.runMacro(entry?.model.getValue() ?? cur.script.code, { name: cur.script.name, language: cur.script.language, scriptId: cur.id });
+        else ui.toast('Modules run when a scene script or macro imports them', 'info');
+      } else if (cur.kind === 'comp' && entry) {
+        void scripts.applyCompositionCode(cur.comp.id, entry.model.getValue()).then((ok) => {
+          if (ok) {
+            entry.dirty = false;
+            setModelText(entry, scripts.compositionCode(cur.comp.id));
+          }
+        });
+      }
+    };
+    const onApplyComp = () => onRun(new CustomEvent('nexus:run-tab', { detail: useEditor.getState().activeTab }));
+    window.addEventListener('nexus:run-tab', onRun);
+    window.addEventListener('nexus:apply-comp-code', onApplyComp);
+    return () => {
+      window.removeEventListener('nexus:run-tab', onRun);
+      window.removeEventListener('nexus:apply-comp-code', onApplyComp);
+    };
+  }, []);
+
+  function onUserEdit(entry: ModelEntry) {
+    const id = [...models.entries()].find(([, v]) => v === entry)?.[0];
+    if (!id) return;
+    if (id.startsWith('comp-code:')) {
+      entry.dirty = true;
+      return;
+    }
+    clearTimeout(commitTimer.current);
+    commitTimer.current = setTimeout(() => flushCommit(entry), id.startsWith('prop:') ? 300 : 250);
+    clearTimeout(syntaxTimer.current);
+    syntaxTimer.current = setTimeout(() => checkSyntax(entry), 500);
+  }
+
+  function flushCommit(entry: ModelEntry) {
+    clearTimeout(commitTimer.current);
+    const id = [...models.entries()].find(([, v]) => v === entry)?.[0];
+    if (!id) return;
+    const text = entry.model.getValue();
+    const project = useDoc.getState().project;
+    if (id.startsWith('prop:')) {
+      const cur = tabInfo(project, id);
+      if (cur?.kind !== 'prop' || cur.code === text) return;
+      A.setProp([cur.layer.id], cur.path, text, { merge: `code:${id}`, label: 'Edit shader code' });
+      return;
+    }
+    const script = project.scripts.find((s) => s.id === id);
+    if (!script || script.code === text) return;
+    A.updateScript(id, { code: text }, { merge: `script:${id}`, label: 'Edit script' });
+    scripts.codeChanged(id);
+  }
+
+  function checkSyntax(entry: ModelEntry) {
+    const m = monacoNS;
+    const id = [...models.entries()].find(([, v]) => v === entry)?.[0];
+    if (!m || !id || id.startsWith('prop:')) return;
+    const script = useDoc.getState().project.scripts.find((s) => s.id === id);
+    const language = script?.language ?? 'javascript';
+    void scripts.runtime.check(entry.model.getValue(), language, script?.name ?? 'code').then((d) => {
+      if (entry.model.isDisposed()) return;
+      m.editor.setModelMarkers(entry.model, 'nexus-syntax', d?.line ? [{ severity: m.MarkerSeverity.Error, message: d.message, startLineNumber: d.line, startColumn: d.column ?? 1, endLineNumber: d.line, endColumn: (d.column ?? 1) + 200 }] : []);
+    });
+  }
+
+  return (
+    <>
+      <div ref={host} className="code-host" data-testid="code-editor" />
+      {!loaded ? <div className="empty" style={{ position: 'absolute', inset: 0 }}>Loading editor…</div> : null}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ help */
+
+const HELP: Record<string, Array<[string, string]>> = {
+  scene: [
+    ['scene.create(type, props)', 'Create a layer: circle, rect, star, path, text, image, video, particles, shader, scene3d, null, camera…'],
+    ['animate(layer, { x, rotation, scale, duration, easing })', 'Tween any properties; also delay, at, yoyo/repeat. Returns a tween.'],
+    ['layer.key(prop, t, value, easing) · layer.keys(prop, [[t, v, e], …])', 'Explicit keyframes for any property'],
+    ['timeline(start).to(layer, opts).with(…).wait(s)', 'Sequence animations'],
+    ['layer.expression(prop, code)', 'Per-frame expression, e.g. layer.expression("rotation", "time * 90")'],
+    ['layer.effect(type, params)', 'Effects: blur, glow, bloom, chromaticAberration, noise, glitch, customShader…'],
+    ['layer.mask({ rect | ellipse | points | d }) · layer.matte(src, mode) · layer.parent(p)', 'Masks, track mattes and parenting'],
+    ['layer.object(kind, props)', '3D objects inside scene3d layers (box, sphere, text3d, model, lights…)'],
+    ['scene.background(c) · scene.setDuration(s) · scene.setFps(n) · scene.marker(t, label)', 'Composition settings from code'],
+    ['random() · noise(x, y) · stagger(i, step) · lerp · map · hsl()', 'Deterministic helpers (Math.random is seeded too)'],
+  ],
+  macro: [
+    ['comp · selection · time', 'Active composition, selected layers and the playhead'],
+    ['project.comp(name) · project.createComposition(opts)', 'Find or create compositions'],
+    ['comp.add(type, props) · comp.layer(name)', 'Add or find layers'],
+    ['layer.set(prop, value, time?) · layer.key(prop, t, v, e)', 'Edit values and keyframes (with time → keyframe)'],
+    ['layer.expression(prop, code | null) · layer.effect(type, params)', 'Expressions and effects'],
+    ['layer.duplicate() · layer.remove() · layer.moveTo(i)', 'Arrange layers — the whole macro is one undo step'],
+  ],
+  comp: [
+    ['composition({ … layers: [ … ] })', 'The whole composition as one declarative value'],
+    ['layer(type, { name, transform, props, effects, masks })', 'One layer; values can be static or { keyframes: [[t, v, easing]] }'],
+    ['Apply (Ctrl/Cmd+Enter)', 'Rebuilds the composition; untouched code regenerates from visual edits'],
+  ],
+  module: [['export function …', 'Shared helpers. Scene scripts import them with import { fn } from "./ModuleName"']],
+  prop: [
+    ['vec4 effect(vec2 uv)', 'Effect shaders: return the color for uv; sampleTexture(uv) reads the layer'],
+    ['void mainImage(out vec4 c, in vec2 fragCoord)', 'Shader layers (Shadertoy style): iTime, iResolution'],
+    ['uniform float uX; // @param min=0 max=1', 'Expose uniforms as animatable properties (type=color for vec3/vec4)'],
+  ],
+};
+
+function ApiHelp({ kind }: { kind: string }) {
+  const rows = HELP[kind] ?? HELP.scene;
+  return (
+    <div style={{ width: 280, borderLeft: '1px solid var(--line)', overflow: 'auto', padding: 10, fontSize: 11.5, flexShrink: 0 }}>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>API reference</div>
+      {rows.map(([sig, doc]) => (
+        <div key={sig} style={{ marginBottom: 8 }}>
+          <div className="mono" style={{ color: 'var(--accent)', fontSize: 11 }}>
+            {sig}
+          </div>
+          <div className="faint">{doc}</div>
+        </div>
+      ))}
+      <div className="faint" style={{ marginTop: 10 }}>
+        Autocomplete (Ctrl+Space) and hover docs cover the full API. Scripts run in an isolated worker without DOM, network or file access.
+      </div>
+    </div>
+  );
+}

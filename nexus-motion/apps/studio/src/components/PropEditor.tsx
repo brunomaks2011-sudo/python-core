@@ -37,7 +37,7 @@ export function displayValue(layer: Layer, path: string, prop: AnimProp, compTim
 }
 
 /** Editor for one value; `onEdit` receives transaction phases. */
-export function ValueEditor({ d, value, onEdit, layer }: { d: PropertyDescriptor; value: PropValue; onEdit: (v: PropValue, phase: EditPhase) => void; layer?: Layer }) {
+export function ValueEditor({ d, value, onEdit, layer, path }: { d: PropertyDescriptor; value: PropValue; onEdit: (v: PropValue, phase: EditPhase) => void; layer?: Layer; path?: string }) {
   const project = useDoc((s) => s.project);
   const percent = d.display === 'percent';
   switch (d.type) {
@@ -75,8 +75,8 @@ export function ValueEditor({ d, value, onEdit, layer }: { d: PropertyDescriptor
     }
     case 'code':
       return (
-        <button className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('nexus:edit-code-prop', { detail: { layerId: layer?.id, key: d.key } }))}>
-          Edit GLSL…
+        <button className="btn small" disabled={!layer} onClick={() => layer && editor.openTab(`prop:${layer.id}|${path ?? `props.${d.key}`}`)}>
+          Edit code…
         </button>
       );
     case 'path': {
@@ -151,7 +151,7 @@ export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact
               </button>
             </>
           ) : null}
-          <ValueEditor d={d} value={value} onEdit={onEdit} layer={layer} />
+          <ValueEditor d={d} value={value} onEdit={onEdit} layer={layer} path={path} />
         </span>
         {animatable ? (
           <button className={`expr-toggle${expr ? ' on' : ''}`} title={expr ? 'Edit expression' : 'Add expression (JavaScript)'} onClick={() => setExprOpen(!exprOpen)}>

@@ -60,7 +60,7 @@ export interface EditorState {
   tool: Tool;
   viewer: ViewerSettings;
   timeline: TimelineSettings;
-  /** Code editor tabs: script ids, or special tabs 'comp-code:<compId>'. */
+  /** Code editor tabs: script ids, 'comp-code:<compId>' or 'prop:<layerId>|<path>' (GLSL / code properties). */
   openTabs: string[];
   activeTab: string | null;
   /** Composition breadcrumb (nested comps opened from precomp layers). */
@@ -191,7 +191,9 @@ useDoc.subscribe((s, prev) => {
   const assets = sel.assets.filter((id) => assetIds.has(id));
   const scriptIds = new Set(project.scripts.map((x) => x.id));
   const compIds = new Set(project.compositions.map((c) => c.id));
-  const tabOk = (t: string) => scriptIds.has(t) || (t.startsWith('comp-code:') && compIds.has(t.slice(10)));
+  const layerIds = new Set(project.compositions.flatMap((c) => c.layers.map((l) => l.id)));
+  const tabOk = (t: string) =>
+    scriptIds.has(t) || (t.startsWith('comp-code:') && compIds.has(t.slice(10))) || (t.startsWith('prop:') && layerIds.has(t.slice(5, t.indexOf('|'))));
   const openTabs = e.openTabs.filter(tabOk);
   const changed =
     compId !== e.compId ||

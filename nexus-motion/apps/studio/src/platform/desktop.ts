@@ -189,6 +189,10 @@ export class DesktopPlatform implements Platform {
   async deleteSecret(name: string): Promise<void> {
     await this.bridge.invoke('secrets:delete', name);
   }
+  async setCompatibleHosts(hosts: string[]): Promise<void> {
+    await this.bridge.invoke('ai:compatible-hosts', hosts);
+  }
+
 
   /**
    * Requests are performed by the main process, which adds the key from the keychain or

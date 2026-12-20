@@ -112,7 +112,7 @@ export const ui = {
   },
   setScript(id: string, patch: Partial<ScriptStatus>): void {
     useUI.setState((s) => ({
-      scripts: { ...s.scripts, [id]: { running: false, ok: null, error: null, warnings: [], durationMs: 0, lastRun: 0, ...s.scripts[id], ...patch } },
+      scripts: { ...s.scripts, [id]: { ...(s.scripts[id] ?? { running: false, ok: null, error: null, warnings: [], durationMs: 0, lastRun: 0 }), ...patch } },
     }));
   },
 };

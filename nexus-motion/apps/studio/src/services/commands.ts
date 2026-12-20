@@ -115,7 +115,6 @@ register([
   // Edit
   { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Mod+Z', run: () => void announce('Undo', doc.undo()), enabled: () => useDoc.getState().past.length > 0 || !!useDoc.getState().txn },
   { id: 'edit.redo', label: 'Redo', category: 'Edit', shortcut: 'Mod+Shift+Z', run: () => void announce('Redo', doc.redo()), enabled: () => useDoc.getState().future.length > 0 },
-  { id: 'edit.redo2', label: 'Redo', category: 'Edit', shortcut: 'Mod+Y', run: () => void announce('Redo', doc.redo()) },
   { id: 'edit.copy', label: 'Copy', category: 'Edit', shortcut: 'Mod+C', run: () => (hasKeys() ? ui.status(`Copied ${A.copyKeys()} keyframes`) : ui.status(`Copied ${A.copyLayers()} layers`)) },
   { id: 'edit.cut', label: 'Cut', category: 'Edit', shortcut: 'Mod+X', run: () => ui.status(`Cut ${A.cutLayers()} layers`), enabled: hasLayers },
   { id: 'edit.paste', label: 'Paste', category: 'Edit', shortcut: 'Mod+V', run: () => void (A.pasteKeys() || A.pasteLayers()), enabled: hasComp },
