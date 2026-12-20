@@ -1,0 +1,212 @@
+/**
+ * Public rendering facade. One Engine = one WebGL renderer + canvas. The studio viewer owns
+ * one; exports create their own so rendering never blocks the editor.
+ */
+import { autoDetectRenderer, Container, type Renderer } from 'pixi.js';
+import { findComposition, type ExpressionResolver, type Layer, type Project, type Vec2 } from '@nexus/core';
+import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
+import { CompRenderer, type LayerGeometry } from './compose/CompRenderer';
+import type { EngineServices } from './layers/types';
+
+export interface EngineOptions {
+  canvas?: HTMLCanvasElement;
+  width?: number;
+  height?: number;
+  resolveAssetUrl: AssetUrlResolver;
+  /** Called when something changed asynchronously (asset loaded, video frame ready). */
+  onInvalidate?: () => void;
+  onDiagnostics?: (diagnostics: ReadonlyMap<string, string>) => void;
+  /** Keep the drawing buffer (needed to read frames back for export). */
+  preserveDrawingBuffer?: boolean;
+  /** Share an existing asset cache (exports reuse the viewer's decoded media). */
+  assets?: AssetCache;
+}
+
+export interface RenderOptions {
+  /** Render pixels per composition pixel (1 = full resolution). */
+  quality?: number;
+  playing?: boolean;
+  motionBlur?: boolean;
+  /** Render with transparent background regardless of the composition setting. */
+  transparent?: boolean;
+  expressions?: ExpressionResolver;
+  /** Exact output size in pixels (exports round to even sizes); defaults to comp size × quality. */
+  size?: [number, number];
+}
+
+export interface RenderStats {
+  width: number;
+  height: number;
+  ms: number;
+}
+
+export class Engine {
+  readonly renderer: Renderer;
+  readonly assets: AssetCache;
+  private project: Project | null = null;
+  private comps = new Map<string, CompRenderer>();
+  private diagnostics = new Map<string, string>();
+  private waits = new Set<Promise<unknown>>();
+  private exporting = false;
+  private services: EngineServices;
+  private wrapper = new Container();
+  private invalidateQueued = false;
+
+  private constructor(renderer: Renderer, private readonly opts: EngineOptions) {
+    this.renderer = renderer;
+    this.assets = opts.assets ?? new AssetCache(opts.resolveAssetUrl, () => this.invalidate());
+    const self = this;
+    this.services = {
+      renderer,
+      assets: this.assets,
+      invalidate: () => this.invalidate(),
+      diagnose: (key, message) => this.diagnose(key, message),
+      waitFor: (p) => {
+        this.waits.add(p);
+        p.finally(() => this.waits.delete(p)).catch(() => {});
+      },
+      get exporting() {
+        return self.exporting;
+      },
+    };
+  }
+
+  static async create(opts: EngineOptions): Promise<Engine> {
+    const renderer = await autoDetectRenderer({
+      preference: 'webgl',
+      canvas: opts.canvas,
+      width: opts.width ?? 1920,
+      height: opts.height ?? 1080,
+      backgroundAlpha: 0,
+      antialias: true,
+      useBackBuffer: true,
+      preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false,
+      resolution: 1,
+      autoDensity: false,
+      hello: false,
+    });
+    return new Engine(renderer, opts);
+  }
+
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.canvas as HTMLCanvasElement;
+  }
+
+  setProject(project: Project): void {
+    this.project = project;
+    this.assets.setProject(project);
+    for (const [id, cr] of this.comps) {
+      if (!findComposition(project, id)) {
+        cr.destroy();
+        this.comps.delete(id);
+      }
+    }
+  }
+
+  private comp(compId: string): CompRenderer {
+    let cr = this.comps.get(compId);
+    if (!cr) {
+      cr = new CompRenderer(this.services, compId, 0);
+      this.comps.set(compId, cr);
+    }
+    return cr;
+  }
+
+  private invalidate() {
+    if (this.invalidateQueued) return;
+    this.invalidateQueued = true;
+    queueMicrotask(() => {
+      this.invalidateQueued = false;
+      this.opts.onInvalidate?.();
+    });
+  }
+
+  private diagnose(key: string, message: string | null) {
+    const prev = this.diagnostics.get(key);
+    if ((message ?? undefined) === prev) return;
+    if (message) this.diagnostics.set(key, message);
+    else this.diagnostics.delete(key);
+    this.opts.onDiagnostics?.(this.diagnostics);
+  }
+
+  getDiagnostics(): ReadonlyMap<string, string> {
+    return this.diagnostics;
+  }
+
+  private prepare(compId: string, time: number, o: RenderOptions) {
+    const project = this.project;
+    const comp = project ? findComposition(project, compId) : undefined;
+    if (!project || !comp) return null;
+    const q = Math.max(0.05, Math.min(4, o.quality ?? 1));
+    const w = Math.max(1, Math.round(o.size?.[0] ?? comp.width * q));
+    const h = Math.max(1, Math.round(o.size?.[1] ?? comp.height * q));
+    if (this.renderer.width !== w || this.renderer.height !== h) this.renderer.resize(w, h);
+    const cr = this.comp(compId);
+    cr.update({ project, time, viewScale: q, playing: !!o.playing, motionBlur: o.motionBlur ?? true, transparent: !!o.transparent, expressions: o.expressions });
+    return { cr, w, h };
+  }
+
+  /** Render one frame synchronously into the engine canvas. */
+  render(compId: string, time: number, o: RenderOptions = {}): RenderStats {
+    const t0 = performance.now();
+    const p = this.prepare(compId, time, o);
+    if (!p) {
+      this.renderer.clear({ clearColor: [0, 0, 0, 0] });
+      return { width: 0, height: 0, ms: 0 };
+    }
+    this.wrapper.removeChildren();
+    this.wrapper.addChild(p.cr.stage);
+    this.renderer.render({ container: this.wrapper, clear: true, clearColor: [0, 0, 0, 0] });
+    return { width: p.w, height: p.h, ms: performance.now() - t0 };
+  }
+
+  /**
+   * Render a frame exactly: waits for media to load, videos to seek and 3D models to
+   * parse before producing the final image (used by export and thumbnails).
+   */
+  async renderExact(compId: string, time: number, o: RenderOptions = {}): Promise<RenderStats> {
+    this.exporting = true;
+    try {
+      for (let i = 0; i < 8; i++) {
+        this.waits.clear();
+        this.prepare(compId, time, o);
+        if (!this.waits.size) break;
+        await Promise.allSettled([...this.waits]);
+        await this.assets.idle();
+      }
+      return this.render(compId, time, o);
+    } finally {
+      this.exporting = false;
+    }
+  }
+
+  geometry(compId: string, layerId: string): LayerGeometry | null {
+    return this.comps.get(compId)?.geometry(layerId) ?? null;
+  }
+
+  hitTest(compId: string, point: Vec2): string | null {
+    const comp = this.project ? findComposition(this.project, compId) : undefined;
+    const cr = this.comps.get(compId);
+    if (!comp || !cr) return null;
+    const layers: Layer[] = comp.layers.filter((l) => l.type !== 'audio');
+    return cr.hitTest(point, layers);
+  }
+
+  /** Copy the current frame into a 2D canvas (thumbnails, snapshots). */
+  snapshot(maxWidth = 0): HTMLCanvasElement {
+    const src = this.canvas;
+    const k = maxWidth > 0 ? Math.min(1, maxWidth / src.width) : 1;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(src.width * k));
+    c.height = Math.max(1, Math.round(src.height * k));
+    c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  destroy(): void {
+    for (const cr of this.comps.values()) cr.destroy();
+    this.comps.clear();
+    if (!this.opts.assets) this.assets.destroy();
+    this.renderer.destroy();
+  }
+}

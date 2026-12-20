@@ -15,6 +15,7 @@ export * from './model/types';
 export * from './model/ids';
 export * from './model/factory';
 export * from './model/query';
+export * from './model/blend';
 
 export * from './registry/descriptors';
 export * from './registry/layerTypes';

@@ -1,0 +1,51 @@
+import type { Container, Renderer } from 'pixi.js';
+import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue } from '@nexus/core';
+import type { AssetCache } from '../assets/AssetCache';
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Services shared by all renderers of one Engine. */
+export interface EngineServices {
+  renderer: Renderer;
+  assets: AssetCache;
+  /** Ask the host to render again (asset loaded, video seeked...). */
+  invalidate(): void;
+  /** Report or clear a problem for a layer/effect (shown in the UI). */
+  diagnose(key: string, message: string | null): void;
+  /** Async work the next exported frame must wait for. */
+  waitFor(p: Promise<unknown>): void;
+  exporting: boolean;
+}
+
+export interface ContentFrame {
+  services: EngineServices;
+  project: Project;
+  comp: Composition;
+  layer: Layer;
+  evaluator: CompositionEvaluator;
+  expressions?: ExpressionResolver;
+  props: Record<string, PropValue>;
+  compTime: number;
+  localTime: number;
+  sourceTime: number;
+  /** Render pixels per composition pixel. */
+  viewScale: number;
+  /** Approximate scale of this layer's content on screen relative to its own pixels. */
+  worldScale: number;
+  playing: boolean;
+  depth: number;
+  motionBlur: boolean;
+}
+
+export interface LayerContent {
+  readonly view: Container;
+  update(frame: ContentFrame): void;
+  /** Bounds of the content in layer space (anchor-relative, before transform). */
+  bounds(): Rect;
+  destroy(): void;
+}

@@ -96,6 +96,7 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
       center('Source (when not parallel)'),
       P.pct('alpha', 'Opacity', 1),
       P.num('speed', 'Animation Speed', 0.3, { step: 0.01 }),
+      P.color('color', 'Light Color', '#FFF4D6'),
     ],
   },
   {

@@ -1,0 +1,544 @@
+/**
+ * Builds the Pixi display tree of one composition at a given time.
+ *
+ * Per layer the tree is:  root (track matte) → outer (transform, StackFilter: effects,
+ * opacity, blend) → masked (layer masks) → content view. Group members live inside their
+ * group's content; adjustment layers wrap everything below them at their level.
+ * Nodes persist between frames and are updated in place.
+ */
+import { Container, Filter, Graphics, Matrix, Rectangle, RenderTexture, Sprite } from 'pixi.js';
+import {
+  CompositionEvaluator, findComposition, Mat, matteSourceIds, parseColor,
+  type Composition, type ExpressionResolver, type Layer, type LayerType, type Mat2D, type Project, type Vec2,
+} from '@nexus/core';
+import { EFFECT_IMPLS, type EffectFrame, type EffectInstance } from '../effects/builtin';
+import { SHADERS } from '../effects/shaders';
+import { ShaderFilter } from '../gl/filters';
+import { EmptyContent, GroupContent, ImageContent, SolidContent, TextContent } from '../layers/basic';
+import { ParticlesContent, PrecompContent, ShaderContent, type NestedComp } from '../layers/generated';
+import { ShapeContent } from '../layers/shape';
+import type { ContentFrame, EngineServices, LayerContent, Rect } from '../layers/types';
+import { VideoContent } from '../layers/video';
+import { Scene3DContent } from '../three/Scene3DContent';
+import { MaskRaster } from './MaskRaster';
+import { StackFilter } from './StackFilter';
+
+export interface CompFrame {
+  project: Project;
+  time: number;
+  viewScale: number;
+  playing: boolean;
+  motionBlur: boolean;
+  transparent: boolean;
+  expressions?: ExpressionResolver;
+}
+
+interface Ctx extends CompFrame {
+  comp: Composition;
+  ev: CompositionEvaluator;
+}
+
+const toPixi = (m: Mat2D) => new Matrix(m.a, m.b, m.c, m.d, m.tx, m.ty);
+const NO_VISUAL = new Set<LayerType>(['null', 'audio', 'camera']);
+
+export interface LayerGeometry {
+  /** Composition-space corners of the content bounds (TL, TR, BR, BL). */
+  quad: [Vec2, Vec2, Vec2, Vec2];
+  /** Composition-space anchor point. */
+  anchor: Vec2;
+  matrix: Mat2D;
+  bounds: Rect;
+}
+
+class LayerNode {
+  readonly root = new Container();
+  readonly outer = new Container();
+  readonly masked = new Container();
+  readonly content: LayerContent;
+  private stack: StackFilter | null = null;
+  private effects = new Map<string, { type: string; key: string; inst: EffectInstance }>();
+  private maskRaster: MaskRaster | null = null;
+  private matteRT: RenderTexture | null = null;
+  private matteSprite: Sprite | null = null;
+  private matteWrap = new Container();
+  private matteFilterWrap = new Container();
+  private matteFilter: ShaderFilter | null = null;
+  private mbRT: RenderTexture | null = null;
+  private mbGroup = new Container();
+  private mbSprites: Sprite[] = [];
+  private mbOn = false;
+  geometry: LayerGeometry | null = null;
+  /** Adjustment layers: wrapper around the layers below. */
+  readonly below = new Container();
+  private adjMaskRT: RenderTexture | null = null;
+  private adjMaskHolder = new Container();
+
+  constructor(
+    readonly type: LayerType,
+    private readonly services: EngineServices,
+    nested: (compId: string, depth: number) => NestedComp,
+  ) {
+    this.content = createContent(type, nested);
+    this.root.addChild(this.outer);
+    this.outer.addChild(this.masked);
+    this.masked.addChild(this.content.view);
+    this.matteFilterWrap.addChild(this.matteWrap);
+  }
+
+  /** Layer scale relative to composition pixels (used for resolution decisions). */
+  private frameFor(layer: Layer, ctx: Ctx, world: Mat2D): ContentFrame {
+    return {
+      services: this.services,
+      project: ctx.project,
+      comp: ctx.comp,
+      layer,
+      evaluator: ctx.ev,
+      expressions: ctx.expressions,
+      props: ctx.ev.props(layer, ctx.time),
+      compTime: ctx.time,
+      localTime: ctx.ev.localTime(layer, ctx.time),
+      sourceTime: ctx.ev.sourceTime(layer, ctx.time),
+      viewScale: ctx.viewScale,
+      worldScale: Math.max(0.01, Mat.scaleFactor(world)),
+      playing: ctx.playing,
+      depth: 0,
+      motionBlur: ctx.motionBlur,
+    };
+  }
+
+  private effectFrame(ctx: Ctx, world: Mat2D, bounds: Rect): EffectFrame {
+    const ps = ctx.viewScale * Math.max(0.01, Mat.scaleFactor(world));
+    const q = quadOf(world, bounds);
+    const xs = q.map((p) => p[0]);
+    const ys = q.map((p) => p[1]);
+    return {
+      time: ctx.time,
+      fps: ctx.comp.fps,
+      pixelScale: ps,
+      areaW: Math.max(1, (Math.max(...xs) - Math.min(...xs)) * ctx.viewScale),
+      areaH: Math.max(1, (Math.max(...ys) - Math.min(...ys)) * ctx.viewScale),
+      textureFor: (id) => this.services.assets.textureSource(id),
+    };
+  }
+
+  private updateEffects(layer: Layer, ctx: Ctx, ef: EffectFrame): Filter[] {
+    const filters: Filter[] = [];
+    const seen = new Set<string>();
+    for (const e of ctx.ev.effects(layer, ctx.time)) {
+      seen.add(e.id);
+      const diagKey = `effect:${layer.id}:${e.id}`;
+      if (!e.enabled) continue;
+      const impl = EFFECT_IMPLS[e.type];
+      if (!impl) {
+        this.services.diagnose(diagKey, `Unknown effect "${e.type}" (missing plugin?)`);
+        continue;
+      }
+      const key = impl.key?.(e.params, ef) ?? '';
+      let entry = this.effects.get(e.id);
+      if (!entry || entry.type !== e.type || entry.key !== key) {
+        entry?.inst.destroy?.();
+        entry?.inst.filters.forEach((f) => f.destroy());
+        try {
+          entry = { type: e.type, key, inst: impl.create(e.params, ef) };
+        } catch (err) {
+          this.services.diagnose(diagKey, `Effect failed: ${String((err as Error)?.message ?? err)}`);
+          this.effects.delete(e.id);
+          continue;
+        }
+        this.effects.set(e.id, entry);
+      }
+      try {
+        entry.inst.update(e.params, ef);
+        this.services.diagnose(diagKey, entry.inst.error ?? null);
+        filters.push(...entry.inst.filters);
+      } catch (err) {
+        this.services.diagnose(diagKey, `Effect failed: ${String((err as Error)?.message ?? err)}`);
+      }
+    }
+    for (const [id, entry] of this.effects) {
+      if (!seen.has(id)) {
+        entry.inst.destroy?.();
+        entry.inst.filters.forEach((f) => f.destroy());
+        this.effects.delete(id);
+        this.services.diagnose(`effect:${layer.id}:${id}`, null);
+      }
+    }
+    return filters;
+  }
+
+  update(layer: Layer, ctx: Ctx, parentInv: Mat2D | null, depth: number, renderMatte: (id: string) => LayerNode | null): void {
+    const ev = ctx.ev;
+    const t = ctx.time;
+    const tr = ev.transform(layer, t);
+    const world = ev.renderMatrix(layer, t);
+    const rel = parentInv ? Mat.multiply(parentInv, world) : world;
+    const frame = this.frameFor(layer, ctx, world);
+    frame.depth = depth;
+    try {
+      this.content.update(frame);
+      this.services.diagnose(`layer:${layer.id}`, null);
+    } catch (err) {
+      this.services.diagnose(`layer:${layer.id}`, `Render error: ${String((err as Error)?.message ?? err)}`);
+    }
+    const bounds = this.content.bounds();
+    this.geometry = { quad: quadOf(world, bounds), anchor: Mat.apply(world, tr.anchor), matrix: world, bounds };
+
+    // masks (layer space)
+    if (layer.masks.length) {
+      this.maskRaster ??= new MaskRaster();
+      const active = this.maskRaster.update(ev.masks(layer, t), bounds, ctx.viewScale * frame.worldScale);
+      if (active) {
+        if (this.maskRaster.sprite.parent !== this.masked) this.masked.addChild(this.maskRaster.sprite);
+        if (this.masked.mask !== this.maskRaster.sprite) this.masked.setMask({ mask: this.maskRaster.sprite, channel: 'alpha' });
+      } else this.clearMask();
+    } else this.clearMask();
+
+    // effects + compositing
+    const ef = this.effectFrame(ctx, world, bounds);
+    const filters = this.updateEffects(layer, ctx, ef);
+    const opacity = Math.max(0, Math.min(1, tr.opacity));
+    const multiPart = layer.type === 'group' || layer.type === 'shape' || layer.type === 'text' || layer.type === 'precomp';
+
+    // motion blur (transform sampled)
+    const mb = ctx.motionBlur && ctx.comp.motionBlur.enabled && layer.motionBlur && !NO_VISUAL.has(layer.type) && layer.type !== 'group' && layer.type !== 'adjustment';
+    const mats = mb ? sampleShutter(ev, layer, ctx) : null;
+    const moving = !!mats && mats.some((m) => !Mat.equals(m, world, 0.05));
+    if (moving && mats) {
+      this.renderMotionBlur(ctx, mats, bounds, frame.worldScale, parentInv);
+    } else if (this.mbOn) {
+      this.mbOn = false;
+      this.outer.removeChildren();
+      this.outer.addChild(this.masked);
+    }
+    if (!moving) this.outer.setFromMatrix(toPixi(rel));
+
+    const needStack = filters.length > 0 || layer.blendMode !== 'normal' || moving || (opacity < 0.9999 && multiPart);
+    if (needStack) {
+      this.stack ??= new StackFilter();
+      this.stack.configure(filters, { opacity, blend: layer.blendMode });
+      if (this.outer.filters?.[0] !== this.stack || this.outer.filters.length !== 1) this.outer.filters = [this.stack];
+      this.outer.alpha = 1;
+    } else {
+      if (this.outer.filters?.length) this.outer.filters = [];
+      this.outer.alpha = opacity;
+    }
+    this.outer.visible = opacity > 0.0001;
+
+    // track matte
+    const matteNode = layer.matte ? renderMatte(layer.matte.layerId) : null;
+    if (layer.matte && matteNode) this.applyMatte(layer.matte.mode, matteNode, ctx, parentInv);
+    else this.clearMatte();
+  }
+
+  private clearMask() {
+    if (this.masked.mask) this.masked.mask = null;
+    if (this.maskRaster?.sprite.parent) this.maskRaster.sprite.removeFromParent();
+  }
+
+  private renderMotionBlur(ctx: Ctx, mats: Mat2D[], bounds: Rect, worldScale: number, parentInv: Mat2D | null) {
+    const renderer = this.services.renderer;
+    const res = Math.min(2, Math.max(0.1, ctx.viewScale * worldScale));
+    const pad = 2;
+    const w = Math.max(1, Math.ceil((bounds.width + pad * 2) * res));
+    const h = Math.max(1, Math.ceil((bounds.height + pad * 2) * res));
+    if (!this.mbRT) this.mbRT = RenderTexture.create({ width: w, height: h });
+    else if (this.mbRT.width !== w || this.mbRT.height !== h) this.mbRT.resize(w, h);
+    const ox = bounds.x - pad;
+    const oy = bounds.y - pad;
+    this.masked.removeFromParent();
+    renderer.render({ container: this.masked, target: this.mbRT, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(res, 0, 0, res, -ox * res, -oy * res) });
+    while (this.mbSprites.length < mats.length) {
+      const s = new Sprite(this.mbRT);
+      s.blendMode = 'add';
+      this.mbSprites.push(s);
+      this.mbGroup.addChild(s);
+    }
+    this.mbSprites.forEach((s, i) => {
+      s.visible = i < mats.length;
+      if (!s.visible) return;
+      s.texture = this.mbRT!;
+      s.alpha = 1 / mats.length;
+      const m = Mat.multiply(mats[i], Mat.multiply(Mat.translate(ox, oy), Mat.scaling(1 / res, 1 / res)));
+      s.setFromMatrix(toPixi(m));
+    });
+    if (!this.mbOn) {
+      this.outer.removeChildren();
+      this.outer.addChild(this.mbGroup);
+      this.mbOn = true;
+    }
+    this.outer.setFromMatrix(toPixi(parentInv ?? Mat.identity()));
+  }
+
+  private applyMatte(mode: string, src: LayerNode, ctx: Ctx, parentInv: Mat2D | null) {
+    const renderer = this.services.renderer;
+    const w = Math.max(1, Math.ceil(ctx.comp.width * ctx.viewScale));
+    const h = Math.max(1, Math.ceil(ctx.comp.height * ctx.viewScale));
+    if (!this.matteRT) this.matteRT = RenderTexture.create({ width: w, height: h });
+    else if (this.matteRT.width !== w || this.matteRT.height !== h) this.matteRT.resize(w, h);
+    const luma = mode === 'luma' || mode === 'lumaInverted';
+    this.matteFilter ??= new ShaderFilter(SHADERS.lumaToAlpha, { uInvert: { type: 'f32', value: 0 }, uUseLuma: { type: 'f32', value: 0 } }, { name: 'nexus-matte' });
+    this.matteFilter.set('uUseLuma', luma ? 1 : 0);
+    this.matteWrap.removeChildren();
+    this.matteWrap.addChild(src.root);
+    this.matteWrap.filters = luma ? [this.matteFilter] : [];
+    renderer.render({ container: this.matteFilterWrap, target: this.matteRT, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(ctx.viewScale, 0, 0, ctx.viewScale, 0, 0) });
+    this.matteWrap.removeChildren();
+    if (!this.matteSprite) this.matteSprite = new Sprite(this.matteRT);
+    this.matteSprite.texture = this.matteRT;
+    const local = Mat.multiply(parentInv ?? Mat.identity(), Mat.scaling(1 / ctx.viewScale, 1 / ctx.viewScale));
+    this.matteSprite.setFromMatrix(toPixi(local));
+    if (this.matteSprite.parent !== this.root) this.root.addChild(this.matteSprite);
+    const inverse = mode === 'alphaInverted' || mode === 'lumaInverted';
+    this.root.mask = null;
+    this.root.setMask({ mask: this.matteSprite, channel: 'alpha', inverse });
+  }
+
+  private clearMatte() {
+    if (this.root.mask) this.root.mask = null;
+    if (this.matteSprite?.parent) this.matteSprite.removeFromParent();
+  }
+
+  /** Adjustment layer: apply effects to everything below at this level. */
+  adjust(layer: Layer, children: Container[], ctx: Ctx, parentInv: Mat2D | null): Container[] {
+    const ev = ctx.ev;
+    const t = ctx.time;
+    const tr = ev.transform(layer, t);
+    const world = ev.renderMatrix(layer, t);
+    const size = (layer.props.size?.value as Vec2 | undefined) ?? [ctx.comp.width, ctx.comp.height];
+    const bounds: Rect = { x: -ctx.comp.width / 2, y: -ctx.comp.height / 2, width: ctx.comp.width, height: ctx.comp.height };
+    void size;
+    this.geometry = { quad: quadOf(world, bounds), anchor: Mat.apply(world, tr.anchor), matrix: world, bounds };
+    const ef = this.effectFrame(ctx, Mat.identity(), { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height });
+    ef.pixelScale = ctx.viewScale;
+    const filters = this.updateEffects(layer, ctx, ef);
+    const opacity = Math.max(0, Math.min(1, tr.opacity));
+    if (!filters.length || opacity <= 0.0001) return children;
+    this.below.removeChildren();
+    for (const c of children) this.below.addChild(c);
+    let mask: import('pixi.js').TextureSource | null = null;
+    if (layer.masks.length && !parentInv) {
+      this.maskRaster ??= new MaskRaster();
+      const active = this.maskRaster.update(ev.masks(layer, t), bounds, ctx.viewScale);
+      if (active) {
+        const w = Math.max(1, Math.ceil(ctx.comp.width * ctx.viewScale));
+        const h = Math.max(1, Math.ceil(ctx.comp.height * ctx.viewScale));
+        if (!this.adjMaskRT) this.adjMaskRT = RenderTexture.create({ width: w, height: h });
+        else if (this.adjMaskRT.width !== w || this.adjMaskRT.height !== h) this.adjMaskRT.resize(w, h);
+        this.adjMaskHolder.removeChildren();
+        const holder = new Container();
+        holder.setFromMatrix(toPixi(world));
+        holder.addChild(this.maskRaster.sprite);
+        this.adjMaskHolder.addChild(holder);
+        this.services.renderer.render({ container: this.adjMaskHolder, target: this.adjMaskRT, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(ctx.viewScale, 0, 0, ctx.viewScale, 0, 0) });
+        holder.removeChildren();
+        this.adjMaskHolder.removeChildren();
+        mask = this.adjMaskRT.source;
+      }
+    }
+    this.stack ??= new StackFilter();
+    this.stack.configure(filters, { opacity, blend: 'normal', adjustment: true, mask });
+    this.below.filters = [this.stack];
+    // top-level adjustments process the full composition frame
+    if (!parentInv) this.below.filterArea = new Rectangle(0, 0, ctx.comp.width, ctx.comp.height);
+    else this.below.filterArea = undefined as unknown as Rectangle;
+    return [this.below];
+  }
+
+  destroy(): void {
+    // Filters first: destroying a filter releases its bind groups, so the textures it
+    // samples (masks, mattes, motion-blur buffers) can then be freed without dangling bindings.
+    for (const e of this.effects.values()) {
+      e.inst.destroy?.();
+      e.inst.filters.forEach((f) => f.destroy());
+    }
+    this.effects.clear();
+    this.outer.filters = null;
+    this.below.filters = null;
+    this.stack?.destroy();
+    this.stack = null;
+    this.root.mask = null;
+    this.masked.mask = null;
+    this.content.destroy();
+    this.maskRaster?.destroy();
+    this.matteRT?.destroy(true);
+    this.mbRT?.destroy(true);
+    this.adjMaskRT?.destroy(true);
+    this.root.destroy({ children: false });
+  }
+}
+
+function quadOf(m: Mat2D, b: Rect): [Vec2, Vec2, Vec2, Vec2] {
+  return [
+    Mat.apply(m, [b.x, b.y]),
+    Mat.apply(m, [b.x + b.width, b.y]),
+    Mat.apply(m, [b.x + b.width, b.y + b.height]),
+    Mat.apply(m, [b.x, b.y + b.height]),
+  ];
+}
+
+function sampleShutter(ev: CompositionEvaluator, layer: Layer, ctx: Ctx): Mat2D[] {
+  const mbs = ctx.comp.motionBlur;
+  const n = Math.max(2, Math.min(64, Math.round(mbs.samples)));
+  const frameDur = 1 / ctx.comp.fps;
+  const open = (mbs.shutterAngle / 360) * frameDur;
+  const start = ctx.time + (mbs.shutterPhase / 360) * frameDur;
+  const out: Mat2D[] = [];
+  for (let i = 0; i < n; i++) out.push(ev.renderMatrix(layer, start + (open * i) / (n - 1)));
+  return out;
+}
+
+function createContent(type: LayerType, nested: (compId: string, depth: number) => NestedComp): LayerContent {
+  switch (type) {
+    case 'shape':
+      return new ShapeContent();
+    case 'text':
+      return new TextContent();
+    case 'solid':
+      return new SolidContent();
+    case 'image':
+      return new ImageContent();
+    case 'video':
+      return new VideoContent();
+    case 'precomp':
+      return new PrecompContent(nested);
+    case 'shader':
+      return new ShaderContent();
+    case 'particles':
+      return new ParticlesContent();
+    case 'scene3d':
+      return new Scene3DContent();
+    case 'group':
+      return new GroupContent();
+    default:
+      return new EmptyContent();
+  }
+}
+
+export class CompRenderer implements NestedComp {
+  readonly stage = new Container();
+  private readonly bg = new Graphics();
+  private readonly root = new Container();
+  private nodes = new Map<string, LayerNode>();
+  private bgKey = '';
+
+  constructor(
+    private readonly services: EngineServices,
+    readonly compId: string,
+    readonly depth = 0,
+  ) {
+    this.stage.addChild(this.bg, this.root);
+  }
+
+  private nested = (compId: string, depth: number): NestedComp => new CompRenderer(this.services, compId, depth);
+
+  update(frame: CompFrame): void {
+    const comp = findComposition(frame.project, this.compId);
+    if (!comp) {
+      this.root.removeChildren();
+      return;
+    }
+    this.stage.scale.set(frame.viewScale);
+    const transparent = frame.transparent || !!comp.transparent;
+    const bgKey = transparent ? 'none' : `${comp.background}|${comp.width}x${comp.height}`;
+    if (bgKey !== this.bgKey) {
+      this.bgKey = bgKey;
+      this.bg.clear();
+      if (!transparent) {
+        const c = parseColor(comp.background);
+        this.bg.rect(0, 0, comp.width, comp.height).fill({ color: (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255), alpha: c[3] });
+      }
+    }
+    const ev = new CompositionEvaluator(frame.project, comp, { expressions: frame.expressions });
+    const ctx: Ctx = { ...frame, comp, ev };
+    const mattes = matteSourceIds(comp);
+    const renderable = ev.renderableLayers(frame.time, mattes);
+    const renderSet = new Set(renderable.map((l) => l.id));
+    const needed = new Set(renderSet);
+    for (const l of renderable) if (l.matte) needed.add(l.matte.layerId);
+    for (const l of comp.layers) {
+      if (!needed.has(l.id)) continue;
+      const existing = this.nodes.get(l.id);
+      if (existing && existing.type !== l.type) {
+        existing.destroy();
+        this.nodes.delete(l.id);
+      }
+      if (!this.nodes.has(l.id)) this.nodes.set(l.id, new LayerNode(l.type, this.services, this.nested));
+    }
+    for (const [id, node] of this.nodes) {
+      if (!needed.has(id)) {
+        node.destroy();
+        this.nodes.delete(id);
+      }
+    }
+    const byId = new Map(comp.layers.map((l) => [l.id, l]));
+    const matteGuard = new Set<string>();
+    const renderMatte = (id: string): LayerNode | null => {
+      const layer = byId.get(id);
+      const node = this.nodes.get(id);
+      if (!layer || !node || matteGuard.has(id)) return null;
+      matteGuard.add(id);
+      node.update(layer, ctx, null, this.depth, renderMatte);
+      matteGuard.delete(id);
+      return node;
+    };
+    const topLevel = renderable.filter((l) => !l.groupId || !renderSet.has(l.groupId));
+    const compose = (items: Layer[], container: Container, parentInv: Mat2D | null) => {
+      let children: Container[] = [];
+      for (let i = items.length - 1; i >= 0; i--) {
+        const layer = items[i];
+        const node = this.nodes.get(layer.id);
+        if (!node) continue;
+        if (layer.type === 'adjustment') {
+          children = node.adjust(layer, children, ctx, parentInv);
+          continue;
+        }
+        if (NO_VISUAL.has(layer.type)) {
+          // still track geometry for selection overlays
+          node.update(layer, ctx, parentInv, this.depth, renderMatte);
+          continue;
+        }
+        node.update(layer, ctx, parentInv, this.depth, renderMatte);
+        if (layer.type === 'group') {
+          const inv = Mat.invert(ev.renderMatrix(layer, frame.time)) ?? Mat.identity();
+          compose(renderable.filter((m) => m.groupId === layer.id), (node.content as GroupContent).view, inv);
+        }
+        children.push(node.root);
+      }
+      container.removeChildren();
+      for (const c of children) container.addChild(c);
+    };
+    compose(topLevel, this.root, null);
+  }
+
+  geometry(layerId: string): LayerGeometry | null {
+    return this.nodes.get(layerId)?.geometry ?? null;
+  }
+
+  /** Topmost rendered layer under a composition-space point. */
+  hitTest(point: Vec2, layers: Layer[]): string | null {
+    for (const l of layers) {
+      const g = this.nodes.get(l.id)?.geometry;
+      if (!g || l.locked || !l.visible) continue;
+      if (pointInQuad(point, g.quad)) return l.id;
+    }
+    return null;
+  }
+
+  destroy(): void {
+    for (const n of this.nodes.values()) n.destroy();
+    this.nodes.clear();
+    this.stage.destroy({ children: true });
+  }
+}
+
+export function pointInQuad(p: Vec2, q: Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    const xi = q[i][0];
+    const yi = q[i][1];
+    const xj = q[j][0];
+    const yj = q[j][1];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi || 1e-9) + xi) inside = !inside;
+  }
+  return inside;
+}

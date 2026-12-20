@@ -1,0 +1,524 @@
+/**
+ * 3D scene layer: syncs the layer's Object3D list into a Three.js scene, renders it with the
+ * shared ThreeHost and exposes the result as a Pixi texture so 3D composites with 2D layers,
+ * effects, masks and blend modes like any other layer.
+ */
+import { Sprite, Texture } from 'pixi.js';
+import type * as THREE_NS from 'three';
+import { degToRad, hash01, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
+import type { ContentFrame, LayerContent, Rect } from '../layers/types';
+import { ThreeHost } from './ThreeHost';
+
+const num = (v: PropValue | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const v3 = (v: PropValue | undefined, d: [number, number, number]): [number, number, number] => (Array.isArray(v) && v.length >= 3 ? [Number(v[0]), Number(v[1]), Number(v[2])] : d);
+const v2 = (v: PropValue | undefined, d: Vec2): Vec2 => (Array.isArray(v) && typeof v[0] === 'number' ? [Number(v[0]), Number(v[1])] : d);
+
+let hostPromise: Promise<ThreeHost> | null = null;
+let host: ThreeHost | null = null;
+export function getThreeHost(): Promise<ThreeHost> {
+  hostPromise ??= ThreeHost.load().then((h) => (host = h));
+  return hostPromise;
+}
+
+interface Entry {
+  kind: string;
+  object: THREE_NS.Object3D;
+  geoKey: string;
+  matKey: string;
+  mixer?: THREE_NS.AnimationMixer;
+  modelAsset?: string;
+  modelLoading?: boolean;
+}
+
+export class Scene3DContent implements LayerContent {
+  readonly view = new Sprite(Texture.EMPTY);
+  private canvas = document.createElement('canvas');
+  private ctx = this.canvas.getContext('2d')!;
+  private texture: Texture | null = null;
+  private scene: THREE_NS.Scene | null = null;
+  private camera: THREE_NS.PerspectiveCamera | null = null;
+  private ambient: THREE_NS.AmbientLight | null = null;
+  private entries = new Map<string, Entry>();
+  private size: Vec2 = [1920, 1080];
+  private presetLights: THREE_NS.Object3D[] = [];
+  private preset = '';
+  private models = new Map<string, Promise<{ scene: THREE_NS.Object3D; animations: THREE_NS.AnimationClip[] }>>();
+
+  constructor() {
+    this.view.anchor.set(0.5);
+  }
+
+  update(frame: ContentFrame): void {
+    this.size = v2(frame.props.size, [frame.comp.width, frame.comp.height]);
+    if (!host) {
+      const p = getThreeHost().then(() => frame.services.invalidate());
+      frame.services.waitFor(p);
+      return;
+    }
+    const H = host;
+    const T = H.T;
+    if (!this.scene) {
+      this.scene = new T.Scene();
+      this.camera = new T.PerspectiveCamera(45, 16 / 9, 0.05, 2000);
+      this.ambient = new T.AmbientLight(0xffffff, 0.35);
+      this.scene.add(this.ambient);
+    }
+    const scene = this.scene;
+    const camera = this.camera!;
+    const p = frame.props;
+    const t = frame.sourceTime;
+
+    // environment & lights preset
+    const preset = String(p.environment ?? 'studio');
+    if (preset !== this.preset) {
+      this.preset = preset;
+      for (const l of this.presetLights) scene.remove(l);
+      this.presetLights = [];
+      scene.environment = H.environment(preset);
+      const addDir = (color: string, intensity: number, pos: [number, number, number]) => {
+        const d = new T.DirectionalLight(color, intensity);
+        d.position.set(...pos);
+        d.castShadow = true;
+        d.shadow.mapSize.set(1024, 1024);
+        d.shadow.camera.near = 0.5;
+        d.shadow.camera.far = 50;
+        (d.shadow.camera as THREE_NS.OrthographicCamera).left = -10;
+        (d.shadow.camera as THREE_NS.OrthographicCamera).right = 10;
+        (d.shadow.camera as THREE_NS.OrthographicCamera).top = 10;
+        (d.shadow.camera as THREE_NS.OrthographicCamera).bottom = -10;
+        scene.add(d);
+        this.presetLights.push(d);
+      };
+      if (preset === 'studio') addDir('#ffffff', 1.6, [4, 6, 5]);
+      else if (preset === 'sunset') addDir('#ffb080', 2.2, [-6, 3, 4]);
+      else if (preset === 'night') addDir('#8fb0ff', 0.8, [3, 8, 2]);
+      else if (preset === 'neon') {
+        for (const [c, x] of [['#ff2fd0', -4], ['#00e5ff', 4]] as const) {
+          const l = new T.PointLight(c, 40, 30);
+          l.position.set(x, 2, 3);
+          scene.add(l);
+          this.presetLights.push(l);
+        }
+      }
+    }
+    this.ambient!.color.set(String(p.ambientColor ?? '#ffffff'));
+    this.ambient!.intensity = num(p.ambientIntensity, 0.35);
+    const bg = String(p.background ?? '#00000000');
+    if (p.fog === true) {
+      const fog = (scene.fog as THREE_NS.FogExp2 | null) ?? new T.FogExp2(0x000000, 0.05);
+      fog.color.set(String(p.fogColor ?? '#0b0d12'));
+      fog.density = num(p.fogDensity, 0.05);
+      scene.fog = fog;
+    } else scene.fog = null;
+
+    // camera
+    const cp = v3(p.cameraPosition, [0, 1.2, 7]);
+    const target = v3(p.cameraTarget, [0, 0, 0]);
+    if (p.orbit === true) {
+      const a = degToRad(num(p.orbitSpeed, 20) * t);
+      const dx = cp[0] - target[0];
+      const dz = cp[2] - target[2];
+      cp[0] = target[0] + dx * Math.cos(a) - dz * Math.sin(a);
+      cp[2] = target[2] + dx * Math.sin(a) + dz * Math.cos(a);
+    }
+    camera.position.set(...cp);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(...target);
+    camera.rotateZ(degToRad(num(p.cameraRoll, 0)));
+    camera.fov = num(p.fov, 45);
+    camera.aspect = this.size[0] / Math.max(1, this.size[1]);
+    camera.updateProjectionMatrix();
+
+    // objects
+    const objects = frame.evaluator.objects(frame.layer, frame.compTime);
+    const seen = new Set<string>();
+    for (const o of objects) {
+      seen.add(o.id);
+      this.syncObject(o, t, frame);
+    }
+    for (const [id, e] of this.entries) {
+      if (!seen.has(id)) {
+        e.object.removeFromParent();
+        disposeObject(e.object);
+        this.entries.delete(id);
+      }
+    }
+    // hierarchy
+    for (const o of objects) {
+      const e = this.entries.get(o.id)!;
+      const parent = o.parentId ? this.entries.get(o.parentId)?.object : scene;
+      const want = parent ?? scene;
+      if (e.object.parent !== want) want.add(e.object);
+    }
+
+    // render
+    const r = H.renderer;
+    const shadows = p.shadows !== false;
+    r.shadowMap.enabled = shadows;
+    const tm = String(p.toneMapping ?? 'aces');
+    r.toneMapping = tm === 'agx' ? T.AgXToneMapping : tm === 'neutral' ? T.NeutralToneMapping : tm === 'none' ? T.NoToneMapping : T.ACESFilmicToneMapping;
+    r.toneMappingExposure = num(p.exposure, 1);
+    const bgc = new T.Color(bg.slice(0, 7));
+    const bga = bg.length === 9 ? parseInt(bg.slice(7, 9), 16) / 255 : 1;
+    r.setClearColor(bgc, bga);
+    const res = Math.min(frame.services.exporting ? 2 : 1.5, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
+    let w = Math.max(2, Math.round(this.size[0] * res));
+    let h = Math.max(2, Math.round(this.size[1] * res));
+    const maxDim = 4096;
+    if (w > maxDim || h > maxDim) {
+      const k = maxDim / Math.max(w, h);
+      w = Math.round(w * k);
+      h = Math.round(h * k);
+    }
+    const out = H.render(scene, camera, w, h, {
+      bloomStrength: num(p.bloomStrength, 0),
+      bloomRadius: num(p.bloomRadius, 0.4),
+      bloomThreshold: num(p.bloomThreshold, 0.75),
+      dof: p.dof === true,
+      dofFocus: num(p.dofFocus, 7),
+      dofAperture: num(p.dofAperture, 0.004),
+    });
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+      this.texture?.destroy(true);
+      this.texture = null;
+    }
+    this.ctx.clearRect(0, 0, w, h);
+    this.ctx.drawImage(out, 0, 0);
+    if (!this.texture) {
+      this.texture = Texture.from(this.canvas);
+      this.view.texture = this.texture;
+    } else this.texture.source.update();
+    this.view.scale.set(this.size[0] / w, this.size[1] / h);
+  }
+
+  private material(o: EvaluatedObject3D, frame: ContentFrame): THREE_NS.Material {
+    const T = host!.T;
+    const p = o.props;
+    const kind = String(p.material ?? 'standard');
+    const color = new T.Color(String(p.color ?? '#00E5FF'));
+    const opacity = num(p.opacity, 1);
+    const common = { transparent: opacity < 1, opacity, wireframe: p.wireframe === true };
+    const map = typeof p.map === 'string' ? frame.services.assets.texture(p.map) : null;
+    let mapTex: THREE_NS.Texture | null = null;
+    if (map) {
+      const res = map.source.resource as CanvasImageSource | undefined;
+      if (res) {
+        mapTex = new T.Texture(res as never);
+        mapTex.colorSpace = T.SRGBColorSpace;
+        mapTex.needsUpdate = true;
+      }
+    }
+    switch (kind) {
+      case 'basic':
+        return new T.MeshBasicMaterial({ ...common, color, map: mapTex });
+      case 'normal':
+        return new T.MeshNormalMaterial({ ...common, flatShading: p.flatShading === true });
+      case 'toon':
+        return new T.MeshToonMaterial({ ...common, color, map: mapTex, emissive: new T.Color(String(p.emissive ?? '#000000')), emissiveIntensity: num(p.emissiveIntensity, 1) });
+      case 'physical':
+        return new T.MeshPhysicalMaterial({
+          ...common,
+          color,
+          map: mapTex,
+          metalness: num(p.metalness, 0.2),
+          roughness: num(p.roughness, 0.35),
+          transmission: num(p.transmission, 0),
+          thickness: 1,
+          clearcoat: 1,
+          clearcoatRoughness: 0.1,
+          emissive: new T.Color(String(p.emissive ?? '#000000')),
+          emissiveIntensity: num(p.emissiveIntensity, 1),
+          flatShading: p.flatShading === true,
+        });
+      default:
+        return new T.MeshStandardMaterial({
+          ...common,
+          color,
+          map: mapTex,
+          metalness: num(p.metalness, 0.2),
+          roughness: num(p.roughness, 0.35),
+          emissive: new T.Color(String(p.emissive ?? '#000000')),
+          emissiveIntensity: num(p.emissiveIntensity, 1),
+          flatShading: p.flatShading === true,
+        });
+    }
+  }
+
+  private geometry(o: EvaluatedObject3D): THREE_NS.BufferGeometry | null {
+    const T = host!.T;
+    const A = host!.addons;
+    const p = o.props;
+    switch (o.kind) {
+      case 'box': {
+        const s = v3(p.size, [1.6, 1.6, 1.6]);
+        const bevel = Math.min(num(p.bevel, 0.08), Math.min(...s) / 2 - 1e-3);
+        return bevel > 0.001 ? new A.RoundedBoxGeometry(s[0], s[1], s[2], 4, bevel) : new T.BoxGeometry(s[0], s[1], s[2]);
+      }
+      case 'sphere': {
+        const seg = Math.max(3, Math.round(num(p.segments, 48)));
+        return new T.SphereGeometry(num(p.radius, 1), seg, Math.max(2, Math.round(seg / 2)));
+      }
+      case 'plane': {
+        const s = v2(p.size, [4, 4]);
+        return new T.PlaneGeometry(s[0], s[1]);
+      }
+      case 'cylinder':
+        return new T.CylinderGeometry(num(p.radiusTop, 0.8), num(p.radiusBottom, 0.8), num(p.height, 2), 48);
+      case 'cone':
+        return new T.ConeGeometry(num(p.radius, 1), num(p.height, 2), 48);
+      case 'torus':
+        return new T.TorusGeometry(num(p.radius, 1.1), num(p.tube, 0.38), 32, 96);
+      case 'torusKnot':
+        return new T.TorusKnotGeometry(num(p.radius, 1), num(p.tube, 0.3), 220, 32, Math.round(num(p.p, 2)), Math.round(num(p.q, 3)));
+      case 'icosahedron':
+        return new T.IcosahedronGeometry(num(p.radius, 1.2), Math.round(num(p.detail, 0)));
+      case 'capsule':
+        return new T.CapsuleGeometry(num(p.radius, 0.6), num(p.length, 1.4), 8, 24);
+      case 'text3d': {
+        const g = new A.TextGeometry(String(p.text ?? 'NEXUS'), {
+          font: A.font,
+          size: num(p.size, 1),
+          depth: num(p.depth, 0.25),
+          curveSegments: 8,
+          bevelEnabled: p.bevel !== false,
+          bevelThickness: num(p.size, 1) * 0.03,
+          bevelSize: num(p.size, 1) * 0.02,
+          bevelSegments: 3,
+        });
+        g.computeBoundingBox();
+        const bb = g.boundingBox!;
+        const align = String(p.align ?? 'center');
+        const dx = align === 'left' ? -bb.min.x : align === 'right' ? -bb.max.x : -(bb.min.x + bb.max.x) / 2;
+        g.translate(dx, -(bb.min.y + bb.max.y) / 2, -(bb.min.z + bb.max.z) / 2);
+        return g;
+      }
+      default:
+        return null;
+    }
+  }
+
+  private syncObject(o: EvaluatedObject3D, t: number, frame: ContentFrame) {
+    const T = host!.T;
+    const p = o.props;
+    let e = this.entries.get(o.id);
+    if (!e || e.kind !== o.kind) {
+      if (e) {
+        e.object.removeFromParent();
+        disposeObject(e.object);
+      }
+      e = { kind: o.kind, object: this.createObject(o), geoKey: '', matKey: '' };
+      this.entries.set(o.id, e);
+    }
+    const obj = e.object;
+    obj.visible = o.visible;
+    obj.name = o.name;
+    const pos = v3(p.position, [0, 0, 0]);
+    obj.position.set(...pos);
+    const isLight = o.kind === 'pointLight' || o.kind === 'directionalLight' || o.kind === 'spotLight';
+    if (!isLight) {
+      const rot = v3(p.rotation, [0, 0, 0]);
+      const spin = v3(p.spin, [0, 0, 0]);
+      obj.rotation.set(degToRad(rot[0] + spin[0] * t), degToRad(rot[1] + spin[1] * t), degToRad(rot[2] + spin[2] * t));
+      obj.scale.set(...v3(p.scale, [1, 1, 1]));
+    }
+    if (isLight) {
+      const light = obj as THREE_NS.PointLight | THREE_NS.DirectionalLight | THREE_NS.SpotLight;
+      light.color.set(String(p.color ?? '#ffffff'));
+      light.intensity = num(p.intensity, 3);
+      light.castShadow = p.castShadow !== false;
+      if (o.kind === 'pointLight') (light as THREE_NS.PointLight).distance = num(p.distance, 0);
+      if (o.kind === 'spotLight') {
+        const s = light as THREE_NS.SpotLight;
+        s.angle = degToRad(num(p.angle, 30));
+        s.penumbra = num(p.penumbra, 0.4);
+      }
+      if (o.kind !== 'pointLight') {
+        const tg = (light as THREE_NS.DirectionalLight).target;
+        tg.position.set(...v3(p.target, [0, 0, 0]));
+        if (!tg.parent) this.scene!.add(tg);
+      }
+      return;
+    }
+    if (o.kind === 'group') return;
+    if (o.kind === 'particles3d') {
+      this.syncPoints(e, o, t);
+      return;
+    }
+    if (o.kind === 'model') {
+      this.syncModel(e, o, t, frame);
+      return;
+    }
+    const mesh = obj as THREE_NS.Mesh;
+    const geoKey = JSON.stringify([o.kind, p.size, p.bevel, p.radius, p.segments, p.radiusTop, p.radiusBottom, p.height, p.tube, p.p, p.q, p.detail, p.length, p.text, p.depth, p.align]);
+    if (geoKey !== e.geoKey) {
+      mesh.geometry?.dispose();
+      mesh.geometry = this.geometry(o) ?? new T.BoxGeometry(1, 1, 1);
+      e.geoKey = geoKey;
+    }
+    const matKey = JSON.stringify([p.material, p.color, p.metalness, p.roughness, p.emissive, p.emissiveIntensity, p.opacity, p.transmission, p.wireframe, p.flatShading, p.map, frame.services.assets.epoch]);
+    if (matKey !== e.matKey) {
+      (mesh.material as THREE_NS.Material | undefined)?.dispose();
+      mesh.material = this.material(o, frame);
+      e.matKey = matKey;
+    }
+    mesh.castShadow = p.castShadow !== false;
+    mesh.receiveShadow = p.receiveShadow !== false;
+  }
+
+  private createObject(o: EvaluatedObject3D): THREE_NS.Object3D {
+    const T = host!.T;
+    switch (o.kind) {
+      case 'pointLight':
+        return new T.PointLight(0xffffff, 3);
+      case 'directionalLight': {
+        const d = new T.DirectionalLight(0xffffff, 3);
+        d.shadow.mapSize.set(1024, 1024);
+        return d;
+      }
+      case 'spotLight':
+        return new T.SpotLight(0xffffff, 3);
+      case 'group':
+        return new T.Group();
+      case 'model':
+        return new T.Group();
+      case 'particles3d':
+        return new T.Points(new T.BufferGeometry(), new T.PointsMaterial({ size: 0.05, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+      default:
+        return new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial());
+    }
+  }
+
+  private syncPoints(e: Entry, o: EvaluatedObject3D, t: number) {
+    const T = host!.T;
+    const pts = e.object as THREE_NS.Points;
+    const p = o.props;
+    const count = Math.max(1, Math.min(200000, Math.round(num(p.count, 2000))));
+    const key = JSON.stringify([count, p.spread, p.color, p.color2, p.distribution, p.seed]);
+    if (key !== e.geoKey) {
+      const pos = new Float32Array(count * 3);
+      const col = new Float32Array(count * 3);
+      const spread = num(p.spread, 6);
+      const seed = num(p.seed, 7);
+      const c1 = new T.Color(String(p.color ?? '#00E5FF'));
+      const c2 = new T.Color(String(p.color2 ?? '#7C4DFF'));
+      const dist = String(p.distribution ?? 'sphere');
+      for (let i = 0; i < count; i++) {
+        const a = hash01(seed, i, 1);
+        const b = hash01(seed, i, 2);
+        const c = hash01(seed, i, 3);
+        let x: number, y: number, z: number;
+        if (dist === 'cube') {
+          x = (a - 0.5) * spread;
+          y = (b - 0.5) * spread;
+          z = (c - 0.5) * spread;
+        } else if (dist === 'ring') {
+          const ang = a * Math.PI * 2;
+          const r = spread * 0.5 * (0.85 + b * 0.3);
+          x = Math.cos(ang) * r;
+          y = (c - 0.5) * spread * 0.05;
+          z = Math.sin(ang) * r;
+        } else if (dist === 'galaxy') {
+          const arm = Math.floor(c * 3);
+          const r = Math.pow(a, 0.6) * spread * 0.5;
+          const ang = r * 1.6 + (arm * Math.PI * 2) / 3 + (b - 0.5) * 0.6;
+          x = Math.cos(ang) * r;
+          y = (hash01(seed, i, 4) - 0.5) * spread * 0.06;
+          z = Math.sin(ang) * r;
+        } else {
+          const th = a * Math.PI * 2;
+          const ph = Math.acos(2 * b - 1);
+          const r = Math.cbrt(c) * spread * 0.5;
+          x = r * Math.sin(ph) * Math.cos(th);
+          y = r * Math.sin(ph) * Math.sin(th);
+          z = r * Math.cos(ph);
+        }
+        pos.set([x, y, z], i * 3);
+        const m = c1.clone().lerp(c2, hash01(seed, i, 5));
+        col.set([m.r, m.g, m.b], i * 3);
+      }
+      pts.geometry.dispose();
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.BufferAttribute(col, 3));
+      pts.geometry = g;
+      e.geoKey = key;
+    }
+    const mat = pts.material as THREE_NS.PointsMaterial;
+    mat.size = num(p.size, 0.05);
+    pts.rotation.y += 0; // rotation set by transform; add swirl
+    pts.rotation.y = pts.rotation.y + num(p.speed, 0.3) * t;
+  }
+
+  private syncModel(e: Entry, o: EvaluatedObject3D, t: number, frame: ContentFrame) {
+    const assetId = (typeof o.props.asset === 'string' && o.props.asset) || o.assetId;
+    if (!assetId) return;
+    if (e.modelAsset !== assetId) {
+      e.modelAsset = assetId;
+      e.object.clear();
+      e.mixer = undefined;
+      let promise = this.models.get(assetId);
+      if (!promise) {
+        const bytes = frame.services.assets.bytes(assetId);
+        if (!bytes) return;
+        const loader = new host!.addons.GLTFLoader();
+        promise = bytes.then((b) => new Promise((resolve, reject) => loader.parse(b, '', (gltf) => resolve({ scene: gltf.scene, animations: gltf.animations }), reject)));
+        this.models.set(assetId, promise);
+      }
+      const target = e.object;
+      const loading = promise.then((m) => {
+        const inst = host!.addons.cloneSkinned(m.scene);
+        inst.traverse((c) => {
+          const mesh = c as THREE_NS.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+          }
+        });
+        target.add(inst);
+        if (m.animations.length) {
+          e.mixer = new host!.T.AnimationMixer(inst);
+          (target.userData as Record<string, unknown>).clips = m.animations;
+        }
+        frame.services.invalidate();
+      });
+      loading.catch((err) => frame.services.diagnose(`layer:${frame.layer.id}`, `Model failed to load: ${String(err?.message ?? err)}`));
+      frame.services.waitFor(loading);
+    }
+    if (e.mixer) {
+      const clips = ((e.object.userData as Record<string, unknown>).clips ?? []) as THREE_NS.AnimationClip[];
+      const name = String(o.props.clip ?? '');
+      const clip = clips.find((c) => c.name === name) ?? clips[0];
+      if (clip) {
+        const action = e.mixer.clipAction(clip);
+        if (!action.isRunning()) {
+          e.mixer.stopAllAction();
+          action.play();
+        }
+        e.mixer.setTime(t * num(o.props.clipSpeed, 1));
+      }
+    }
+  }
+
+  bounds(): Rect {
+    return { x: -this.size[0] / 2, y: -this.size[1] / 2, width: this.size[0], height: this.size[1] };
+  }
+
+  destroy(): void {
+    for (const e of this.entries.values()) disposeObject(e.object);
+    this.entries.clear();
+    this.texture?.destroy(true);
+    this.view.destroy();
+  }
+}
+
+function disposeObject(obj: THREE_NS.Object3D) {
+  obj.traverse((c) => {
+    const m = c as THREE_NS.Mesh;
+    if (m.geometry) m.geometry.dispose();
+    const mat = m.material as THREE_NS.Material | THREE_NS.Material[] | undefined;
+    if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+    else mat?.dispose();
+  });
+}

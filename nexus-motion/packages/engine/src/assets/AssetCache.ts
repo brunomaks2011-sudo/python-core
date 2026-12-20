@@ -1,0 +1,199 @@
+/**
+ * Loads and caches decoded assets (textures, fonts, audio, 3D models) for the engine.
+ * Asset URIs are resolved by the host (desktop: nexus-asset://, web: IndexedDB blob URLs),
+ * so the engine never touches the file system directly.
+ */
+import { Texture, type TextureSource } from 'pixi.js';
+import type { Asset, Project } from '@nexus/core';
+
+export type AssetUrlResolver = (asset: Asset) => string | Promise<string>;
+
+interface Entry<T> {
+  promise: Promise<T>;
+  value?: T;
+  error?: string;
+}
+
+export class AssetCache {
+  private assets = new Map<string, Asset>();
+  private textures = new Map<string, Entry<Texture>>();
+  private buffers = new Map<string, Entry<ArrayBuffer>>();
+  private fonts = new Map<string, Entry<FontFace>>();
+  private urls = new Map<string, Entry<string>>();
+  private audio = new Map<string, Entry<AudioBuffer>>();
+  private pending = new Set<Promise<unknown>>();
+  /** Bumped whenever something finished loading (fonts, textures) to invalidate caches. */
+  epoch = 0;
+
+  constructor(
+    private readonly resolve: AssetUrlResolver,
+    private readonly onChange: () => void = () => {},
+  ) {}
+
+  setProject(project: Project | null): void {
+    const next = new Map((project?.assets ?? []).map((a) => [a.id, a]));
+    // drop cache entries whose uri changed (replaced media)
+    for (const [id, a] of this.assets) {
+      const n = next.get(id);
+      if (!n || n.uri !== a.uri) this.evict(id);
+    }
+    this.assets = next;
+  }
+
+  get(id: string | null | undefined): Asset | undefined {
+    return id ? this.assets.get(id) : undefined;
+  }
+
+  private track<T>(p: Promise<T>): Promise<T> {
+    this.pending.add(p);
+    const done = () => {
+      this.pending.delete(p);
+      this.epoch++;
+      this.onChange();
+    };
+    p.then(done, done);
+    return p;
+  }
+
+  /** Resolves when every load started so far has settled. */
+  async idle(): Promise<void> {
+    while (this.pending.size) await Promise.allSettled([...this.pending]);
+  }
+
+  url(id: string): Promise<string> | null {
+    const asset = this.assets.get(id);
+    if (!asset) return null;
+    let e = this.urls.get(id);
+    if (!e) {
+      const promise = Promise.resolve(this.resolve(asset));
+      e = { promise };
+      promise.then((v) => (e!.value = v), (err) => (e!.error = String(err)));
+      this.urls.set(id, e);
+    }
+    return e.promise;
+  }
+
+  urlNow(id: string): string | undefined {
+    return this.urls.get(id)?.value;
+  }
+
+  /** Image texture (null until loaded; loading starts on first request). */
+  texture(id: string | null | undefined): Texture | null {
+    if (!id) return null;
+    const asset = this.assets.get(id);
+    if (!asset || asset.kind !== 'image') return null;
+    let e = this.textures.get(id);
+    if (!e) {
+      const promise = this.track(
+        (async () => {
+          const url = await this.url(id)!;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'premultiply' });
+          const tex = Texture.from(bitmap);
+          tex.source.scaleMode = 'linear';
+          tex.source.autoGenerateMipmaps = true;
+          return tex;
+        })(),
+      );
+      e = { promise };
+      promise.then((v) => (e!.value = v), (err) => (e!.error = String(err?.message ?? err)));
+      this.textures.set(id, e);
+    }
+    return e.value ?? null;
+  }
+
+  textureSource(id: string | null | undefined): TextureSource | null {
+    return this.texture(id)?.source ?? null;
+  }
+
+  async textureAsync(id: string): Promise<Texture | null> {
+    this.texture(id);
+    const e = this.textures.get(id);
+    if (!e) return null;
+    try {
+      return await e.promise;
+    } catch {
+      return null;
+    }
+  }
+
+  error(id: string): string | undefined {
+    return this.textures.get(id)?.error ?? this.buffers.get(id)?.error ?? this.audio.get(id)?.error ?? this.fonts.get(id)?.error;
+  }
+
+  /** Raw bytes (models, displacement maps, audio decoding). */
+  bytes(id: string): Promise<ArrayBuffer> | null {
+    const asset = this.assets.get(id);
+    if (!asset) return null;
+    let e = this.buffers.get(id);
+    if (!e) {
+      const promise = this.track(
+        (async () => {
+          const url = await this.url(id)!;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })(),
+      );
+      e = { promise };
+      promise.then((v) => (e!.value = v), (err) => (e!.error = String(err)));
+      this.buffers.set(id, e);
+    }
+    return e.promise;
+  }
+
+  /** Decoded audio for audio layers and video soundtracks. */
+  audioBuffer(id: string, ctx: BaseAudioContext): Promise<AudioBuffer> | null {
+    let e = this.audio.get(id);
+    if (!e) {
+      const bytes = this.bytes(id);
+      if (!bytes) return null;
+      const promise = this.track(bytes.then((b) => ctx.decodeAudioData(b.slice(0))));
+      e = { promise };
+      promise.then((v) => (e!.value = v), (err) => (e!.error = String(err)));
+      this.audio.set(id, e);
+    }
+    return e.promise;
+  }
+
+  audioBufferNow(id: string): AudioBuffer | undefined {
+    return this.audio.get(id)?.value;
+  }
+
+  /** Register a font asset as a CSS font face; returns the family name to use. */
+  font(id: string): string | null {
+    const asset = this.assets.get(id);
+    if (!asset || asset.kind !== 'font') return null;
+    const family = asset.name.replace(/\.[^.]+$/, '');
+    if (!this.fonts.has(id) && typeof FontFace !== 'undefined') {
+      const promise = this.track(
+        (async () => {
+          const url = await this.url(id)!;
+          const face = new FontFace(family, `url(${url})`);
+          await face.load();
+          (document.fonts as unknown as { add(f: FontFace): void }).add(face);
+          return face;
+        })(),
+      );
+      const e: Entry<FontFace> = { promise };
+      promise.then((v) => (e.value = v), (err) => (e.error = String(err)));
+      this.fonts.set(id, e);
+    }
+    return family;
+  }
+
+  evict(id: string): void {
+    const t = this.textures.get(id)?.value;
+    t?.destroy(true);
+    this.textures.delete(id);
+    this.buffers.delete(id);
+    this.audio.delete(id);
+    this.urls.delete(id);
+  }
+
+  destroy(): void {
+    for (const id of [...this.textures.keys()]) this.evict(id);
+  }
+}
