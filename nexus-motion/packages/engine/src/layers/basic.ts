@@ -156,10 +156,12 @@ export class TextContent implements LayerContent {
     const fullW = full.width;
     const fullH = full.height;
     this.view.text = shown;
+    // The layer's position is the point the text is aligned to: its left edge, middle or right edge.
+    const x = p.align === 'left' ? 0 : p.align === 'right' ? -fullW : -fullW / 2;
     // Prefix reveal positioned from the full block's top-left keeps glyphs where they end up.
     this.view.anchor.set(0, 0);
-    this.view.position.set(-fullW / 2, -fullH / 2);
-    this.fullBounds = { x: -fullW / 2, y: -fullH / 2, width: fullW, height: fullH };
+    this.view.position.set(x, -fullH / 2);
+    this.fullBounds = { x, y: -fullH / 2, width: fullW, height: fullH };
   }
   bounds(): Rect {
     return this.fullBounds;

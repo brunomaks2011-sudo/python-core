@@ -336,7 +336,7 @@ export interface Script {
 export type AITask = 'scene' | 'animation' | 'effect' | 'code' | 'image' | 'video' | 'audio';
 
 export interface AIProjectConfig {
-  /** Provider + model per task, e.g. { scene: { provider: 'anthropic', model: 'claude-opus-5-5' } } */
+  /** Provider + model per task, e.g. { scene: { provider: 'anthropic', model: '...' } } */
   routing: Partial<Record<AITask, { provider: string; model: string }>>;
   /** Free-form style guide prepended to prompts (brand colors, tone...). */
   styleGuide?: string;

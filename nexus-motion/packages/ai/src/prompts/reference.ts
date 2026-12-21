@@ -1,0 +1,207 @@
+/**
+ * Compact API reference for prompts. Property names, defaults, ranges, effects and fonts
+ * come from the live registries, so what a model is told always matches what the
+ * application (including its plugins) really offers.
+ */
+import {
+  BLEND_MODES,
+  effectRegistry,
+  fontRegistry,
+  isAnimatableDescriptor,
+  layerTypeRegistry,
+  listEasingNames,
+  OBJECT3D_KINDS,
+  object3DDescriptors,
+  type PropertyDescriptor,
+} from '@nexus/core';
+
+const n = (v: number) => String(Math.round(v * 1e4) / 1e4);
+
+/** `amount=12px 0..200`, `align=center|left|right`, `color=#FF0000`. */
+export function describeProp(d: PropertyDescriptor): string {
+  const range = () => {
+    const lo = d.min;
+    const hi = d.max ?? d.softMax;
+    if (lo === undefined && hi === undefined) return '';
+    return ` ${lo === undefined ? '' : n(lo)}..${hi === undefined ? '' : n(hi)}`;
+  };
+  switch (d.type) {
+    case 'number':
+    case 'angle':
+    case 'percent':
+      return `${d.key}=${n(Number(d.default))}${d.unit ?? ''}${range()}`;
+    case 'enum': {
+      const values = (d.options ?? []).map((o) => o.value);
+      return `${d.key}=${[String(d.default), ...values.filter((v) => v !== d.default)].join('|')}`;
+    }
+    case 'vec2':
+    case 'vec3':
+      return `${d.key}=[${(d.default as number[]).map(n).join(',')}]${d.unit ?? ''}`;
+    case 'color':
+      return `${d.key}=${String(d.default)}`;
+    case 'asset':
+      return `${d.key}:asset name`;
+    case 'code':
+      return `${d.key}:GLSL`;
+    case 'path':
+      return `${d.key}:path`;
+    case 'font':
+      return `${d.key}=${String(d.default)}`;
+    default:
+      return `${d.key}=${JSON.stringify(d.default)}`;
+  }
+}
+
+const props = (list: PropertyDescriptor[]) => list.filter((d) => !d.hidden).map(describeProp).join(', ');
+
+export function effectReference(): string {
+  return effectRegistry
+    .all()
+    .map((e) => {
+      const about = e.description ?? e.keywords?.slice(0, 4).join(', ');
+      return `- ${e.type}${about ? ` (${about})` : ''}: ${props(e.params)}`;
+    })
+    .join('\n');
+}
+
+export function objectReference(): string {
+  const all = OBJECT3D_KINDS.map((k) => ({ k, d: object3DDescriptors(k) }));
+  const key = (d: PropertyDescriptor) => describeProp(d);
+  // material and transform properties repeat for every solid: list them once
+  const solids = all.filter((o) => o.d.some((d) => d.key === 'material'));
+  const common = solids.length ? solids[0].d.filter((d) => solids.every((o) => o.d.some((x) => key(x) === key(d)))) : [];
+  const names = new Set(common.map(key));
+  const lines = all.map((o) => {
+    const own = solids.includes(o) ? o.d.filter((d) => !names.has(key(d))) : o.d;
+    return `- ${o.k}: ${props(own) || '—'}`;
+  });
+  return `Every solid (${solids.map((o) => o.k).join(', ')}) also has: ${props(common)}\n${lines.join('\n')}`;
+}
+
+export function fontReference(): string {
+  const fonts = fontRegistry.all();
+  if (!fonts.length) return 'Inter';
+  return fonts.map((f) => `${f.name} (${f.category}${f.outlines?.length ? '' : ', not for text3d'})`).join(', ');
+}
+
+const layerProps = (type: string, skip: string[] = []) => props((layerTypeRegistry.get(type)?.props ?? []).filter((d) => !skip.includes(d.key)));
+
+/** Layer types that are not part of the core set (contributed by plugins). */
+const KNOWN_TYPES = ['shape', 'text', 'solid', 'image', 'video', 'audio', 'null', 'group', 'precomp', 'adjustment', 'shader', 'particles', 'scene3d', 'camera'];
+
+export function layerReference(): string {
+  const extra = layerTypeRegistry.all().filter((t) => !KNOWN_TYPES.includes(t.type));
+  return `Shapes: circle, ellipse, rect, square, polygon, star, path, line. All of them take these properties:
+- shorthand: radius (circle radius, rect corner radius, polygon/star outer radius), width, height, sides, color or fill, stroke: "#color" or {color, width, dash, gap}, gradient: {type: "linear"|"radial", from, to, start: [x,y], end: [x,y]} with exactly two colors, points: [[x,y], ...] with closed: true|false for freeform path/line (coordinates relative to the layer centre), d: "SVG path data" (one subpath)
+- full property names: ${layerProps('shape', ['shape'])}
+- trimStart/trimEnd (0..1) draw a stroke on; repeatCount, repeatOffset, repeatRotation, repeatScale make radial or linear arrays inside one layer.
+text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. Text can be measured only by estimate: a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one. Animate reveal 0→1 for typewriter effects. For per-word or per-letter motion create one text layer per piece.
+image / video / audio: asset: "asset name"; ${[layerProps('image'), layerProps('video'), layerProps('audio')].filter(Boolean).join('; ')}
+precomp: composition: "composition name". solid: width, height, color; ${layerProps('solid')}
+adjustment: its effects apply to everything below it. null: invisible, used as a parent. group: scene.group("Name", [layers]).
+camera: ${layerProps('camera')}. Layers with different depth (z) get parallax.
+particles: ${layerProps('particles')}
+shader: code (GLSL, see below) fills its size; every @param uniform is a property of the layer. ${layerProps('shader', ['code'])}
+scene3d: a 3D viewport layer. ${layerProps('scene3d')}${extra.map((t) => `\n${t.type}: ${t.description} ${props(t.props)}`).join('')}`;
+}
+
+export const SHADER_REFERENCE = `GLSL ES 3.00 (WebGL2). Leave out #version, precision and the output declaration.
+Layer or background shader: void mainImage(out vec4 fragColor, in vec2 fragCoord), Shadertoy style: fragCoord in pixels, origin bottom-left, with iTime, iResolution, iFrame. Output straight colour with alpha.
+Effect on a layer: vec4 effect(vec2 uv), uv 0..1 with the origin at the top left; read the layer with sampleTexture(uv), which returns premultiplied colour. Return premultiplied colour and keep alpha sensible (transparent stays transparent unless the effect needs otherwise).
+Built-in uniforms, already declared: uTime (seconds), uResolution (px), uProgress (0..1 through the layer), iTime, iResolution, iFrame.
+Built-in functions, already defined: float nxHash12(vec2), vec2 nxHash22(vec2) (0..1), float nxValueNoise(vec2) (0..1), float nxSimplex(vec3) (-1..1), float nxFbm(vec3 p, int octaves) (about -1..1).
+Declare your own uniforms with an annotation; each becomes a property people can edit, keyframe and link:
+uniform float uSpeed; // @param label="Speed" min=0 max=5 default=1
+uniform vec3 uColorA; // @param label="Color A" type=color default=#00E5FF
+uniform float uAngle; // @param type=angle default=45
+uniform vec2 uCenter; // @param default=0.5,0.5
+Uniforms can be float, int, bool, vec2, vec3 (vec4 for colour with alpha). No textures, no buffers, no multi-pass. Loops need constant bounds.`;
+
+const HELPERS = `Helpers (globals): random(), random(max), random(min,max), randomInt(min,max), pick(array), seed(value) — seeded, the same on every run; noise(x,y?,z?) in -1..1; lerp, clamp, map(v,inMin,inMax,outMin,outMax), range(n) or range(a,b,step); hsl(h 0-360, s 0-1, l 0-1, a?), rgb(r,g,b) 0-255, mixColor(a,b,t); path(points, closed), svgPath(d), polygon(sides, radius), starShape(points, outer, inner); deg, rad, PI, TAU; console.log. There is no DOM, network, timer or file access.`;
+
+const HANDLE = `A layer handle has:
+- animate({x, y, scale, rotation, opacity, any property..., from: {...}, duration, delay, easing, stagger, repeat, yoyo})
+- set({...}), key(prop, time, value, easing?), keys(prop, [[time, value, easing?], ...])
+- expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"), not x or y. scale is a multiplier, opacity 0..1.
+- effect(type, params) → handle with animate, key, set, expression
+- mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity})
+- matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), parent(layer), trim(start, end)
+- object(kind, props) on scene3d layers → handle with animate, key, set, expression`;
+
+const EASING = () => `Easings: ${listEasingNames().join(', ')}; also "cubic-bezier(x1,y1,x2,y2)", "steps(n)", "spring(stiffness, damping, mass)" or a function of t.`;
+
+const CONVENTIONS = `Conventions
+- Positions are composition pixels, origin top left. x, y is the centre of a layer (text: see align). Rotation in degrees clockwise. scale 1 = 100% (number or [x, y]). opacity 0..1. Colours "#RRGGBB" or "#RRGGBBAA".
+- Times are seconds in the composition. "delay" in animate() is the absolute start time, not relative to anything. "repeat" is the number of extra plays.
+- Later layers are drawn on top of earlier ones.
+- Every layer takes: name, x, y, z, scale, rotation, opacity, start, end, duration, parent, group, blendMode, motionBlur, matte.
+- Unknown property names are errors in animate() and are ignored with a warning in create(). Use only what is listed here.`;
+
+/** The scene-script API (global `scene`). */
+export function sceneReference(): string {
+  return `${CONVENTIONS}
+
+scene.create(type, props) → layer handle. scene.background(color), scene.setDuration(seconds), scene.setFps(fps), scene.setSize(w, h), scene.marker(time, label), scene.group(name, layers, props?), scene.camera(props), scene.find(name), scene.asset(name). Read scene.width, scene.height, scene.fps, scene.duration, scene.center.
+animate(target or array of targets, options) → {start, end}. With an array, stagger (seconds) offsets each target.
+timeline(start?).to(target, options).with(target, options).at(time).wait(seconds): to() plays at the cursor and moves the cursor to its end; with() plays at the cursor without moving it, so put with() before the to() it should run alongside. Inside a timeline, delay is relative to the cursor.
+Defaults: duration 1, delay 0, easing "easeInOut". Without "from", an animation starts at the current value. Animating the same property again later continues from the earlier end value.
+
+${HANDLE}
+
+Layer types
+${layerReference()}
+
+3D objects for scene3d (units are metres-like, camera looks at the origin; y is up)
+${objectReference()}
+
+Effects (animate their numbers and colours too)
+${effectReference()}
+
+Blend modes: ${BLEND_MODES.join(', ')}
+Fonts: ${fontReference()}
+${EASING()}
+${HELPERS}
+
+Shaders
+${SHADER_REFERENCE}`;
+}
+
+/** What macros have instead of `scene`. */
+export const MACRO_GLOBALS = `Globals: comp (the open composition), selection (array of selected layer handles, may be empty), time (playhead seconds), project, animate(...), timeline(...). There is no "scene".
+comp: name, width, height, fps, duration, background, layers (array, first = top), layer(name or 1-based index), add(type, props) → layer handle, marker(time, label).
+project: compositions, comp(name), assets, createComposition({...}).
+Handles of existing layers also have: name, index, inPoint, outPoint, startTime (changing it slides the layer with its keyframes), visible, locked, blendMode, parentLayer, get(prop, time?), set(prop, value, time?) (adds a keyframe when the property is animated), clearKeys(prop), expression(prop, null) to remove an expression, effects, removeEffect(nameOrType), duplicate(), remove(), moveTo(index).
+Before replacing existing animation of a property call clearKeys(prop). New keyframes are added to the ones that are there.`;
+
+/** Per-property expressions. */
+export const EXPRESSION_REFERENCE = `An expression is JavaScript evaluated for one property on every frame; its last value is the result. The API follows After Effects: time, value, index, inPoint, outPoint, fps, frame, thisLayer, thisComp, thisProperty, thisComp.layer("Name").position (or rotation, scale, opacity, effect("Glow")("outerStrength"), props.fontSize), parent, wiggle(freq, amp, octaves), loopOut("cycle"|"pingpong"|"offset"|"continue"), loopIn(...), valueAtTime(t), key(n), nearestKey(t), numKeys, velocity, linear / ease / easeIn / easeOut(t, tMin, tMax, v1, v2), clamp, lerp, random, seedRandom(seed, timeless), noise(x or [x,y,z]), posterizeTime(fps), lookAt, length, normalize, add, sub, mul, div, degreesToRadians, timeToFrames, hslToRgb, hexToRgb, layer.toComp(point).
+Differences from After Effects: scale is a multiplier ([1, 1] = 100%), opacity is 0..1, colours are [r, g, b, a] in 0..1. Expressions must be fast and depend only on time and other properties.`;
+
+/** The macro API (edits what is already in the project). */
+export function macroReference(): string {
+  return `${CONVENTIONS}
+
+${MACRO_GLOBALS}
+animate(target or array, options) → {start, end}; timeline(start?).to(...).with(...).at(...).wait(...).
+
+${HANDLE}
+
+Layer types for comp.add
+${layerReference()}
+
+3D objects for scene3d
+${objectReference()}
+
+Effects
+${effectReference()}
+
+Blend modes: ${BLEND_MODES.join(', ')}
+Fonts: ${fontReference()}
+${EASING()}
+${HELPERS}`;
+}
+
+/** Properties that can be keyframed, for hints in error messages. */
+export function animatableProps(type: string): string[] {
+  return (layerTypeRegistry.get(type)?.props ?? []).filter(isAnimatableDescriptor).map((d) => d.key);
+}

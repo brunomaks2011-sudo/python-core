@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEffect, createLayer, createProject, evaluateProp, markScriptOverride, mergeScriptLayers, setLayerProp, type Composition, type Layer } from '../src';
+import { createEffect, createLayer, createProject, evaluateProp, markScriptOverride, mergeScriptLayers, recordScriptOverrides, setLayerProp, type Composition, type Layer } from '../src';
 
 function gen(comp: Composition, key: string, x: number, extra: (l: Layer) => void = () => {}): Layer {
   const l = createLayer('shape', comp, { name: key, transform: { position: [x, 100] } });
@@ -59,5 +59,100 @@ describe('mergeScriptLayers', () => {
     expect(comp.layers.find((l) => l.name === 'c')!.parentId).toBe(pid);
     mergeScriptLayers(comp, 's1', [gen(comp, 'c', 5, (l) => (l.parentId = 'missing'))]);
     expect(comp.layers.find((l) => l.name === 'c')!.parentId).toBeNull();
+  });
+});
+
+describe('recordScriptOverrides', () => {
+  const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+
+  it('keeps macro edits of script layers through the next run of the script', () => {
+    const project = createProject();
+    const comp = project.compositions[0];
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 10), gen(comp, 'b', 20)]);
+    const before = copy(project);
+    // what a macro does: change data without recording anything
+    const [a, b] = comp.layers;
+    a.transform.rotation = { value: 0, keyframes: [{ id: 'k1', time: 0, value: 0 }, { id: 'k2', time: 1, value: 90 }] } as Layer['transform'][string];
+    a.effects[0].params.outerStrength = { value: 9 };
+    a.startTime += 1;
+    a.inPoint += 1;
+    a.outPoint += 1;
+    b.effects.push(createEffect('blur', { amount: 3 }));
+    recordScriptOverrides(before, project);
+    expect(a.script?.overrides.sort()).toEqual([`effects.${a.effects[0].id}.outerStrength`, 'layer.timing', 'transform.rotation']);
+    expect(b.script?.overrides).toEqual(['layer.effects']);
+
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 50), gen(comp, 'b', 60)]);
+    const [a2, b2] = comp.layers;
+    expect(a2.transform.position.value).toEqual([50, 100]);
+    expect(evaluateProp(a2.transform.rotation, 1, 'angle')).toBe(90);
+    expect(a2.effects[0].params.outerStrength.value).toBe(9);
+    expect(a2.startTime).toBe(1);
+    expect(b2.effects.map((e) => e.type)).toEqual(['glow', 'blur']);
+  });
+
+  it('ignores untouched layers, hand-made layers and key order', () => {
+    const project = createProject();
+    const comp = project.compositions[0];
+    comp.layers.push(createLayer('solid', comp, { name: 'BG' }));
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 10)]);
+    const before = copy(project);
+    comp.layers.find((l) => l.name === 'BG')!.transform.opacity = { value: 0.5 };
+    const a = comp.layers.find((l) => l.name === 'a')!;
+    a.transform = Object.fromEntries(Object.entries(a.transform).reverse());
+    a.matte = undefined;
+    recordScriptOverrides(before, project);
+    expect(a.script?.overrides).toEqual([]);
+    expect(comp.layers.find((l) => l.name === 'BG')!.script).toBeFalsy();
+  });
+
+  it('carries separated X/Y position over', () => {
+    const project = createProject();
+    const comp = project.compositions[0];
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 10)]);
+    const before = copy(project);
+    const a = comp.layers[0];
+    a.separatePosition = true;
+    a.transform.positionX = { value: 77 };
+    a.transform.positionY = { value: 88 };
+    recordScriptOverrides(before, project);
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 50)]);
+    expect(comp.layers[0].separatePosition).toBe(true);
+    expect(comp.layers[0].transform.positionX.value).toBe(77);
+  });
+});
+
+describe('edited positions', () => {
+  it('win over a script that animates only one axis', () => {
+    const { compositions: [comp] } = createProject();
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 10)]);
+    setLayerProp(comp.layers[0], 'transform.position', [400, 300], 0);
+    // the new version of the script separates X and Y
+    mergeScriptLayers(comp, 's1', [
+      gen(comp, 'a', 50, (l) => {
+        l.separatePosition = true;
+        l.transform.positionX = { value: 1 };
+        l.transform.positionY = { value: 2 };
+      }),
+    ]);
+    const a = comp.layers[0];
+    expect(a.separatePosition).toBe(false);
+    expect(a.transform.position.value).toEqual([400, 300]);
+  });
+
+  it('keep the axis the user did not touch from the script', () => {
+    const { compositions: [comp] } = createProject();
+    const split = (x: number, y: number) => (l: Layer) => {
+      l.separatePosition = true;
+      l.transform.positionX = { value: x };
+      l.transform.positionY = { value: y };
+    };
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 0, split(1, 2))]);
+    setLayerProp(comp.layers[0], 'transform.positionX', 640, 0);
+    mergeScriptLayers(comp, 's1', [gen(comp, 'a', 7)]); // back to one position property: [7, 100]
+    const a = comp.layers[0];
+    expect(a.separatePosition).toBe(true);
+    expect(a.transform.positionX.value).toBe(640);
+    expect(a.transform.positionY.value).toBe(100);
   });
 });

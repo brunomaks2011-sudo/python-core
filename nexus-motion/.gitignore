@@ -11,3 +11,8 @@ playwright-report/
 tests/harness/out/
 
 tests/e2e/output/
+
+# credentials stay on the machine
+.env
+.env.*
+!.env.example

@@ -11,6 +11,7 @@ import {
   migrateProject,
   PROJECT_FORMAT,
   PROJECT_VERSION,
+  recordScriptOverrides,
   type Composition,
   type Layer,
   type Project,
@@ -140,6 +141,12 @@ export class ScriptRuntime {
       edited.assets = edited.assets.map((a) => ({ ...a, thumbnail: thumbs.get(a.id)?.thumbnail, ai: thumbs.get(a.id)?.ai ?? a.ai }));
       edited.ai = project.ai;
       edited.renderQueue = project.renderQueue;
+      // edits to script-generated layers have to survive the next run of their script
+      const scripted = project.compositions.filter((c) => c.layers.some((l) => l.script));
+      if (scripted.length) {
+        const before = migrateProject({ format: PROJECT_FORMAT, version: PROJECT_VERSION, compositions: JSON.parse(JSON.stringify(scripted)) });
+        recordScriptOverrides(before, edited);
+      }
       return { ...res, value: edited };
     } catch (e) {
       return { ok: false, error: { message: `Macro produced an invalid project: ${(e as Error).message}` }, logs: res.logs, durationMs: res.durationMs };

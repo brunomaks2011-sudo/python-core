@@ -70,7 +70,7 @@ const TEXT_PROPS: PropertyDescriptor[] = [
   P.num('fontSize', 'Font Size', 96, { unit: 'px', min: 1, softMax: 400, group: 'Text' }),
   P.enum('fontWeight', 'Weight', '700', [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], { group: 'Text' }),
   P.enum('fontStyle', 'Style', 'normal', ['normal', 'italic'], { group: 'Text' }),
-  P.enum('align', 'Align', 'center', ['left', 'center', 'right'], { group: 'Text' }),
+  P.enum('align', 'Align', 'center', ['left', 'center', 'right'], { group: 'Text', description: 'The layer position is the left edge, the middle or the right edge of the text.' }),
   P.enum('textCase', 'Case', 'none', [['none', 'As typed'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']], { group: 'Text' }),
   P.color('fill', 'Fill Color', '#FFFFFF', { group: 'Text' }),
   P.num('letterSpacing', 'Tracking', 0, { unit: 'px', softMin: -20, softMax: 100, group: 'Text' }),
