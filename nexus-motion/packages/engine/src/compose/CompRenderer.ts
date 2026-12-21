@@ -6,7 +6,7 @@
  * group's content; adjustment layers wrap everything below them at their level.
  * Nodes persist between frames and are updated in place.
  */
-import { Container, Filter, Graphics, Matrix, Rectangle, RenderTexture, Sprite } from 'pixi.js';
+import { Container, Filter, Graphics, Matrix, Rectangle, Sprite, type RenderTexture } from 'pixi.js';
 import {
   CompositionEvaluator, findComposition, Mat, matteSourceIds, parseColor,
   type Composition, type ExpressionResolver, type Layer, type LayerType, type Mat2D, type Project, type Vec2,
@@ -14,6 +14,7 @@ import {
 import { EFFECT_IMPLS, type EffectFrame, type EffectInstance } from '../effects/builtin';
 import { SHADERS } from '../effects/shaders';
 import { ShaderFilter } from '../gl/filters';
+import { targetOfSize } from '../gl/target';
 import { EmptyContent, GroupContent, ImageContent, SolidContent, TextContent } from '../layers/basic';
 import { ParticlesContent, PrecompContent, ShaderContent, type NestedComp } from '../layers/generated';
 import { ShapeContent } from '../layers/shape';
@@ -239,10 +240,7 @@ class LayerNode {
     const renderer = this.services.renderer;
     const res = Math.min(2, Math.max(0.1, ctx.viewScale * worldScale));
     const pad = 2;
-    const w = Math.max(1, Math.ceil((bounds.width + pad * 2) * res));
-    const h = Math.max(1, Math.ceil((bounds.height + pad * 2) * res));
-    if (!this.mbRT) this.mbRT = RenderTexture.create({ width: w, height: h });
-    else if (this.mbRT.width !== w || this.mbRT.height !== h) this.mbRT.resize(w, h);
+    this.mbRT = targetOfSize(this.mbRT, (bounds.width + pad * 2) * res, (bounds.height + pad * 2) * res);
     const ox = bounds.x - pad;
     const oy = bounds.y - pad;
     this.masked.removeFromParent();
@@ -271,10 +269,7 @@ class LayerNode {
 
   private applyMatte(mode: string, src: LayerNode, ctx: Ctx, parentInv: Mat2D | null) {
     const renderer = this.services.renderer;
-    const w = Math.max(1, Math.ceil(ctx.comp.width * ctx.viewScale));
-    const h = Math.max(1, Math.ceil(ctx.comp.height * ctx.viewScale));
-    if (!this.matteRT) this.matteRT = RenderTexture.create({ width: w, height: h });
-    else if (this.matteRT.width !== w || this.matteRT.height !== h) this.matteRT.resize(w, h);
+    this.matteRT = targetOfSize(this.matteRT, ctx.comp.width * ctx.viewScale, ctx.comp.height * ctx.viewScale);
     const luma = mode === 'luma' || mode === 'lumaInverted';
     this.matteFilter ??= new ShaderFilter(SHADERS.lumaToAlpha, { uInvert: { type: 'f32', value: 0 }, uUseLuma: { type: 'f32', value: 0 } }, { name: 'nexus-matte' });
     this.matteFilter.set('uUseLuma', luma ? 1 : 0);
@@ -320,10 +315,7 @@ class LayerNode {
       this.maskRaster ??= new MaskRaster();
       const active = this.maskRaster.update(ev.masks(layer, t), bounds, ctx.viewScale);
       if (active) {
-        const w = Math.max(1, Math.ceil(ctx.comp.width * ctx.viewScale));
-        const h = Math.max(1, Math.ceil(ctx.comp.height * ctx.viewScale));
-        if (!this.adjMaskRT) this.adjMaskRT = RenderTexture.create({ width: w, height: h });
-        else if (this.adjMaskRT.width !== w || this.adjMaskRT.height !== h) this.adjMaskRT.resize(w, h);
+        this.adjMaskRT = targetOfSize(this.adjMaskRT, ctx.comp.width * ctx.viewScale, ctx.comp.height * ctx.viewScale);
         this.adjMaskHolder.removeChildren();
         const holder = new Container();
         holder.setFromMatrix(toPixi(world));

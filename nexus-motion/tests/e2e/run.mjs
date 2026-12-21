@@ -1,7 +1,7 @@
 /**
  * End-to-end tests against the built studio in headless Chromium.
  *
- *   npm run e2e                      build output in apps/studio/dist (built if missing)
+ *   npm run e2e                      production build (rebuilt when sources are newer)
  *   npm run e2e -- --filter=graph    only tests whose "spec › name" contains the text
  *   npm run e2e -- --url=http://localhost:5173/   use a running dev server
  *   npm run e2e -- --shots           save screenshots to tests/e2e/output
@@ -9,17 +9,16 @@
  *
  * Needs Playwright with Chromium: `npm i -D playwright && npx playwright install chromium`.
  */
-import { createServer } from 'node:http';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build, preview } from 'vite';
 import { App } from './lib.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
-const dist = path.join(root, 'apps/studio/dist');
+const studio = path.join(root, 'apps/studio');
 const args = Object.fromEntries(process.argv.slice(2).map((a) => (/^--([^=]+)(?:=(.*))?$/.exec(a) ?? []).slice(1)).map(([k, v]) => [k, v ?? true]));
 
 let chromium;
@@ -30,25 +29,26 @@ try {
   process.exit(2);
 }
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.woff': 'font/woff', '.woff2': 'font/woff2', '.wasm': 'application/wasm' };
+/** Latest change of a file or of anything in a folder. */
+const changed = (p) => {
+  const st = statSync(p);
+  if (!st.isDirectory()) return st.mtimeMs;
+  return Math.max(0, ...readdirSync(p).filter((f) => f !== 'node_modules' && f !== 'test').map((f) => changed(path.join(p, f))));
+};
 
-function serve(dir) {
-  const server = createServer((req, res) => {
-    const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    let file = path.join(dir, path.normalize(rel));
-    if (!file.startsWith(dir)) return void res.writeHead(403).end();
-    if (existsSync(file) && statSync(file).isDirectory()) file = path.join(file, 'index.html');
-    if (!existsSync(file)) return void res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
-  });
-  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() })));
+/** Serve the production build with Vite, which adds the local AI endpoint the app looks for. */
+async function serveBuild() {
+  const out = path.join(studio, 'dist/index.html');
+  const sources = ['apps/studio/src', 'apps/studio/index.html', 'apps/studio/vite.config.ts', 'packages', 'examples'].map((p) => path.join(root, p));
+  if (!existsSync(out) || sources.some((p) => changed(p) > statSync(out).mtimeMs)) {
+    console.log('Building the studio…');
+    await build({ root: studio, configFile: path.join(studio, 'vite.config.ts'), logLevel: 'warn' });
+  }
+  const server = await preview({ root: studio, configFile: path.join(studio, 'vite.config.ts'), logLevel: 'warn', preview: { host: '127.0.0.1', port: 4310, strictPort: false, open: false } });
+  return { url: server.resolvedUrls.local[0], close: () => server.close() };
 }
 
-if (!args.url && !existsSync(path.join(dist, 'index.html'))) {
-  console.log('Building the studio…');
-  execFileSync('npm', ['run', 'build:web'], { cwd: root, stdio: 'inherit' });
-}
-const server = args.url ? { url: args.url, close() {} } : await serve(dist);
+const server = args.url ? { url: args.url, close() {} } : await serveBuild();
 
 const queue = [];
 for (const file of readdirSync(path.join(here, 'specs')).sort()) {
@@ -73,6 +73,7 @@ async function worker() {
   for (let job = queue.shift(); job; job = queue.shift()) {
     const t0 = Date.now();
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 960 }, acceptDownloads: true });
+    ctx.setDefaultTimeout(8000);
     const app = new App(await ctx.newPage(), { url: server.url, shots });
     try {
       await Promise.race([
@@ -96,7 +97,7 @@ async function worker() {
 
 await Promise.all(Array.from({ length: Math.max(1, Number(args.workers) || 3) }, worker));
 await browser.close();
-server.close();
+await server.close();
 
 for (const f of failures) {
   console.log(`\n✗ ${f.title}\n${f.err.stack ?? f.err}`);

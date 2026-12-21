@@ -174,16 +174,22 @@ export const editor = {
   },
 };
 
+/** What was selected in earlier states of the document: undo and redo bring it back. */
+const selectionAt = new WeakMap<Composition[], { compId: string | null; selection: Selection }>();
+
 /** Keep selection and tabs consistent when the document changes (undo, delete...). */
 useDoc.subscribe((s, prev) => {
   if (s.project === prev.project) return;
   const e = useEditor.getState();
+  const edited = s.project.compositions !== prev.project.compositions;
+  if (edited) selectionAt.set(prev.project.compositions, { compId: e.compId, selection: e.selection });
   const project = s.project;
   let compId = e.compId;
   if (!compId || !findComposition(project, compId)) compId = project.activeCompositionId && findComposition(project, project.activeCompositionId) ? project.activeCompositionId : (project.compositions[0]?.id ?? null);
   const comp = findComposition(project, compId);
   const ids = new Set(comp?.layers.map((l) => l.id) ?? []);
-  const sel = e.selection;
+  const before = edited ? selectionAt.get(s.project.compositions) : undefined;
+  const sel = before?.compId === compId ? before.selection : e.selection;
   const layers = sel.layers.filter((id) => ids.has(id));
   const keys = sel.keys.filter((k) => ids.has(k.split('|')[0]));
   const props = sel.props.filter((k) => ids.has(k.split('|')[0]));
@@ -197,6 +203,7 @@ useDoc.subscribe((s, prev) => {
   const openTabs = e.openTabs.filter(tabOk);
   const changed =
     compId !== e.compId ||
+    sel !== e.selection ||
     layers.length !== sel.layers.length ||
     keys.length !== sel.keys.length ||
     props.length !== sel.props.length ||

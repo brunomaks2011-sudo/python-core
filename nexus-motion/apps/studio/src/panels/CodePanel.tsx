@@ -266,7 +266,8 @@ const MINIMAP_MIN_WIDTH = 620;
 function EditorHost({ info }: { info: TabInfo }) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
-  const [loaded, setLoaded] = useState(!!monacoNS);
+  /** This mount has its editor; Monaco itself may have been loaded by an earlier one. */
+  const [loaded, setLoaded] = useState(false);
   const infoRef = useRef(info);
   infoRef.current = info;
   const syntaxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

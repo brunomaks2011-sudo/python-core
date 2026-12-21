@@ -1,7 +1,8 @@
 /** Layers rendered offscreen into a texture: precomps, GLSL shader layers and particles. */
-import { Container, Matrix, Particle, ParticleContainer, Rectangle, RenderTexture, Sprite, Texture } from 'pixi.js';
+import { Container, Matrix, Particle, ParticleContainer, Rectangle, Sprite, Texture, type RenderTexture } from 'pixi.js';
 import { findComposition, type PropValue, type Vec2 } from '@nexus/core';
 import { createLayerShader } from '../effects/custom';
+import { targetOfSize } from '../gl/target';
 import { particleParams, simulateParticles, type ParticleState } from '../particles/simulate';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
@@ -14,14 +15,6 @@ export interface NestedComp {
   destroy(): void;
 }
 export type NestedCompFactory = (compId: string, depth: number) => NestedComp;
-
-function resizeRT(rt: RenderTexture | null, w: number, h: number): RenderTexture {
-  const W = Math.max(1, Math.ceil(w));
-  const H = Math.max(1, Math.ceil(h));
-  if (!rt) return RenderTexture.create({ width: W, height: H, resolution: 1, antialias: false });
-  if (rt.width !== W || rt.height !== H) rt.resize(W, H);
-  return rt;
-}
 
 export class PrecompContent implements LayerContent {
   readonly view = new Sprite(Texture.EMPTY);
@@ -51,7 +44,7 @@ export class PrecompContent implements LayerContent {
     this.size = [comp.width, comp.height];
     const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
     this.res = Math.round(res * 20) / 20;
-    this.rt = resizeRT(this.rt, comp.width * this.res, comp.height * this.res);
+    this.rt = targetOfSize(this.rt, comp.width * this.res, comp.height * this.res);
     this.nested!.update({ project: frame.project, time: frame.sourceTime, viewScale: this.res, playing: frame.playing, motionBlur: frame.motionBlur, transparent: true, expressions: frame.expressions });
     frame.services.renderer.render({ container: this.nested!.stage, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
     if (this.view.texture !== this.rt) this.view.texture = this.rt;
@@ -95,7 +88,7 @@ export class ShaderContent implements LayerContent {
     const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
     const w = Math.max(1, Math.round(this.size[0] * res));
     const h = Math.max(1, Math.round(this.size[1] * res));
-    this.rt = resizeRT(this.rt, w, h);
+    this.rt = targetOfSize(this.rt, w, h);
     this.quad.width = w;
     this.quad.height = h;
     this.holder.filterArea = new Rectangle(0, 0, w, h);

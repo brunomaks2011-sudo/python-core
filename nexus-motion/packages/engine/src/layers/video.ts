@@ -8,14 +8,30 @@ import type { PropValue } from '@nexus/core';
 import { hexToNum } from './basic';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
+/** Resolves on one of the events once `done` holds, and in any case when the element fails or is emptied. */
+function settled(v: HTMLVideoElement, events: string[], done: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const all = [...events, 'error', 'emptied'];
+    const check = (e: Event) => {
+      if (events.includes(e.type) && !done()) return;
+      for (const name of all) v.removeEventListener(name, check);
+      resolve();
+    };
+    for (const name of all) v.addEventListener(name, check);
+  });
+}
+
 export class VideoContent implements LayerContent {
   readonly view = new Sprite(Texture.EMPTY);
   private video: HTMLVideoElement | null = null;
   private source: VideoSource | null = null;
   private assetId: string | null = null;
   private url: string | null = null;
-  private seeking: Promise<void> | null = null;
-  private lastTarget = -1;
+  /** Loading or seeking right now. Exact renders wait for it, whoever started it. */
+  private busy: Promise<void> | null = null;
+  /** Media time last asked for, and the one whose frame the texture holds (-1: another frame). */
+  private aim = -1;
+  private shown = -1;
   private problem: string | null = null;
 
   constructor() {
@@ -32,28 +48,34 @@ export class VideoContent implements LayerContent {
     v.src = url;
     this.video = v;
     this.url = url;
-    const ready = new Promise<void>((resolve) => {
-      const done = () => {
-        v.removeEventListener('loadeddata', done);
-        v.removeEventListener('error', done);
-        resolve();
-      };
-      v.addEventListener('loadeddata', done);
-      v.addEventListener('error', done);
-    }).then(() => {
-      if (!this.video || this.video !== v || v.error) {
-        if (v.error) {
-          this.problem = `Video could not be decoded (${v.error.message || v.error.code})`;
-          frame.services.invalidate();
-        }
-        return;
+    this.busy = settled(v, ['loadeddata'], () => true).then(() => {
+      if (this.video !== v) return;
+      this.busy = null;
+      if (v.error) this.problem = `Video could not be decoded (${v.error.message || v.error.code})`;
+      else {
+        this.source = new VideoSource({ resource: v, autoPlay: false, autoLoad: true, updateFPS: 0 });
+        this.source.autoUpdate = false;
+        this.view.texture = new Texture({ source: this.source });
       }
-      this.source = new VideoSource({ resource: v, autoPlay: false, autoLoad: true, updateFPS: 0 });
-      this.source.autoUpdate = false;
-      this.view.texture = new Texture({ source: this.source });
       frame.services.invalidate();
     });
-    frame.services.waitFor(ready);
+  }
+
+  private seek(v: HTMLVideoElement, target: number, frame: ContentFrame) {
+    this.aim = target;
+    v.currentTime = target;
+    // while a seek runs, a newer one replaces it: the promise covers both
+    this.busy ??= settled(v, ['seeked'], () => !v.seeking).then(() => {
+      if (this.video !== v) return;
+      this.busy = null;
+      this.show(this.aim);
+      frame.services.invalidate();
+    });
+  }
+
+  private show(time: number) {
+    this.source?.update();
+    this.shown = time;
   }
 
   private detach() {
@@ -69,6 +91,8 @@ export class VideoContent implements LayerContent {
     }
     this.source = null;
     this.video = null;
+    this.busy = null;
+    this.aim = this.shown = -1;
   }
 
   update(frame: ContentFrame): void {
@@ -90,12 +114,19 @@ export class VideoContent implements LayerContent {
       }
     }
     this.view.tint = hexToNum(String(frame.props.tint ?? '#FFFFFF'));
+    this.follow(frame);
+    if (this.busy) frame.services.waitFor(this.busy);
+  }
+
+  /** Bring the element to the frame's time. */
+  private follow(frame: ContentFrame): void {
     const v = this.video;
-    if (!v || !this.source || !Number.isFinite(v.duration)) return;
+    if (!v || !this.source) return;
     const loop = (frame.props.loop as PropValue) === true;
     let target = frame.sourceTime;
-    const dur = v.duration;
-    if (loop && dur > 0) target = ((target % dur) + dur) % dur;
+    // recordings made in a browser often do not know how long they are
+    const dur = v.duration > 0 ? v.duration : Infinity;
+    if (loop && Number.isFinite(dur)) target = ((target % dur) + dur) % dur;
     target = Math.max(0, Math.min(dur - 1e-3, target));
     const fps = frame.comp.fps;
     if (frame.playing && !frame.services.exporting) {
@@ -107,32 +138,16 @@ export class VideoContent implements LayerContent {
       } else if (inRange && Math.abs(v.currentTime - target) > 0.25) {
         v.currentTime = target;
       } else if (!inRange && !v.paused) v.pause();
-      this.source.update();
+      this.show(-1);
       return;
     }
     if (!v.paused) v.pause();
-    if (Math.abs(target - this.lastTarget) < 0.5 / fps && !this.seeking) {
-      return;
-    }
-    if (Math.abs(v.currentTime - target) > 0.25 / fps) {
-      this.lastTarget = target;
-      const seek = new Promise<void>((resolve) => {
-        const done = () => {
-          v.removeEventListener('seeked', done);
-          resolve();
-        };
-        v.addEventListener('seeked', done);
-        v.currentTime = target;
-      }).then(() => {
-        this.seeking = null;
-        this.source?.update();
-        frame.services.invalidate();
-      });
-      this.seeking = seek;
-      frame.services.waitFor(seek);
-    } else {
-      this.lastTarget = target;
-      this.source.update();
+    const same = (t: number) => Math.abs(t - target) < 0.5 / fps;
+    if (this.busy) {
+      if (!same(this.aim)) this.seek(v, target, frame);
+    } else if (!same(this.shown)) {
+      if (v.seeking || Math.abs(v.currentTime - target) > 0.25 / fps) this.seek(v, target, frame);
+      else this.show(target);
     }
   }
 

@@ -336,9 +336,10 @@ export function duplicateLayers(ids = useEditor.getState().selection.layers): vo
   editor.selectLayers(created);
 }
 
-function nextName(comp: Composition, name: string): string {
+/** `name` with the next free number: a copy of "Box" is "Box 2". */
+function nextName(comp: Composition, name: string, first = 2): string {
   const base = name.replace(/\s+\d+$/, '');
-  let n = 2;
+  let n = first;
   const names = new Set(comp.layers.map((l) => l.name));
   while (names.has(`${base} ${n}`)) n++;
   return `${base} ${n}`;
@@ -432,7 +433,7 @@ export function groupLayers(ids = useEditor.getState().selection.layers): string
   let id: string | null = null;
   doc.apply('Group layers', (p) => {
     const c = compOf(p);
-    if (c) id = coreGroupLayers(c, ids, { name: nextName(c, 'Group'), pivot }, editor.time(), live())?.id ?? null;
+    if (c) id = coreGroupLayers(c, ids, { name: nextName(c, 'Group', 1), pivot }, editor.time(), live())?.id ?? null;
   });
   if (!id) return null;
   editor.selectLayers([id]);

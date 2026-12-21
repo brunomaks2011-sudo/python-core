@@ -28,7 +28,8 @@ interface Entry {
   matKey: string;
   mixer?: THREE_NS.AnimationMixer;
   modelAsset?: string;
-  modelLoading?: boolean;
+  /** Exact renders wait for a model that is still loading. */
+  loading?: Promise<unknown> | null;
 }
 
 export class Scene3DContent implements LayerContent {
@@ -462,6 +463,7 @@ export class Scene3DContent implements LayerContent {
       e.modelAsset = assetId;
       e.object.clear();
       e.mixer = undefined;
+      e.loading = null;
       let promise = this.models.get(assetId);
       if (!promise) {
         const bytes = frame.services.assets.bytes(assetId);
@@ -472,6 +474,7 @@ export class Scene3DContent implements LayerContent {
       }
       const target = e.object;
       const loading = promise.then((m) => {
+        if (e.modelAsset !== assetId) return;
         const inst = host!.addons.cloneSkinned(m.scene);
         inst.traverse((c) => {
           const mesh = c as THREE_NS.Mesh;
@@ -487,12 +490,14 @@ export class Scene3DContent implements LayerContent {
         }
         frame.services.invalidate();
       });
-      loading.then(
+      e.loading = loading.then(
         () => frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, null),
         (err) => frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, `Model failed to load: ${String(err?.message ?? err)}`),
-      );
-      frame.services.waitFor(loading);
+      ).finally(() => {
+        if (e.modelAsset === assetId) e.loading = null;
+      });
     }
+    if (e.loading) frame.services.waitFor(e.loading);
     if (e.mixer) {
       const clips = ((e.object.userData as Record<string, unknown>).clips ?? []) as THREE_NS.AnimationClip[];
       const name = String(o.props.clip ?? '');

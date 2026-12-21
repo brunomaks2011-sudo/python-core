@@ -142,6 +142,19 @@ export class App {
     });
   }
 
+  /** The current frame scaled down, to compare with `samePicture`. */
+  picture(width = 240) {
+    return this.page.evaluate(async (w) => {
+      const c = await window.studio.engine.exactFrame(0);
+      const out = document.createElement('canvas');
+      out.width = w;
+      out.height = Math.round((w * c.height) / c.width);
+      const ctx = out.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(c, 0, 0, out.width, out.height);
+      return [...ctx.getImageData(0, 0, out.width, out.height).data];
+    }, width);
+  }
+
   /* --------------------------------------------------------- pointer helpers */
 
   /** Page coordinates of a composition point in the viewer. */
@@ -192,6 +205,18 @@ export class App {
     await this.settle();
   }
 
+  /** Left part of a layer's timeline row; `part` runs from 0 (top edge) to 1 (bottom edge). */
+  async rowPoint(name, part = 0.5) {
+    const b = await this.page.locator(`.tl-row.layer[data-layer="${(await this.layer(name)).id}"] .type-icon`).boundingBox();
+    const row = await this.page.locator(`.tl-row.layer[data-layer="${(await this.layer(name)).id}"]`).boundingBox();
+    return [b.x + b.width / 2, row.y + row.height * part];
+  }
+
+  /** Text of the toasts on screen. */
+  toasts() {
+    return this.page.locator('.toast').allInnerTexts();
+  }
+
   panel(title) {
     return this.page.locator('.dv-tab', { hasText: title }).first().click();
   }
@@ -203,4 +228,11 @@ export const near = (actual, expected, tolerance, message = 'value') =>
 export const nearAll = (actual, expected, tolerance, message = 'values') => {
   assert.equal(actual.length, expected.length, `${message}: length`);
   actual.forEach((v, i) => near(v, expected[i], tolerance, `${message}[${i}]`));
+};
+
+/** Two `picture()`s show the same thing; `share` of the channels may differ (edge pixels after resampling). */
+export const samePicture = (a, b, message, share = 0.002) => {
+  assert.equal(a.length, b.length, `${message}: size`);
+  const off = a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
+  assert.ok(off <= a.length * share, `${message}: ${((off / a.length) * 100).toFixed(2)} % of the picture changed`);
 };

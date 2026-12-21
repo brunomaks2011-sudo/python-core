@@ -21,6 +21,7 @@ import {
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { zipSync } from 'fflate';
 import { findComposition, type ExpressionResolver, type Project } from '@nexus/core';
+import { nextTask } from '../gl/wait';
 import { Engine } from '../Engine';
 import { AssetCache, type AssetUrlResolver } from '../assets/AssetCache';
 import { AudioEngine, encodeWav } from '../audio/AudioEngine';
@@ -213,8 +214,6 @@ class Readback {
   }
 }
 
-const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
-
 function qualityOf(s: ExportSettings): Quality {
   if (s.bitrate) return new Quality(s.bitrate);
   return new Quality(s.quality ?? 'high');
@@ -317,18 +316,20 @@ export class Exporter {
         if (signal?.aborted) throw new ExportAbortedError();
         if (hooks.prepareExpressions && i % EXPRESSION_BATCH === 0) expressions = await hooks.prepareExpressions(plan.times.slice(i, i + EXPRESSION_BATCH));
         const time = plan.times[i];
-        await engine.renderExact(settings.compId, time, {
+        const { incomplete } = await engine.renderExact(settings.compId, time, {
           quality: plan.scale,
           size: [plan.width, plan.height],
           transparent,
           motionBlur: settings.motionBlur ?? true,
           expressions,
         });
+        if (incomplete) warnings.push(`Media did not finish loading for the frame at ${time.toFixed(2)} s`);
+        await engine.settled();
         await sink.frame(i, time);
         const now = performance.now();
         if (now - lastYield > 24) {
           progress('rendering', i + 1, (i + 1) / ((now - t0) / 1000));
-          await yieldToUi();
+          await nextTask();
           lastYield = performance.now();
         }
       }
@@ -359,6 +360,7 @@ export class Exporter {
     try {
       engine.setProject(project);
       await engine.renderExact(compId, time, { quality: width / comp.width, size: [width, height], transparent: o.transparent });
+      await engine.settled();
       const rb = new Readback(width, height);
       rb.capture(engine.canvas);
       if ((o.type ?? 'image/png') === 'image/jpeg') rb.flatten(comp.background);

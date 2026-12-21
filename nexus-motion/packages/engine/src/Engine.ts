@@ -2,10 +2,11 @@
  * Public rendering facade. One Engine = one WebGL renderer + canvas. The studio viewer owns
  * one; exports create their own so rendering never blocks the editor.
  */
-import { autoDetectRenderer, Container, type Renderer } from 'pixi.js';
+import { autoDetectRenderer, Container, type Renderer, type WebGLRenderer } from 'pixi.js';
 import { findComposition, type ExpressionResolver, type Layer, type Project, type Vec2 } from '@nexus/core';
 import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
 import { CompRenderer, type LayerGeometry } from './compose/CompRenderer';
+import { gpuDone } from './gl/wait';
 import type { EngineServices } from './layers/types';
 
 export interface EngineOptions {
@@ -38,7 +39,12 @@ export interface RenderStats {
   width: number;
   height: number;
   ms: number;
+  /** An exact render gave up waiting for media that did not load. */
+  incomplete?: boolean;
 }
+
+/** How long an exact render waits for media that does not answer (a stalled download), in ms. */
+const MEDIA_TIMEOUT = 30000;
 
 export class Engine {
   readonly renderer: Renderer;
@@ -181,18 +187,30 @@ export class Engine {
       // An expression resolver may answer asynchronously (sandbox worker): it then
       // exposes pending()/flush(), and the frame is prepared again once values arrive.
       const expr = o.expressions as (ExpressionResolver & { pending?: () => boolean; flush?: () => Promise<void> }) | undefined;
-      for (let i = 0; i < 8; i++) {
+      const deadline = performance.now() + MEDIA_TIMEOUT;
+      let late = false;
+      for (let i = 0; i < 40; i++) {
+        // whatever is still loading registers again
         this.waits.clear();
         this.prepare(compId, time, o);
         const exprBusy = !!expr?.pending?.();
         if (!this.waits.size && !exprBusy && !this.assets.busy) break;
-        await Promise.allSettled([...this.waits, ...(exprBusy && expr?.flush ? [expr.flush()] : [])]);
-        await this.assets.idle();
+        const all = Promise.allSettled([...this.waits, this.assets.idle(), ...(exprBusy && expr?.flush ? [expr.flush()] : [])]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        late = await Promise.race([all.then(() => false), new Promise<boolean>((r) => (timer = setTimeout(() => r(true), Math.max(0, deadline - performance.now()))))]);
+        clearTimeout(timer);
+        if (late) break;
       }
-      return this.render(compId, time, o);
+      return { ...this.render(compId, time, o), incomplete: late };
     } finally {
       this.exporting = false;
     }
+  }
+
+  /** Resolves when the GPU has finished the frame. Needs `preserveDrawingBuffer`: the canvas must outlive this task. */
+  async settled(): Promise<void> {
+    const gl = (this.renderer as Partial<WebGLRenderer>).gl;
+    if (gl) await gpuDone(gl as WebGL2RenderingContext);
   }
 
   geometry(compId: string, layerId: string): LayerGeometry | null {
