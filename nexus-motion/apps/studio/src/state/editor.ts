@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import { findComposition, type Composition } from '@nexus/core';
 import { useDoc } from './doc';
 
-export type Tool = 'select' | 'hand' | 'zoom' | 'rotate' | 'rect' | 'ellipse' | 'star' | 'pen' | 'text' | 'orbit';
+export type Tool = 'select' | 'hand' | 'zoom' | 'rotate' | 'anchor' | 'rect' | 'ellipse' | 'star' | 'pen' | 'text' | 'orbit';
 export type Resolution = 'auto' | 1 | 0.5 | 0.333 | 0.25;
 
 export interface Selection {

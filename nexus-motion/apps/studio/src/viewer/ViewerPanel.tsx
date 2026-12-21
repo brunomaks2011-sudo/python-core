@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  Crosshair,
   Camera,
   Circle,
   Grid3x3,
@@ -46,13 +47,14 @@ import { engineHost } from '../services/engineHost';
 import { nudge, run } from '../services/commands';
 import { importFiles } from '../services/assets';
 import { Select } from '../components/fields';
+import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { anchorMoved, dragState, evaluator, movedPosition, rotatedValue, round, scaledValue, type LayerDragState } from './transforms';
 
 type Drag =
   | { kind: 'move'; start: Vec2; states: LayerDragState[] }
   | { kind: 'scale'; start: Vec2; state: LayerDragState; axis: 'x' | 'y' | 'xy' }
   | { kind: 'rotate'; start: Vec2; states: LayerDragState[] }
-  | { kind: 'anchor'; start: Vec2; state: LayerDragState }
+  | { kind: 'anchor'; start: Vec2; state: LayerDragState; anchor: Vec2; snaps: Vec2[] }
   | { kind: 'vertex'; start: Vec2; state: LayerDragState; path: string; index: number; part: 'p' | 'i' | 'o'; base: PathValue }
   | { kind: 'pan'; startClient: Vec2; pan: [number, number] }
   | { kind: 'marquee'; start: Vec2; cur: Vec2; additive: boolean }
@@ -65,6 +67,7 @@ const TOOLS: Array<{ id: Tool; icon: typeof Hand; label: string; key: string }> 
   { id: 'hand', icon: Hand, label: 'Hand (hold Space)', key: 'H' },
   { id: 'zoom', icon: ZoomIn, label: 'Zoom (Alt: out)', key: 'Z' },
   { id: 'rotate', icon: RotateCw, label: 'Rotation', key: 'W' },
+  { id: 'anchor', icon: Crosshair, label: 'Anchor point (click or drag to place, snaps to the layer box)', key: 'Y' },
   { id: 'rect', icon: Square, label: 'Rectangle', key: 'Q' },
   { id: 'ellipse', icon: Circle, label: 'Ellipse', key: 'Q' },
   { id: 'star', icon: Star, label: 'Star', key: 'Q' },
@@ -167,6 +170,7 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
 
 function ViewerStage({ comp }: { comp: Composition }) {
   const host = useRef<HTMLDivElement>(null);
+  useBlockBrowserWheelZoom(host);
   const stage = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<[number, number]>([800, 450]);
   const [, setTick] = useState(0);
@@ -289,6 +293,30 @@ function ViewerStage({ comp }: { comp: Composition }) {
     });
   }
 
+  /** Start moving a layer's anchor point; `grab` is the comp point that sticks to the cursor. */
+  function beginAnchorDrag(state: LayerDragState, grab: Vec2): Extract<Drag, { kind: 'anchor' }> | null {
+    const g = engineHost.geometry(state.id);
+    if (!g) return null;
+    const q = g.quad as Vec2[];
+    const mid = (a: Vec2, b: Vec2): Vec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const snaps = [...q, mid(q[0], q[1]), mid(q[1], q[2]), mid(q[2], q[3]), mid(q[3], q[0]), mid(q[0], q[2])];
+    doc.begin('Move anchor point');
+    const d = { kind: 'anchor' as const, start: grab, state, anchor: g.anchor as Vec2, snaps };
+    setDragBoth(d);
+    return d;
+  }
+
+  function previewAnchor(d: Extract<Drag, { kind: 'anchor' }>, pt: Vec2, t: number, free: boolean) {
+    let target: Vec2 = [d.anchor[0] + pt[0] - d.start[0], d.anchor[1] + pt[1] - d.start[1]];
+    if (!free) {
+      const near = d.snaps
+        .map((p) => ({ p, dist: Math.hypot(p[0] - target[0], p[1] - target[1]) * zoom }))
+        .sort((a, b) => a.dist - b.dist)[0];
+      if (near && near.dist < 8) target = near.p;
+    }
+    A.previewProps([d.state.id], () => anchorMoved(d.state, [target[0] - d.anchor[0], target[1] - d.anchor[1]]), t);
+  }
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 1 || (e.button === 0 && effectiveTool === 'hand')) {
       host.current!.setPointerCapture(e.pointerId);
@@ -313,8 +341,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
         doc.begin('Rotate');
         setDragBoth({ kind: 'rotate', start: pt, states: [st] });
       } else if (kind === 'anchor') {
-        doc.begin('Move anchor point');
-        setDragBoth({ kind: 'anchor', start: pt, state: st });
+        beginAnchorDrag(st, pt);
       } else if (kind === 'vertex') {
         const [path, index, part] = [rest[0], Number(rest[1]), (rest[2] ?? 'p') as 'p' | 'i' | 'o'];
         const layer = findLayer(comp, layerId)!;
@@ -378,6 +405,21 @@ function ViewerStage({ comp }: { comp: Composition }) {
         setDragBoth({ kind: 'orbit', startClient: [e.clientX, e.clientY], layerId: l.id, camPos: props.cameraPosition as Vec3, target: props.cameraTarget as Vec3 });
         return;
       }
+      case 'anchor': {
+        const hit = engineHost.hitTest(pt);
+        const current = selection.layers.length === 1 ? selection.layers[0] : null;
+        if (hit && hit !== current) {
+          editor.selectLayers([hit]);
+          return;
+        }
+        const st = current ? dragState(comp, current, t) : null;
+        const g = current ? engineHost.geometry(current) : null;
+        if (!st || !g || st.layer.locked) return;
+        // place the anchor under the cursor, then keep dragging it
+        const d = beginAnchorDrag(st, g.anchor as Vec2);
+        if (d) previewAnchor(d, pt, t, e.ctrlKey || e.metaKey);
+        return;
+      }
       case 'rotate': {
         const ids = selection.layers.length ? selection.layers : [];
         const states = ids.map((id) => dragState(comp, id, t)).filter((s): s is LayerDragState => !!s && !s.layer.locked);
@@ -434,7 +476,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
         break;
       }
       case 'anchor':
-        A.previewProps([d.state.id], () => anchorMoved(d.state, [pt[0] - d.start[0], pt[1] - d.start[1]]), t);
+        previewAnchor(d, pt, t, e.ctrlKey || e.metaKey);
         break;
       case 'vertex': {
         const dl = Mat.applyVector(d.state.inverse, [pt[0] - d.start[0], pt[1] - d.start[1]]);
@@ -609,7 +651,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
     }
   };
 
-  const cursor = effectiveTool === 'hand' ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : effectiveTool === 'zoom' ? 'zoom-in' : ['rect', 'ellipse', 'star', 'pen'].includes(effectiveTool) ? 'crosshair' : effectiveTool === 'text' ? 'text' : effectiveTool === 'orbit' ? 'move' : 'default';
+  const cursor = effectiveTool === 'hand' ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : effectiveTool === 'zoom' ? 'zoom-in' : ['rect', 'ellipse', 'star', 'pen'].includes(effectiveTool) ? 'crosshair' : effectiveTool === 'text' ? 'text' : effectiveTool === 'orbit' ? 'move' : effectiveTool === 'anchor' ? 'crosshair' : 'default';
 
   return (
     <div
@@ -770,11 +812,12 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
         </g>,
       );
     }
-    // anchor point
+    // anchor point: only a mark unless the anchor tool is active, so dragging a layer by its centre moves it
     const a = toScreen(g.anchor as Vec2);
+    const grabAnchor = tool === 'anchor' && !layer.locked && selectedLayers.length === 1;
     els.push(
-      <g key={`a${layer.id}`} className={showHandles ? 'handle' : undefined} data-handle={showHandles ? `anchor:${layer.id}` : undefined} style={{ cursor: 'move' }}>
-        <circle cx={a[0]} cy={a[1]} r={6} fill="rgba(0,0,0,0.01)" stroke="#fff" strokeWidth={1} />
+      <g key={`a${layer.id}`} className={grabAnchor ? 'handle' : undefined} data-handle={grabAnchor ? `anchor:${layer.id}` : undefined} data-anchor={layer.id} style={grabAnchor ? { cursor: 'move' } : undefined}>
+        <circle cx={a[0]} cy={a[1]} r={6} fill={grabAnchor ? 'rgba(0,229,255,0.35)' : 'none'} stroke="#fff" strokeWidth={1} />
         <line x1={a[0] - 9} y1={a[1]} x2={a[0] + 9} y2={a[1]} stroke="#fff" strokeWidth={1} />
         <line x1={a[0]} y1={a[1] - 9} x2={a[0]} y2={a[1] + 9} stroke="#fff" strokeWidth={1} />
       </g>,

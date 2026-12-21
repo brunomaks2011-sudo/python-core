@@ -72,7 +72,10 @@ textarea {
 /* ---------------------------------------------------------------- app frame */
 .app {
   display: grid;
-  grid-template-rows: 34px 1fr 24px;
+  /* minmax(0, …) keeps the dock from growing the page: dockview sizes itself from its
+     container, so an auto track would feed its own width back into the layout. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 34px minmax(0, 1fr) 24px;
   height: 100%;
 }
 .titlebar {
@@ -132,7 +135,9 @@ textarea {
 }
 .workspace {
   position: relative;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 /* ---------------------------------------------------------------- menus */
@@ -247,6 +252,10 @@ textarea {
 .btn.ghost:hover:not(:disabled) {
   background: var(--bg-3);
 }
+.btn.ghost.on {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
 .btn.small {
   height: 22px;
   padding: 0 7px;
@@ -256,6 +265,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   width: 24px;
   height: 24px;
   border-radius: 4px;
@@ -282,6 +292,7 @@ textarea {
   height: 18px;
 }
 .icon-btn svg {
+  flex: none;
   width: 15px;
   height: 15px;
 }
@@ -481,6 +492,16 @@ textarea.input:focus {
   flex: none;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: none;
+}
+.panel-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.panel-toolbar > * {
+  flex-shrink: 0;
+}
+.panel-toolbar > .grow {
+  flex-shrink: 1;
 }
 .panel-toolbar .sep {
   width: 1px;
@@ -628,8 +649,29 @@ textarea.input:focus {
   border-radius: 4px;
   margin: 0 4px;
 }
+button.list-item {
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  text-align: left;
+  width: auto;
+}
 .list-item:hover {
   background: var(--bg-2);
+}
+/* The name wins: secondary details shrink away first in narrow panels. */
+.list-item > .name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.list-item > .meta {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 10.5px var(--mono);
+  color: var(--text-faint);
 }
 .list-item.selected {
   background: var(--accent-dim);
@@ -704,9 +746,18 @@ textarea.input:focus {
 }
 .form-grid {
   display: grid;
-  grid-template-columns: 150px 1fr;
+  grid-template-columns: 150px minmax(0, 1fr);
   gap: 8px 12px;
   align-items: center;
+}
+[data-panel='inspector'] .form-grid {
+  grid-template-columns: minmax(64px, 88px) minmax(0, 1fr);
+  gap: 6px 10px;
+  padding-right: 10px;
+}
+.form-grid .select,
+.form-grid > .input {
+  width: 100%;
 }
 .form-grid label {
   color: var(--text-dim);
@@ -936,8 +987,8 @@ textarea.input:focus {
 /* ---------------------------------------------------------------- timeline */
 .timeline {
   display: grid;
-  grid-template-columns: var(--tl-left, 330px) 1fr;
-  grid-template-rows: 28px 1fr;
+  grid-template-columns: var(--tl-left, 330px) minmax(0, 1fr);
+  grid-template-rows: 28px minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   position: relative;
@@ -1266,7 +1317,12 @@ textarea.input:focus {
   color: transparent;
 }
 .form-grid.wide {
-  grid-template-columns: 130px 1fr;
+  grid-template-columns: 130px minmax(0, 1fr);
+}
+/* Dropdowns in the code toolbar give way first when the panel is narrow. */
+[data-panel='code'] .panel-toolbar .select {
+  flex: 0 1 auto;
+  min-width: 58px;
 }
 .badge.ok {
   color: var(--ok);
@@ -1425,4 +1481,22 @@ textarea.input:focus {
   font: inherit;
   color: var(--text);
   text-align: left;
+}
+
+.import-hint {
+  margin: 8px;
+  padding: 14px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: center;
+  cursor: pointer;
+}
+.import-hint:hover,
+.import-hint:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
 }

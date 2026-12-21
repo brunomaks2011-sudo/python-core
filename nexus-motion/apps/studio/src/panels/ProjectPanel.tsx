@@ -136,7 +136,7 @@ export function ProjectPanel() {
             </div>
           ))}
           {!project.assets.length ? (
-            <div className="drop-hint" style={{ margin: 8 }} onClick={() => void pickAndImport()}>
+            <div className="import-hint" role="button" tabIndex={0} onClick={() => void pickAndImport()} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') void pickAndImport(); }}>
               Drop images, video, audio, GLTF models or fonts here — or click to import.
             </div>
           ) : null}
@@ -203,10 +203,10 @@ function CompItem({ comp, active, selected, onSelect }: { comp: Composition; act
       data-comp={comp.id}
     >
       <Clapperboard size={14} style={{ color: active ? 'var(--accent)' : 'var(--text-2)', flexShrink: 0 }} />
-      <span className="ellipsis grow" style={{ color: active ? 'var(--accent)' : undefined }}>
+      <span className="name ellipsis" style={{ color: active ? 'var(--accent)' : undefined }}>
         {comp.name}
       </span>
-      <span className="faint mono" style={{ fontSize: 10.5 }}>
+      <span className="meta" title={`${comp.width}×${comp.height} · ${comp.fps} fps · ${formatDuration(comp.duration)}`}>
         {comp.width}×{comp.height} · {comp.fps}fps · {formatDuration(comp.duration)}
       </span>
     </div>
@@ -248,7 +248,7 @@ function ScriptItem({ script, active, selected, onSelect }: { script: Script; ac
       data-script={script.id}
     >
       <Icon size={14} style={{ color: script.kind === 'scene' ? 'var(--accent-2)' : 'var(--text-2)', flexShrink: 0 }} />
-      <span className="ellipsis grow">{script.name}</span>
+      <span className="name ellipsis">{script.name}</span>
       {script.origin === 'ai' ? <span className="badge ai">AI</span> : null}
       {script.live ? <span className="badge" title="Re-runs on every edit">live</span> : null}
       <span className="faint" style={{ fontSize: 10.5 }}>
@@ -302,11 +302,9 @@ function AssetItem({ asset, selected, onSelect }: { asset: Asset; selected: bool
       data-asset={asset.id}
     >
       {asset.thumbnail ? <img className="thumb" src={asset.thumbnail} alt="" /> : <Icon size={14} style={{ color: 'var(--text-2)', flexShrink: 0 }} />}
-      <span className="ellipsis grow">{asset.name}</span>
+      <span className="name ellipsis">{asset.name}</span>
       {asset.origin === 'ai' ? <span className="badge ai">AI</span> : null}
-      <span className="faint mono" style={{ fontSize: 10.5 }}>
-        {meta}
-      </span>
+      <span className="meta">{meta}</span>
     </div>
   );
 }

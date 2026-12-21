@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createComposition, createLayer, createProject, deleteLayers, easyEase, evaluateProp, layerKeyframeTimes, moveKeyframes,
+  createComposition, createLayer, createProject, deleteLayers, easyEase, evaluateProp, layerKeyframeTimes, listLayerProps, moveKeyframes,
   normalizeGroups, precompose, setLayerProp, setPropValue, setSeparatePosition, splitLayer, toggleAnimated, type AnimProp,
 } from '../src';
 
@@ -31,6 +31,19 @@ describe('document operations', () => {
     expect(p.keyframes![0].easing?.type).toBe('bezier');
     expect(evaluateProp(p, 0.5, 'number')).toBeCloseTo(50, 3);
     expect(evaluateProp(p, 0.1, 'number')).toBeLessThan(10);
+  });
+
+  it('lists one position or two axis tracks, never both and never twice', () => {
+    const l = createLayer('shape', createComposition());
+    const positions = () => listLayerProps(l).map((e) => e.path).filter((p) => p.startsWith('transform.position'));
+    expect(positions()).toEqual(['transform.position']);
+    setSeparatePosition(l, true);
+    expect(positions()).toEqual(['transform.positionX', 'transform.positionY']);
+    expect(listLayerProps(l).filter((e) => e.path.startsWith('transform.position')).every((e) => !e.descriptor.hidden)).toBe(true);
+    const all = listLayerProps(l).map((e) => e.path);
+    expect(new Set(all).size).toBe(all.length);
+    setSeparatePosition(l, false);
+    expect(positions()).toEqual(['transform.position']);
   });
 
   it('records script overrides when visual edits touch generated layers', () => {

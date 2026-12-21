@@ -412,7 +412,7 @@ function SettingsDialog({ tab: initial, id = 'settings' }: { tab: SettingsTab; i
       <div className="row" style={{ alignItems: 'stretch', gap: 12, minHeight: 380 }}>
         <div className="col" style={{ width: 140, gap: 2, flexShrink: 0 }}>
           {(['general', 'ai', 'shortcuts', 'about'] as SettingsTab[]).map((t) => (
-            <button key={t} className={`list-item${t === tab ? ' selected' : ''}`} onClick={() => setTab(t)} style={{ border: 0, background: undefined, textAlign: 'left' }} data-testid={`settings-${t}`}>
+            <button key={t} className={`list-item${t === tab ? ' selected' : ''}`} onClick={() => setTab(t)} data-testid={`settings-${t}`}>
               {t === 'ai' ? 'AI providers' : t === 'general' ? 'General' : t === 'shortcuts' ? 'Shortcuts' : 'About'}
             </button>
           ))}

@@ -160,17 +160,11 @@ export interface PropEntry {
 export function listLayerProps(layer: Layer): PropEntry[] {
   const out: PropEntry[] = [];
   for (const d of TRANSFORM_PROPS) {
+    // A layer has either one position or separate X/Y tracks, never both.
+    const axis = d.key === 'positionX' || d.key === 'positionY';
+    if (axis ? !layer.separatePosition : d.key === 'position' && layer.separatePosition) continue;
     const prop = layer.transform[d.key];
-    if (!prop) continue;
-    if (d.key === 'position' && layer.separatePosition) continue;
-    out.push({ path: `transform.${d.key}`, prop, descriptor: d, group: 'Transform' });
-  }
-  if (layer.separatePosition) {
-    for (const k of ['positionX', 'positionY']) {
-      const prop = layer.transform[k];
-      const d = TRANSFORM_PROPS.find((x) => x.key === k);
-      if (prop && d) out.push({ path: `transform.${k}`, prop, descriptor: { ...d, hidden: false }, group: 'Transform' });
-    }
+    if (prop) out.push({ path: `transform.${d.key}`, prop, descriptor: axis ? { ...d, hidden: false } : d, group: 'Transform' });
   }
   for (const d of layerPropDescriptors(layer)) {
     const prop = layer.props[d.key];

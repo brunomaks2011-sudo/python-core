@@ -20,7 +20,7 @@ function visibleEntries(layer: Layer): PropEntry[] {
   const values: Record<string, PropValue> = {};
   for (const [k, p] of Object.entries(layer.props)) values[k] = p.value;
   return listLayerProps(layer).filter((e) => {
-    if (e.descriptor.hidden && !(layer.separatePosition && (e.path === 'transform.positionX' || e.path === 'transform.positionY'))) return false;
+    if (e.descriptor.hidden) return false;
     if (e.descriptor.type === 'code') return false;
     if (e.path.startsWith('props.') && e.descriptor.showIf && !e.descriptor.showIf(values)) return false;
     return true;

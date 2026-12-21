@@ -58,7 +58,7 @@ export function InspectorPanel() {
 /* ================================================================== layer */
 
 function visible(layer: Layer, e: PropEntry): boolean {
-  if (e.descriptor.hidden && !(layer.separatePosition && (e.path === 'transform.positionX' || e.path === 'transform.positionY'))) return false;
+  if (e.descriptor.hidden) return false;
   if (e.path.startsWith('props.') && e.descriptor.showIf) {
     const values: Record<string, PropValue> = {};
     for (const [k, p] of Object.entries(layer.props)) values[k] = p.value;
@@ -151,7 +151,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
             {layer.type === 'audio' || layer.type === 'video' ? <SwitchBtn on={!!layer.muted} label="Mute" onClick={() => A.setLayerFields(ids, { muted: !layer.muted }, 'Toggle mute')} /> : null}
           </div>
           <label>Label</label>
-          <div className="row" style={{ gap: 3 }}>
+          <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
             {LABEL_COLORS.map((c) => (
               <button key={c} className="swatch" title={c} style={{ background: c, width: 16, height: 16, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
             ))}

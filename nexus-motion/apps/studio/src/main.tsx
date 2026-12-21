@@ -15,8 +15,10 @@ import { projectService } from './services/project';
 import { scripts } from './services/scripts';
 import { platform } from './platform';
 import { ui } from './state/ui';
+import { exposeDevHandle } from './devtools';
 
 async function boot() {
+  exposeDevHandle();
   installKeyboard();
   createRoot(document.getElementById('root')!).render(<App />);
   engineHost.init().catch((err) => ui.toast('The GPU renderer could not start', 'error', { detail: `${(err as Error)?.message ?? err}. NEXUS MOTION needs WebGL2.`, ms: 15000 }));

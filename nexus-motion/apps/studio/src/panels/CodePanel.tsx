@@ -255,6 +255,9 @@ function StatusLine({ info }: { info: TabInfo }) {
 
 /* ------------------------------------------------------------------ editor */
 
+/** Below this the minimap costs more code than it helps. */
+const MINIMAP_MIN_WIDTH = 620;
+
 function EditorHost({ info }: { info: TabInfo }) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -262,7 +265,9 @@ function EditorHost({ info }: { info: TabInfo }) {
   const infoRef = useRef(info);
   infoRef.current = info;
   const syntaxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const commitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The edit waiting for its debounce; flushed early when the tab changes or unmounts. */
+  const pending = useRef<{ entry: ModelEntry; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const openedOnce = useRef(false);
 
   // load Monaco lazily (large bundle) and create the editor once
   useEffect(() => {
@@ -277,7 +282,7 @@ function EditorHost({ info }: { info: TabInfo }) {
         fontFamily: '"JetBrains Mono", ui-monospace, monospace',
         fontSize: 13,
         lineHeight: 20,
-        minimap: { enabled: true, scale: 1, renderCharacters: false },
+        minimap: { enabled: host.current.clientWidth >= MINIMAP_MIN_WIDTH, scale: 1, renderCharacters: false },
         scrollBeyondLastLine: false,
         tabSize: 2,
         smoothScrolling: true,
@@ -289,11 +294,13 @@ function EditorHost({ info }: { info: TabInfo }) {
       });
       e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => window.dispatchEvent(new CustomEvent('nexus:run-tab', { detail: infoRef.current.id })));
       e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => void import('../services/commands').then(({ run }) => run('file.save')));
+      e.onDidLayoutChange((l) => e.updateOptions({ minimap: { enabled: l.width >= MINIMAP_MIN_WIDTH } }));
       editorRef.current = e;
       setLoaded(true);
     });
     return () => {
       disposed = true;
+      flushPending();
       const e = editorRef.current;
       if (e) {
         const cur = [...models.entries()].find(([, v]) => v.model === e.getModel());
@@ -309,6 +316,7 @@ function EditorHost({ info }: { info: TabInfo }) {
     const e = editorRef.current;
     const m = monacoNS;
     if (!e || !m) return;
+    flushPending();
     const prev = [...models.values()].find((v) => v.model === e.getModel());
     if (prev) prev.view = e.saveViewState();
     let entry = models.get(info.id);
@@ -330,7 +338,9 @@ function EditorHost({ info }: { info: TabInfo }) {
     void import('../code/monaco').then(({ applyTypings }) => applyTypings(info.typings));
     e.setModel(entry.model);
     if (entry.view) e.restoreViewState(entry.view);
-    e.focus();
+    // Take focus when the user switches tabs, but not at startup: Space should play.
+    if (openedOnce.current) e.focus();
+    openedOnce.current = true;
     checkSyntax(entry);
   }, [info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -399,14 +409,22 @@ function EditorHost({ info }: { info: TabInfo }) {
       entry.dirty = true;
       return;
     }
-    clearTimeout(commitTimer.current);
-    commitTimer.current = setTimeout(() => flushCommit(entry), id.startsWith('prop:') ? 300 : 250);
+    if (pending.current && pending.current.entry !== entry) flushPending();
+    clearTimeout(pending.current?.timer);
+    pending.current = { entry, timer: setTimeout(() => flushCommit(entry), id.startsWith('prop:') ? 300 : 250) };
     clearTimeout(syntaxTimer.current);
     syntaxTimer.current = setTimeout(() => checkSyntax(entry), 500);
   }
 
+  function flushPending() {
+    if (pending.current) flushCommit(pending.current.entry);
+  }
+
   function flushCommit(entry: ModelEntry) {
-    clearTimeout(commitTimer.current);
+    if (pending.current?.entry === entry) {
+      clearTimeout(pending.current.timer);
+      pending.current = null;
+    }
     const id = [...models.entries()].find(([, v]) => v === entry)?.[0];
     if (!id) return;
     const text = entry.model.getValue();

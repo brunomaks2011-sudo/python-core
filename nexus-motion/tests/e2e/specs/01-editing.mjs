@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { near, nearAll } from '../lib.mjs';
+
+export default {
+  name: 'editing',
+  tests: {
+    'opens with a rendered starter scene and all panels': async (app) => {
+      await app.time(2);
+      assert.ok((await app.coverage()) > 0.01, 'the starter scene draws something');
+      const panels = await app.page.locator('[data-panel]').evaluateAll((els) => els.map((e) => e.dataset.panel));
+      for (const p of ['project', 'viewer', 'code', 'inspector', 'timeline']) assert.ok(panels.includes(p), `panel ${p}`);
+      // the dock must fit the window exactly
+      const right = await app.page.locator('[data-panel=inspector]').evaluate((e) => e.getBoundingClientRect().right);
+      assert.ok(right <= 1600 && right > 1580, `inspector ends at ${right}`);
+      await app.shot('01-starter');
+    },
+
+    'draws, moves, undoes and redoes a rectangle': async (app) => {
+      await app.blank();
+      await app.page.click('[data-tool=rect]');
+      await app.dragInViewer([200, 150], [500, 350]);
+      const [shape] = await app.layers();
+      assert.equal(shape.type, 'shape');
+      let l = await app.layer(shape.name);
+      nearAll(l.transform.position.value, [350, 250], 3, 'position');
+      const px = await app.sample([[350, 250], [900, 600]]);
+      assert.notDeepEqual(px[0], px[1], 'the rectangle is visible');
+
+      await app.page.keyboard.press('v');
+      await app.dragInViewer([350, 250], [650, 400]);
+      l = await app.layer(shape.name);
+      nearAll(l.transform.position.value, [650, 400], 4, 'moved position');
+
+      await app.page.keyboard.press('Control+z');
+      nearAll((await app.layer(shape.name)).transform.position.value, [350, 250], 3, 'after undo');
+      await app.page.keyboard.press('Control+Shift+Z');
+      nearAll((await app.layer(shape.name)).transform.position.value, [650, 400], 4, 'after redo');
+      await app.page.keyboard.press('Control+z');
+      await app.page.keyboard.press('Control+z');
+      assert.equal((await app.layers()).length, 0, 'undo removes the layer');
+    },
+
+    'scales with a corner handle and rotates with the knob': async (app) => {
+      await app.blank();
+      await app.studio((s) => s.actions.addLayer('shape', { name: 'Box', transform: { position: [640, 360] }, props: { shape: 'rect', size: [200, 200], fill: '#ff0000' } }));
+      await app.select('Box');
+      await app.dragInViewer([740, 460], [840, 560]);
+      const l = await app.layer('Box');
+      assert.ok(l.transform.scale.value[0] > 1.3, `scaled up (${l.transform.scale.value})`);
+      const reach = 100 * l.transform.scale.value[1];
+      const knob = await app.page.evaluate(() => {
+        const el = document.querySelector('[data-handle^="rotate:"]');
+        const b = el?.getBoundingClientRect();
+        return b && [b.x + b.width / 2, b.y + b.height / 2];
+      });
+      assert.ok(knob, 'rotation knob is shown');
+      await app.drag(knob, await app.toPage([640 + reach + 80, 360]));
+      near((await app.layer('Box')).transform.rotation.value, 90, 4, 'rotation');
+    },
+
+    'moves the anchor point with its own tool, without moving the layer': async (app) => {
+      await app.blank();
+      await app.studio((s) => s.actions.addLayer('shape', { name: 'Box', transform: { position: [640, 360] }, props: { shape: 'rect', size: [200, 200], fill: '#ff0000' } }));
+      await app.select('Box');
+      await app.page.locator('[data-panel=viewer] .viewer-stage, [data-panel=viewer]').first().hover();
+      await app.page.keyboard.press('y');
+      const before = await app.sample([[560, 280], [720, 440], [500, 200]]);
+      await app.dragInViewer([640, 360], [543, 262]);
+      const l = await app.layer('Box');
+      nearAll(l.transform.anchor.value, [-100, -100], 1, 'the anchor snaps to the corner');
+      nearAll(l.transform.position.value, [540, 260], 1, 'the position follows the anchor');
+      assert.deepEqual(await app.sample([[560, 280], [720, 440], [500, 200]]), before, 'the picture does not change');
+      await app.page.keyboard.press('Control+z');
+      nearAll((await app.layer('Box')).transform.anchor.value, [0, 0], 0.01, 'one undo step');
+    },
+
+    'animates with the stopwatch and interpolates between keyframes': async (app) => {
+      await app.blank();
+      await app.studio((s) => s.actions.addLayer('shape', { name: 'Ball', transform: { position: [100, 360] }, props: { shape: 'ellipse', size: [80, 80], fill: '#00ff00' } }));
+      await app.select('Ball');
+      const row = app.page.locator('[data-panel=inspector] [data-prop="transform.position"]');
+      await row.locator('.stopwatch').click();
+      await app.time(2);
+      await app.dragInViewer([100, 360], [900, 360]);
+      const l = await app.layer('Ball');
+      assert.equal(l.transform.position.keyframes.length, 2, 'moving at another time adds a keyframe');
+      await app.time(1);
+      const [mid] = await app.sample([[500, 360]]);
+      assert.ok(mid[1] > 200 && mid[0] < 80, `the ball is half way at 1 s (${mid})`);
+    },
+
+    'duplicates, reorders, groups and deletes from the keyboard': async (app) => {
+      await app.blank();
+      await app.studio((s) => {
+        s.actions.addLayer('solid', { name: 'A' });
+        s.actions.addLayer('solid', { name: 'B' });
+      });
+      await app.select('A');
+      await app.page.locator('[data-panel=timeline]').hover();
+      await app.page.keyboard.press('Control+d');
+      assert.equal((await app.layers()).length, 3);
+      await app.page.keyboard.press('Control+a');
+      await app.page.keyboard.press('Control+g');
+      const names = (await app.layers()).map((l) => l.type);
+      assert.ok(names.includes('group'), `group created (${names})`);
+      await app.page.keyboard.press('Control+a');
+      await app.page.keyboard.press('Delete');
+      assert.equal((await app.layers()).length, 0);
+    },
+
+    'opens menus, the command palette and settings': async (app) => {
+      await app.page.click('[data-menu=layer]');
+      await app.page.waitForSelector('.menu .menu-item');
+      await app.page.keyboard.press('Escape');
+      await app.page.locator('[data-panel=viewer]').hover();
+      await app.page.keyboard.press('Control+k');
+      await app.page.waitForSelector('[data-testid=palette]');
+      await app.page.keyboard.type('new solid');
+      await app.page.keyboard.press('Enter');
+      await app.waitFor((s) => s.editor.comp().layers.some((l) => l.type === 'solid'), null, 'the palette to run New Solid');
+      // from inside the code editor the palette is Ctrl+Shift+P (Ctrl+K starts editor chords)
+      await app.page.click('[data-testid=code-editor] .view-lines');
+      await app.page.keyboard.press('Control+Shift+P');
+      await app.page.waitForSelector('[data-testid=palette]');
+      await app.page.keyboard.press('Escape');
+      await app.studio((s) => s.run('file.settings'));
+      await app.page.waitForSelector('[data-testid=dialog-settings]');
+      await app.shot('01-settings');
+    },
+  },
+};

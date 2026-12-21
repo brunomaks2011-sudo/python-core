@@ -128,8 +128,7 @@ register([
 
   // Composition
   { id: 'comp.new', label: 'New Composition…', category: 'Composition', shortcut: 'Mod+N', run: () => ui.open({ id: 'new-comp' }) },
-  { id: 'comp.settings', label: 'Composition Settings…', category: 'Composition', shortcut: 'Mod+K Mod+S', run: () => ui.open({ id: 'comp-settings', compId: editor.comp()!.id }), enabled: hasComp },
-  { id: 'comp.settings2', label: 'Composition Settings…', category: 'Composition', shortcut: 'Mod+Shift+K', run: () => ui.open({ id: 'comp-settings', compId: editor.comp()!.id }), enabled: hasComp },
+  { id: 'comp.settings', label: 'Composition Settings…', category: 'Composition', shortcut: 'Mod+Shift+K', run: () => ui.open({ id: 'comp-settings', compId: editor.comp()!.id }), enabled: hasComp },
   { id: 'comp.duplicate', label: 'Duplicate Composition', category: 'Composition', run: () => void A.duplicateComposition(editor.comp()!.id), enabled: hasComp },
   { id: 'comp.workAreaStart', label: 'Set Work Area Start to Playhead', category: 'Composition', shortcut: 'B', run: () => A.setWorkArea(editor.time(), editor.comp()!.workArea[1]), enabled: hasComp },
   { id: 'comp.workAreaEnd', label: 'Set Work Area End to Playhead', category: 'Composition', shortcut: 'N', run: () => A.setWorkArea(editor.comp()!.workArea[0], editor.time() + 1 / editor.comp()!.fps), enabled: hasComp },
@@ -149,19 +148,8 @@ register([
   addLayerCmd('camera', 'Camera', 'Mod+Alt+Shift+C'),
   addLayerCmd('particles', 'Particle Emitter'),
   addLayerCmd('shader', 'Shader (GLSL)'),
-  {
-    id: 'layer.new.scene3d',
-    label: '3D Scene',
-    category: 'Layer ▸ New',
-    run: () =>
-      void A.addLayer('scene3d', {
-        name: '3D Scene',
-        mutate: (l) => {
-          l.objects = [];
-        },
-      }),
-    enabled: hasComp,
-  },
+  { id: 'layer.new.scene3d', label: '3D Scene', category: 'Layer ▸ New', run: () => void A.addScene3D('box'), enabled: hasComp },
+  { id: 'layer.new.text3d', label: '3D Text', category: 'Layer ▸ New', run: () => void A.addScene3D('text3d'), enabled: hasComp },
   addLayerCmd('group', 'Group'),
   { id: 'layer.group', label: 'Group Layers', category: 'Layer', shortcut: 'Mod+G', run: () => void A.groupLayers(), enabled: hasLayers },
   { id: 'layer.ungroup', label: 'Ungroup', category: 'Layer', shortcut: 'Mod+Shift+G', run: () => selectedLayer()?.type === 'group' && A.ungroup(selectedLayer()!.id), enabled: () => selectedLayer()?.type === 'group' },
@@ -210,6 +198,7 @@ register([
   { id: 'tool.hand', label: 'Hand Tool', category: 'Tools', shortcut: 'H', run: () => setTool('hand') },
   { id: 'tool.zoom', label: 'Zoom Tool', category: 'Tools', shortcut: 'Z', run: () => setTool('zoom') },
   { id: 'tool.rotate', label: 'Rotation Tool', category: 'Tools', shortcut: 'W', run: () => setTool('rotate') },
+  { id: 'tool.anchor', label: 'Anchor Point Tool', category: 'Tools', shortcut: 'Y', run: () => setTool('anchor') },
   { id: 'tool.rect', label: 'Rectangle Tool', category: 'Tools', shortcut: 'Q', run: () => setTool(useEditor.getState().tool === 'rect' ? 'ellipse' : useEditor.getState().tool === 'ellipse' ? 'star' : 'rect') },
   { id: 'tool.pen', label: 'Pen Tool', category: 'Tools', shortcut: 'G', run: () => setTool('pen') },
   { id: 'tool.text', label: 'Text Tool', category: 'Tools', shortcut: 'T', run: () => setTool('text') },

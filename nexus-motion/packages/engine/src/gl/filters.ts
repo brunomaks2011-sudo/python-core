@@ -50,7 +50,10 @@ export class ShaderFilter extends Filter {
     for (const [k, d] of Object.entries(spec)) uniforms[k] = { type: d.type, value: Array.isArray(d.value) ? new Float32Array(d.value) : d.value };
     super({
       glProgram: glProgram(fragment, opts.name),
-      resources: { nx: uniforms, ...(opts.textures ?? {}) },
+      // An empty uniform group must not be created: Pixi derives its cache id from the
+      // uniform names, and the empty string collides with ids of other resources, which
+      // makes it upload the wrong group and throw mid-render.
+      resources: { ...(Object.keys(uniforms).length ? { nx: uniforms } : {}), ...(opts.textures ?? {}) },
       padding: opts.padding ?? 0,
       resolution: 'inherit',
       blendRequired: opts.blendRequired ?? false,

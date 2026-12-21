@@ -132,6 +132,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
           cmd('layer.new.particles'),
           cmd('layer.new.shader'),
           cmd('layer.new.scene3d'),
+          cmd('layer.new.text3d'),
         ],
       },
       SEP,
@@ -189,7 +190,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       cmd('view.timelineZoomOut'),
       cmd('view.timelineFit'),
       SEP,
-      { label: 'Tools', submenu: [cmd('tool.select'), cmd('tool.hand'), cmd('tool.zoom'), cmd('tool.rotate'), cmd('tool.rect'), cmd('tool.pen'), cmd('tool.text'), cmd('tool.orbit')] },
+      { label: 'Tools', submenu: [cmd('tool.select'), cmd('tool.hand'), cmd('tool.zoom'), cmd('tool.rotate'), cmd('tool.anchor'), cmd('tool.rect'), cmd('tool.pen'), cmd('tool.text'), cmd('tool.orbit')] },
       SEP,
       cmd('play.toggle'),
       cmd('play.loop'),
@@ -320,6 +321,11 @@ function StatusBar() {
 
 /* ------------------------------------------------------------------ app */
 
+/** Panels draw their own context menus; text fields and the code editor keep the native one. */
+function blockNativeMenu(e: React.MouseEvent) {
+  if (!(e.target as HTMLElement).closest('input, textarea, [contenteditable=true], .monaco-editor')) e.preventDefault();
+}
+
 export function App() {
   const [ready, setReady] = useState(false);
   const onReady = (e: DockviewReadyEvent) => {
@@ -336,7 +342,7 @@ export function App() {
   );
 
   return (
-    <div className="app" data-ready={ready ? 'true' : 'false'} onContextMenu={(e) => e.preventDefault()}>
+    <div className="app" data-ready={ready ? 'true' : undefined} onContextMenu={blockNativeMenu}>
       <TitleBar />
       <main className="workspace">
         <DockviewReact className="dockview-theme-nexus" theme={THEME} components={COMPONENTS} onReady={onReady} disableFloatingGroups={false} />

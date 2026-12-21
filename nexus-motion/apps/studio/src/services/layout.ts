@@ -15,7 +15,7 @@ export const PANEL_TITLES: Record<string, string> = {
   history: 'History',
 };
 
-const LAYOUT_KEY = 'layout.v1';
+const LAYOUT_KEY = 'layout.v2';
 let api: DockviewApi | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -39,10 +39,17 @@ function buildDefault() {
   add('history', { position: { referencePanel: 'timeline' }, inactive: true });
   const w = api.width || window.innerWidth;
   const h = api.height || window.innerHeight;
-  api.getPanel('timeline')?.group.api.setSize({ height: Math.round(Math.max(240, h * 0.36)) });
-  api.getPanel('project')?.group.api.setSize({ width: Math.round(Math.max(220, Math.min(300, w * 0.17))) });
-  api.getPanel('inspector')?.group.api.setSize({ width: Math.round(Math.max(280, Math.min(360, w * 0.21))) });
-  api.getPanel('code')?.group.api.setSize({ width: Math.round(Math.max(340, w * 0.27)) });
+  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)));
+  const project = clamp(w * 0.15, 210, 280);
+  const code = clamp(w * 0.25, 340, 560);
+  const inspector = clamp(w * 0.19, 280, 340);
+  api.getPanel('timeline')?.group.api.setSize({ height: clamp(h * 0.36, 220, 420) });
+  // A column takes the space it needs from the one to its right, so size them left to
+  // right; the inspector ends up with exactly what is left.
+  const viewer = Math.max(320, w - project - code - inspector - 12);
+  api.getPanel('project')?.group.api.setSize({ width: project });
+  api.getPanel('viewer')?.group.api.setSize({ width: viewer });
+  api.getPanel('code')?.group.api.setSize({ width: code });
   api.getPanel('viewer')?.api.setActive();
 }
 

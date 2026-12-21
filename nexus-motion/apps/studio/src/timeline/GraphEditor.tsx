@@ -3,10 +3,11 @@
  * dimension), keyframe dragging in time and value, bezier easing handles, marquee
  * selection, auto-fit or free value zoom, and a normalized view for comparing curves.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   dimensionsOf,
   easingLabel,
+  easingToBezier,
   evaluateProp,
   findLayer,
   getPropDescriptor,
@@ -46,7 +47,7 @@ interface Curve {
   colors: string[];
   editable: boolean;
   /** Per-dimension min/max over the keyframed span (normalized view). */
-  range: Array<[number, number]>;
+  range: Range[];
 }
 
 interface KeyHit {
@@ -78,10 +79,14 @@ const layerT = (l: Layer, compT: number) => (compT - l.startTime) / (l.stretch |
 const compT = (l: Layer, layerTime: number) => l.startTime + layerTime * (l.stretch || 1);
 
 function bezierOf(e: Easing | undefined): { x1: number; y1: number; x2: number; y2: number } | null {
-  if (!e || e.type === 'linear') return { x1: 1 / 3, y1: 1 / 3, x2: 2 / 3, y2: 2 / 3 };
-  if (e.type === 'bezier') return { x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2 };
-  return null;
+  const b = easingToBezier(e);
+  return b && { x1: b[0], y1: b[1], x2: b[2], y2: b[3] };
 }
+
+type Range = [number, number];
+
+/** Curves whose value spans differ this much are unreadable on one shared axis. */
+const NORMALIZE_RATIO = 20;
 
 function numbersToValue(type: ValueType, nums: number[], like: PropValue): PropValue {
   if (type === 'number' || type === 'angle' || type === 'percent') return nums[0];
@@ -93,9 +98,16 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
   const selection = useEditor((s) => s.selection);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<[number, number] | null>(null);
-  const [normalized, setNormalized] = useState(false);
+  /** null = decide from the curves; the toolbar button overrides it. */
+  const [normalizeMode, setNormalizeMode] = useState<boolean | null>(null);
   const [marquee, setMarquee] = useState<[number, number, number, number] | null>(null);
   const drag = useRef<Drag | null>(null);
+  /**
+   * Scale held still during a drag. Without it the auto-fit range follows the value being
+   * dragged and feeds back into the drag, so the key runs away from the pointer.
+   */
+  const frozen = useRef<{ view: Range; ranges: Map<string, Range[]> } | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
   const hits = useRef<{ keys: KeyHit[]; handles: HandleHit[] }>({ keys: [], handles: [] });
 
   /* ---------------------------------------------------------- which curves */
@@ -150,6 +162,16 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
     return out.slice(0, 12);
   }, [comp, selection.props, selection.layers, rows]);
 
+  const autoNormalize = useMemo(() => {
+    if (curves.length < 2) return false;
+    const spans = curves.map((c) => Math.max(...c.range.map(([a, b]) => b - a))).filter((v) => v > 1e-9);
+    return spans.length > 1 && Math.max(...spans) / Math.min(...spans) > NORMALIZE_RATIO;
+  }, [curves]);
+  const normalizedNow = normalizeMode ?? autoNormalize;
+  const lastNormalized = useRef(normalizedNow);
+  if (!frozen.current) lastNormalized.current = normalizedNow;
+  const normalized = lastNormalized.current;
+
   const selKeys = useMemo(() => new Set(selection.keys), [selection.keys]);
   const plotH = Math.max(10, height - PAD_T - PAD_B);
 
@@ -166,18 +188,24 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
     });
   }, [curves, width, scale.pxPerSec, scale.scrollX]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const rangeOf = (c: Curve, d: number): Range => {
+    const [a, b] = frozen.current?.ranges.get(c.id)?.[d] ?? c.range[d] ?? [0, 1];
+    if (b - a > 1e-9) return [a, b];
+    const m = Math.max(1, Math.abs(a)) / 2; // a flat curve sits mid-height with room to drag
+    return [a - m, a + m];
+  };
   const norm = (c: Curve, d: number, v: number) => {
     if (!normalized) return v;
-    const [a, b] = c.range[d] ?? [0, 1];
-    return b - a < 1e-9 ? 0.5 : (v - a) / (b - a);
+    const [a, b] = rangeOf(c, d);
+    return (v - a) / (b - a);
   };
   const denorm = (c: Curve, d: number, n: number) => {
     if (!normalized) return n;
-    const [a, b] = c.range[d] ?? [0, 1];
-    return b - a < 1e-9 ? a : a + n * (b - a);
+    const [a, b] = rangeOf(c, d);
+    return a + n * (b - a);
   };
 
-  const autoRange = useMemo<[number, number]>(() => {
+  const autoRange = useMemo<Range>(() => {
     if (normalized) return [-0.1, 1.1];
     let lo = Infinity;
     let hi = -Infinity;
@@ -194,11 +222,15 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
     const pad = (hi - lo) * 0.12;
     return [lo - pad, hi + pad];
   }, [samples, normalized]);
-  const [v0, v1] = view ?? autoRange;
+  const [v0, v1] = frozen.current?.view ?? view ?? autoRange;
   const valToY = (v: number) => PAD_T + plotH - ((v - v0) / (v1 - v0)) * plotH;
   const yToVal = (y: number) => v0 + ((PAD_T + plotH - y) / plotH) * (v1 - v0);
 
   useEffect(() => setView(null), [curves.length, normalized]);
+
+  const freeze = () => {
+    frozen.current = { view: [v0, v1], ranges: new Map(curves.map((c) => [c.id, c.range])) };
+  };
 
   /* ---------------------------------------------------------- draw */
   useEffect(() => {
@@ -397,6 +429,7 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
       const c = curves[h.curve];
       const kf = c.prop.keyframes![h.seg];
       doc.begin('Edit easing');
+      freeze();
       drag.current = { kind: 'handle', h, base: kf.easing ?? { type: 'linear' } };
       return;
     }
@@ -424,6 +457,7 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
         })
         .filter((b): b is NonNullable<typeof b> => !!b);
       doc.begin(base.length > 1 ? 'Edit keyframes' : 'Edit keyframe');
+      freeze();
       drag.current = { kind: 'keys', x0: x, y0: y, dim: k.dim, curve: k.curve, base, axis: null, moved: false };
       return;
     }
@@ -524,6 +558,10 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
+    if (frozen.current) {
+      frozen.current = null;
+      rerender();
+    }
     if (!d) return;
     if (d.kind === 'keys') {
       if (d.moved) doc.commit();
@@ -617,7 +655,7 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
             Hold
           </button>
           <span style={{ width: 8 }} />
-          <button className={`btn small ghost${normalized ? ' primary' : ''}`} onClick={() => setNormalized(!normalized)} title="Normalize each curve to 0–100%">
+          <button className={`btn small ghost${normalized ? ' on' : ''}`} onClick={() => setNormalizeMode(!normalized)} title="Scale every curve to 0–100% of its own range, to compare properties with different units">
             Normalize
           </button>
           <button className="btn small ghost" onClick={() => setView(null)} title="Fit curves vertically">

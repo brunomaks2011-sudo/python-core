@@ -25,24 +25,37 @@ type Pending = {
 
 type Payload<T extends WorkerRequest['type']> = Omit<Extract<WorkerRequest, { type: T }>, 'id'>;
 
+/** A sandbox that has not reported in after this long is treated as crashed. */
+const START_TIMEOUT_MS = 30_000;
+
 export class WorkerChannel {
   private worker: Worker | null;
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private dead = false;
+  /**
+   * Settles once the worker has started, or once it is known that it never will. It always
+   * settles: callers wait on it, and `request` reports the failure if the worker is gone.
+   */
   readonly ready: Promise<void>;
+  private markReady!: () => void;
 
   constructor(
     create: WorkerFactory,
     private readonly onCrash?: (reason: string) => void,
   ) {
     this.worker = create();
-    let markReady!: () => void;
-    this.ready = new Promise((r) => (markReady = r));
+    const startTimer = setTimeout(() => this.fail('Sandbox worker did not start'), START_TIMEOUT_MS);
+    this.ready = new Promise((resolve) => {
+      this.markReady = () => {
+        clearTimeout(startTimer);
+        resolve();
+      };
+    });
     this.worker.addEventListener('message', (ev: MessageEvent<WorkerResponse>) => {
       const msg = ev.data;
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'ready') markReady();
+      if (msg.type === 'ready') this.markReady();
       else if (msg.type === 'log') {
         const p = this.pending.get(msg.id);
         if (!p) return;
@@ -115,6 +128,7 @@ export class WorkerChannel {
     this.dead = true;
     this.worker?.terminate();
     this.worker = null;
+    this.markReady();
     for (const [id, p] of [...this.pending]) this.finish(id, { ok: false, error: { message: `Sandbox stopped (${reason})` }, logs: p.logs, durationMs: performance.now() - p.started });
   }
 }

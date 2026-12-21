@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easingFunction, easingToString, evaluateEasing, listEasingNames, parseEasing, springEasing } from '../src';
+import { easingFunction, easingToBezier, easingToString, evaluateEasing, listEasingNames, parseEasing, springEasing } from '../src';
 
 describe('easing', () => {
   it('every named easing starts at 0 and ends at 1', () => {
@@ -43,6 +43,26 @@ describe('easing', () => {
     // overdamped never overshoots
     const od = springEasing(100, 60, 1);
     for (let i = 0; i <= 100; i++) expect(od(i / 100)).toBeLessThanOrEqual(1.0001);
+  });
+
+  it('gives named easings a bezier form that follows the original curve', () => {
+    const exact = ['easeInQuad', 'easeOutQuad', 'easeInCubic', 'easeOutCubic', 'easeInBack', 'easeOutBack', 'material', 'linear'];
+    let checked = 0;
+    for (const name of listEasingNames()) {
+      const b = easingToBezier({ type: 'named', name });
+      if (!b) continue;
+      checked++;
+      const fn = easingFunction({ type: 'named', name });
+      const bz = easingFunction({ type: 'bezier', x1: b[0], y1: b[1], x2: b[2], y2: b[3] });
+      let worst = 0;
+      for (let i = 0; i <= 100; i++) worst = Math.max(worst, Math.abs(fn(i / 100) - bz(i / 100)));
+      expect(worst, name).toBeLessThan(exact.includes(name) ? 0.002 : 0.09);
+    }
+    expect(checked).toBeGreaterThan(30);
+    expect(easingToBezier({ type: 'hold' })).toBeNull();
+    expect(easingToBezier({ type: 'named', name: 'easeOutBounce' })).toBeNull();
+    expect(easingToBezier({ type: 'named', name: 'springWobbly' })).toBeNull();
+    expect(easingToBezier({ type: 'named', name: 'easeOut' })).toEqual(easingToBezier({ type: 'named', name: 'easeOutCubic' }));
   });
 
   it('round-trips through the compact string form', () => {

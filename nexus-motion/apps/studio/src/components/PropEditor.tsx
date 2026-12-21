@@ -126,7 +126,7 @@ export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact
 
   return (
     <>
-      <div className="prop-row" title={d.description}>
+      <div className="prop-row" title={d.description} data-prop={path}>
         {animatable ? (
           <button className={`stopwatch${animated ? ' on' : ''}`} title={animated ? 'Stop animating (keeps current value)' : 'Animate this property (keyframe at playhead)'} onClick={() => A.toggleStopwatch(layer.id, path)}>
             <Timer />

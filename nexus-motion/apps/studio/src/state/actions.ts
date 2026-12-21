@@ -252,6 +252,23 @@ export function addLayer(type: LayerType, opts: AddLayerOptions = {}): string | 
   return layer.id;
 }
 
+/** A 3D scene that shows something straight away: one lit object, ready to edit or animate. */
+export function addScene3D(starter: 'box' | 'text3d'): string | null {
+  const name = starter === 'text3d' ? '3D Text' : '3D Scene';
+  return addLayer('scene3d', {
+    name,
+    mutate: (l) => {
+      l.objects = [
+        starter === 'text3d'
+          ? createObject3D('text3d', { rotation: [0, -18, 0], metalness: 0.4 }, 'Text')
+          : createObject3D('box', { rotation: [18, 32, 0] }, 'Box'),
+        createObject3D('directionalLight', { position: [3, 5, 4] }, 'Key Light'),
+        createObject3D('pointLight', { position: [-4, 1.5, 3], color: '#7C4DFF', intensity: 20, castShadow: false }, 'Rim Light'),
+      ];
+    },
+  });
+}
+
 /** Layer for an imported asset (image/video/audio/3D model). */
 export function addAssetLayer(assetId: string, opts: { time?: number; index?: number; compId?: string } = {}): string | null {
   const asset = doc.project.assets.find((a) => a.id === assetId);

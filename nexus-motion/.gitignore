@@ -9,3 +9,5 @@ test-results/
 playwright-report/
 .DS_Store
 tests/harness/out/
+
+tests/e2e/output/

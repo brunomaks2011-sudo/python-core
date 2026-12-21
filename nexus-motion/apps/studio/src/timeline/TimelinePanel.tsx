@@ -13,6 +13,7 @@ import {
   isAnimated,
   isAnimatableDescriptor,
   layerKeyframeTimes,
+  listLayerProps,
   type Composition,
   type Layer,
 } from '@nexus/core';
@@ -24,6 +25,7 @@ import { engineHost } from '../services/engineHost';
 import { run } from '../services/commands';
 import { importFiles } from '../services/assets';
 import { openMenu, cmd, SEP } from '../components/Menu';
+import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { LAYER_ICONS } from '../components/icons';
 import { ValueEditor, displayValue, propEditHandler } from '../components/PropEditor';
 import { buildRows, ROW_H, rowKeyTimes, timeToX, xToTime, type Row, type TimeScale } from './model';
@@ -44,8 +46,10 @@ export function TimelinePanel() {
 
 type TrackDrag =
   | { kind: 'scrub' }
-  | { kind: 'keys'; startX: number; keys: string[]; lastDelta: number }
-  | { kind: 'layer'; mode: 'move' | 'in' | 'out'; startX: number; ids: string[]; lastDelta: number }
+  // `edges` (times that may snap) and `targets` are captured when the drag starts: the
+  // document changes underneath the drag, so reading them later would snap to moved copies.
+  | { kind: 'keys'; startX: number; keys: string[]; lastDelta: number; edges: number[]; targets: number[] }
+  | { kind: 'layer'; mode: 'move' | 'in' | 'out'; startX: number; ids: string[]; lastDelta: number; edges: number[]; targets: number[] }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; additive: boolean }
   | { kind: 'workarea'; mode: 'start' | 'end' | 'move'; startX: number; wa: [number, number] }
   | { kind: 'marker'; id: string; startX: number; t0: number }
@@ -58,7 +62,9 @@ function Timeline({ comp }: { comp: Composition }) {
   const [filter, setFilter] = useState('');
   const [animatedOnly, setAnimatedOnly] = useState(false);
   const [leftW, setLeftW] = useState(340);
+  const root = useRef<HTMLDivElement>(null);
   const trackHost = useRef<HTMLDivElement>(null);
+  useBlockBrowserWheelZoom(root);
   const trackCanvas = useRef<HTMLCanvasElement>(null);
   const rulerCanvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<[number, number]>([600, 200]);
@@ -154,29 +160,46 @@ function Timeline({ comp }: { comp: Composition }) {
 
   /* ------------------------------------------------------------ helpers */
 
-  const snapTimes = () => {
+  const quantize = (t: number) => Math.round(t * comp.fps) / comp.fps;
+  /** Times worth snapping to, without the keyframes and layers being dragged. */
+  const snapTargets = (skip: { keys?: Set<string>; layers?: Set<string> } = {}): number[] => {
     const ts: number[] = [editor.time(), 0, comp.duration, comp.workArea[0], comp.workArea[1], ...comp.markers.map((m) => m.time)];
-    for (const l of comp.layers) ts.push(l.inPoint, l.outPoint, ...layerKeyframeTimes(l));
+    for (const l of comp.layers) {
+      if (skip.layers?.has(l.id)) continue;
+      ts.push(l.inPoint, l.outPoint);
+      for (const en of listLayerProps(l)) for (const k of rowKeyTimes(l, en.prop)) if (!skip.keys?.has(A.keyId(l.id, en.path, k.id))) ts.push(k.t);
+    }
     return ts;
   };
-  const snap = (t: number, exclude: Set<number> = new Set()): number => {
-    if (!tl.snapping) {
-      setSnapX(null);
-      return Math.round(t * comp.fps) / comp.fps;
-    }
-    const thr = 6 / pxPerSec;
-    let best = t;
-    let bestD = thr;
-    for (const s of snapTimes()) {
-      if (exclude.has(s)) continue;
-      const d = Math.abs(s - t);
-      if (d < bestD) {
-        bestD = d;
-        best = s;
+  /** Drag distance in seconds: whole frames, or exactly onto a target when an edge is close. */
+  const snapDelta = (edges: number[], raw: number, targets: number[]): number => {
+    let best: { delta: number; at: number } | null = null;
+    if (tl.snapping) {
+      let dist = 6 / pxPerSec;
+      for (const e of edges) {
+        for (const t of targets) {
+          const d = Math.abs(e + raw - t);
+          if (d < dist) {
+            dist = d;
+            best = { delta: t - e, at: t };
+          }
+        }
       }
     }
-    setSnapX(best !== t ? timeToX(scale, best) : null);
-    return best !== t ? best : Math.round(t * comp.fps) / comp.fps;
+    setSnapX(best ? timeToX(scale, best.at) : null);
+    if (best) return best.delta;
+    return edges.length ? quantize(edges[0] + raw) - edges[0] : quantize(raw);
+  };
+  /** Comp times of keyframes, the grabbed one first so it leads frame rounding. */
+  const keyEdges = (keys: string[], grabbed?: string): number[] => {
+    const out: number[] = [];
+    for (const k of grabbed ? [grabbed, ...keys.filter((q) => q !== grabbed)] : keys) {
+      const { layerId, path, kfId } = A.parseKeyId(k);
+      const l = comp.layers.find((q) => q.id === layerId);
+      const kf = l && getProp(l, path)?.keyframes?.find((q) => q.id === kfId);
+      if (l && kf) out.push(l.startTime + kf.time * (l.stretch || 1));
+    }
+    return out;
   };
   const rowAt = (y: number): Row | undefined => rows[Math.floor((y + scrollY) / ROW_H)];
   const keyAt = (row: Row | undefined, x: number): string | null => {
@@ -318,7 +341,7 @@ function Timeline({ comp }: { comp: Composition }) {
         return;
       }
       doc.begin(keys.length > 1 ? 'Move keyframes' : 'Move keyframe');
-      drag.current = { kind: 'keys', startX: x, keys, lastDelta: 0 };
+      drag.current = { kind: 'keys', startX: x, keys, lastDelta: 0, edges: keyEdges(keys, key), targets: snapTargets({ keys: new Set(keys) }) };
       return;
     }
     if (row?.kind === 'layer') {
@@ -339,7 +362,7 @@ function Timeline({ comp }: { comp: Composition }) {
         const mode = Math.abs(x - x0) < 6 ? 'in' : Math.abs(x - x1) < 6 ? 'out' : 'move';
         const ids = mode === 'move' && selLayers.has(L.id) ? selection.layers.filter((id) => !comp.layers.find((l) => l.id === id)?.locked) : [L.id];
         doc.begin(mode === 'move' ? 'Move layer in time' : 'Trim layer');
-        drag.current = { kind: 'layer', mode, startX: x, ids, lastDelta: 0 };
+        drag.current = { kind: 'layer', mode, startX: x, ids, lastDelta: 0, edges: mode === 'move' ? [L.inPoint, L.outPoint] : [mode === 'in' ? L.inPoint : L.outPoint], targets: snapTargets({ layers: new Set(ids) }) };
         return;
       }
       editor.selectLayers([L.id], e.shiftKey ? 'toggle' : 'replace');
@@ -353,7 +376,7 @@ function Timeline({ comp }: { comp: Composition }) {
         const all = e.shiftKey ? [...new Set([...selection.keys, ...keys])] : keys;
         editor.select({ keys: all });
         doc.begin('Move keyframes');
-        drag.current = { kind: 'keys', startX: x, keys: all, lastDelta: 0 };
+        drag.current = { kind: 'keys', startX: x, keys: all, lastDelta: 0, edges: keyEdges(all), targets: snapTargets({ keys: new Set(all) }) };
         return;
       }
     }
@@ -378,25 +401,12 @@ function Timeline({ comp }: { comp: Composition }) {
       e.currentTarget.style.cursor = cursor;
       return;
     }
-    if (d.kind === 'keys') {
-      const raw = (x - d.startX) / pxPerSec;
-      // snap the first selected key's new time
-      const first = firstKeyTime(comp, d.keys);
-      const target = first != null ? snap(first + raw, new Set([first])) : raw;
-      const delta = first != null ? target - first : Math.round(raw * comp.fps) / comp.fps;
+    if (d.kind === 'keys' || d.kind === 'layer') {
+      const delta = snapDelta(d.edges, (x - d.startX) / pxPerSec, d.targets);
       if (Math.abs(delta - d.lastDelta) < 1e-9) return;
       d.lastDelta = delta;
-      A.moveKeys(d.keys, delta, true);
-    } else if (d.kind === 'layer') {
-      const raw = (x - d.startX) / pxPerSec;
-      const L = comp.layers.find((l) => l.id === d.ids[0]);
-      if (!L) return;
-      const edge = d.mode === 'out' ? L.outPoint : L.inPoint;
-      const target = snap(edge + raw, new Set([edge, ...(d.mode === 'move' ? [L.outPoint] : [])]));
-      const delta = target - edge;
-      if (Math.abs(delta - d.lastDelta) < 1e-9) return;
-      d.lastDelta = delta;
-      A.timingPreview(d.ids, d.mode, delta);
+      if (d.kind === 'keys') A.moveKeys(d.keys, delta, true);
+      else A.timingPreview(d.ids, d.mode, delta);
     } else if (d.kind === 'marquee') {
       d.x1 = x;
       d.y1 = y;
@@ -462,7 +472,6 @@ function Timeline({ comp }: { comp: Composition }) {
       const tAt = xToTime(scale, x);
       const next = Math.max(4, Math.min(6000, pxPerSec * Math.exp(-e.deltaY * 0.002)));
       editor.timeline({ pxPerSec: next, scrollX: Math.max(0, tAt * next + PAD - x) });
-      e.preventDefault();
       return;
     }
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
@@ -541,7 +550,7 @@ function Timeline({ comp }: { comp: Composition }) {
 
   return (
     <div className="panel" data-panel="timeline">
-      <div className="timeline" style={{ ['--tl-left' as string]: `${leftW}px` }}>
+      <div ref={root} className="timeline" style={{ ['--tl-left' as string]: `${leftW}px` }}>
         <div className="tl-left-head">
           <div className="search" style={{ maxWidth: 130 }}>
             <Search />
@@ -590,6 +599,7 @@ function Timeline({ comp }: { comp: Composition }) {
                 cmd('layer.new.particles'),
                 cmd('layer.new.shader'),
                 cmd('layer.new.scene3d'),
+                cmd('layer.new.text3d'),
                 cmd('layer.new.group'),
               ])
             }
@@ -650,21 +660,6 @@ function Timeline({ comp }: { comp: Composition }) {
       </div>
     </div>
   );
-}
-
-function firstKeyTime(comp: Composition, keys: string[]): number | null {
-  let best: number | null = null;
-  for (const k of keys) {
-    const { layerId, path, kfId } = A.parseKeyId(k);
-    const l = comp.layers.find((x) => x.id === layerId);
-    if (!l) continue;
-    const prop = getProp(l, path);
-    const kf = prop?.keyframes?.find((x) => x.id === kfId);
-    if (!kf) continue;
-    const t = l.startTime + kf.time * (l.stretch || 1);
-    if (best == null || t < best) best = t;
-  }
-  return best;
 }
 
 /* ------------------------------------------------------------------ left rows */
@@ -786,6 +781,7 @@ function PropRowLeft({ row, top, indent }: { row: Extract<Row, { kind: 'prop' }>
   return (
     <div
       className="tl-row prop"
+      data-prop={row.path}
       style={{ top, paddingLeft: indent + 6, background: sel ? '#101b26' : undefined }}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('button,select,input,.num,textarea')) return;

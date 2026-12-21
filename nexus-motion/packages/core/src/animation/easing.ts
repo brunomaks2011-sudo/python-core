@@ -147,6 +147,48 @@ export const SPRING_PRESETS: Record<string, { stiffness: number; damping: number
   springBouncy: { stiffness: 300, damping: 6, mass: 1 },
 };
 
+/**
+ * Cubic-bezier forms of the named polynomial easings. The one-sided quadratic, cubic and
+ * back curves are exact; the rest are close fits. They give named segments draggable handles in the graph
+ * editor, where the first drag turns the segment into an ordinary bezier.
+ */
+const NAMED_AS_BEZIER: Record<string, [number, number, number, number]> = {
+  easeInSine: [0.36, 0, 0.67, 0.485],
+  easeOutSine: [0.33, 0.515, 0.64, 1],
+  easeInOutSine: [0.364, 0, 0.636, 1],
+  easeInQuad: [1 / 3, 0, 2 / 3, 1 / 3],
+  easeOutQuad: [1 / 3, 2 / 3, 2 / 3, 1],
+  easeInOutQuad: [0.445, 0.05, 0.55, 0.95],
+  easeInCubic: [1 / 3, 0, 2 / 3, 0],
+  easeOutCubic: [1 / 3, 1, 2 / 3, 1],
+  easeInOutCubic: [0.65, 0, 0.35, 1],
+  easeInQuart: [0.5, 0, 0.75, 0],
+  easeOutQuart: [0.25, 1, 0.5, 1],
+  easeInOutQuart: [0.76, 0, 0.24, 1],
+  easeInQuint: [0.64, 0, 0.78, 0],
+  easeOutQuint: [0.22, 1, 0.36, 1],
+  easeInOutQuint: [0.83, 0, 0.17, 1],
+  easeInExpo: [0.7, 0, 0.84, 0],
+  easeOutExpo: [0.16, 1, 0.3, 1],
+  easeInOutExpo: [0.87, 0, 0.13, 1],
+  easeInCirc: [0.55, 0, 1, 0.45],
+  easeOutCirc: [0, 0.55, 0.45, 1],
+  easeInOutCirc: [0.85, 0, 0.15, 1],
+  easeInBack: [1 / 3, 0, 2 / 3, -c1 / 3],
+  easeOutBack: [1 / 3, 1 + c1 / 3, 2 / 3, 1],
+  easeInOutBack: [0.68, -0.6, 0.32, 1.6],
+};
+
+/** Control points of an easing that has a bezier form; null for hold, springs, steps, etc. */
+export function easingToBezier(easing: Easing | undefined): [number, number, number, number] | null {
+  if (!easing || easing.type === 'linear') return [1 / 3, 1 / 3, 2 / 3, 2 / 3];
+  if (easing.type === 'bezier') return [easing.x1, easing.y1, easing.x2, easing.y2];
+  if (easing.type !== 'named') return null;
+  const name = ALIASES[easing.name] ?? easing.name;
+  if (name === 'linear') return [1 / 3, 1 / 3, 2 / 3, 2 / 3];
+  return NAMED_AS_BEZIER[name] ?? BEZIER_PRESETS[name] ?? null;
+}
+
 const custom = new Map<string, EasingFn>();
 
 /** Register a named easing (plugins / scripts). */
