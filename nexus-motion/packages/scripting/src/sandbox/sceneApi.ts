@@ -142,7 +142,20 @@ interface Target {
 
 const isHandle = (v: unknown): v is LayerHandle => v instanceof LayerHandle;
 
+/** A shader's code comes before the properties it declares, in whatever order they are written. */
+const codeFirst = (props: Record<string, unknown>) => Object.entries(props).sort(([a], [b]) => Number(b === 'code') - Number(a === 'code'));
+
+/** [time, value, easing?] */
+type KeyFrame = [number, unknown, unknown?];
+
+function keyFrames(frames: unknown): KeyFrame[] {
+  if (!Array.isArray(frames) || !frames.every(Array.isArray)) throw new ScriptError('keys(property, frames): frames must be a list of [time, value, easing?]');
+  return frames.map(([t, v, e]) => [Number(t), v, e]);
+}
+
 /* ------------------------------------------------------------------------------ handles */
+// Handles are sealed where they are created: assigning a property they do not have is an
+// error with a line number (see diagnose()) instead of a silent no-op.
 
 export class LayerHandle {
   /** @internal */
@@ -185,6 +198,19 @@ export class LayerHandle {
   }
   set z(v: number) {
     this.set({ z: v });
+  }
+  get position(): [number, number] {
+    return [this.x, this.y];
+  }
+  set position(v: [number, number]) {
+    if (!Array.isArray(v)) throw new ScriptError('position must be [x, y]');
+    this.set({ x: v[0], y: v[1] });
+  }
+  get anchor(): [number, number] {
+    return this.get('anchor') as [number, number];
+  }
+  set anchor(v: [number, number]) {
+    this.set({ anchor: v });
   }
   get rotation(): number {
     return this.get('rotation') as number;
@@ -231,9 +257,8 @@ export class LayerHandle {
   }
 
   /** Add several keyframes: [[time, value, easing?], ...]. */
-  keys(prop: string, frames: Array<[number, unknown, unknown?]>): this {
-    if (!Array.isArray(frames)) throw new ScriptError('keys(prop, frames): frames must be an array of [time, value, easing?]');
-    for (const f of frames) this.b.keyframe(this, prop, Number(f[0]), f[1], f[2]);
+  keys(prop: string, frames: KeyFrame[]): this {
+    for (const [t, v, e] of keyFrames(frames)) this.b.keyframe(this, prop, t, v, e);
     return this;
   }
 
@@ -275,6 +300,7 @@ export class LayerHandle {
   trim(start: number, end: number): this {
     this.layer.inPoint = Number(start);
     this.layer.outPoint = Number(end);
+    this.b.hasEnd(this.layer);
     return this;
   }
 
@@ -294,7 +320,7 @@ export class EffectHandle {
     return this.effect.id;
   }
   set(params: Record<string, unknown>): this {
-    for (const [k, v] of Object.entries(params)) this.b.setStatic(this.owner, this.b.effectTarget(this, k), v);
+    for (const [k, v] of codeFirst(params)) this.b.setStatic(this.owner, this.b.effectTarget(this, k), v);
     return this;
   }
   animate(opts: Record<string, unknown>): Tween {
@@ -302,6 +328,10 @@ export class EffectHandle {
   }
   key(param: string, time: number, value: unknown, easing?: unknown): this {
     this.b.keyframeTarget(this.owner, this.b.effectTarget(this, param), time, value, easing);
+    return this;
+  }
+  keys(param: string, frames: KeyFrame[]): this {
+    for (const [t, v, e] of keyFrames(frames)) this.key(param, t, v, e);
     return this;
   }
   expression(param: string, code: string): this {
@@ -341,6 +371,10 @@ export class ObjectHandle {
     this.b.keyframeTarget(this.owner, this.b.objectTarget(this, prop), time, value, easing);
     return this;
   }
+  keys(prop: string, frames: KeyFrame[]): this {
+    for (const [t, v, e] of keyFrames(frames)) this.key(prop, t, v, e);
+    return this;
+  }
   expression(prop: string, code: string): this {
     this.b.expressionTarget(this.owner, this.b.objectTarget(this, prop), code);
     return this;
@@ -364,16 +398,17 @@ export class SceneBuilder {
   private patch: CompPatch = {};
   private markers: Marker[] = [];
   private keyframeCount = 0;
+  /** Layers without an end of their own: they last as long as the composition. */
+  private readonly untilEnd = new Set<Layer>();
   private readonly limits: SceneLimits;
+  /** The composition with the settings this script has made so far. */
+  readonly comp: Composition;
   readonly rng: () => number;
 
   constructor(readonly ctx: SceneContext) {
+    this.comp = { ...ctx.comp };
     this.limits = { maxLayers: 2000, maxKeyframes: 200_000, ...ctx.limits };
     this.rng = createRandom(ctx.seed ?? ctx.scriptId);
-  }
-
-  get comp(): Composition {
-    return this.ctx.comp;
   }
 
   warn(msg: string): void {
@@ -381,6 +416,15 @@ export class SceneBuilder {
       this.warnings.push(msg);
       this.ctx.log('warn', [msg]);
     }
+  }
+
+  private lastUntilEnd(layer: Layer): void {
+    layer.outPoint = Math.max(layer.inPoint + 1 / this.comp.fps, this.comp.duration);
+  }
+
+  /** @internal The layer has an end of its own from now on. */
+  hasEnd(layer: Layer): void {
+    this.untilEnd.delete(layer);
   }
 
   localTime(layer: Layer, t: number): number {
@@ -416,7 +460,7 @@ export class SceneBuilder {
     this.keys.set(baseKey, n);
     layer.script = { scriptId: this.ctx.scriptId, key: n === 1 ? baseKey : `${baseKey}#${n}`, overrides: [] };
     if (type === 'group' && pivot) setGroupPivot(layer, pivot);
-    const h = new LayerHandle(this, layer);
+    const h = Object.seal(new LayerHandle(this, layer));
     this.handles.push(h);
     this.applyProps(h, props, true);
     this.placeByDefault(h, props);
@@ -597,7 +641,7 @@ export class SceneBuilder {
     const layer = h.layer;
     const comp = this.comp;
     const shape = layer.type === 'shape' ? String(layer.props.shape?.value) : '';
-    const entries = Object.entries(props);
+    const entries = codeFirst(props);
     // explicit timing first so durations measure from the right start
     const num = (v: unknown, what: string) => coerce('number', v, `${layer.name}.${what}`) as number;
     for (const [k, v] of entries) {
@@ -624,9 +668,10 @@ export class SceneBuilder {
       if (k === 'end' || k === 'outPoint') layer.outPoint = num(v, k);
       if (k === 'duration') layer.outPoint = layer.inPoint + Math.max(0, num(v, k));
     }
-    if (creating && props.outPoint === undefined && props.end === undefined && props.duration === undefined) layer.outPoint = Math.max(layer.inPoint + 1 / comp.fps, comp.duration);
-
     const timed = props.outPoint !== undefined || props.end !== undefined || props.duration !== undefined;
+    if (timed) this.untilEnd.delete(layer);
+    else if (creating) this.untilEnd.add(layer);
+    if (this.untilEnd.has(layer)) this.lastUntilEnd(layer);
     // first, because x and y given along with it are relative to the parent
     if (!creating && props.parent !== undefined) h.parent(props.parent as LayerHandle | string | null);
     const hasX = props.x !== undefined;
@@ -823,7 +868,7 @@ export class SceneBuilder {
       if (h) return h;
       // a layer that already exists in the composition (made by hand, not by this script)
       const existing = this.comp.layers.find((l) => (l.name === v || l.id === v) && l.script?.scriptId !== this.ctx.scriptId);
-      if (existing) return new LayerHandle(this, existing);
+      if (existing) return Object.seal(new LayerHandle(this, existing));
     }
     throw new ScriptError(`${what}: ${describe(v)} is not a layer of this composition`);
   }
@@ -848,8 +893,8 @@ export class SceneBuilder {
     if (desc && !desc.effects) throw new ScriptError(`${h.layer.type} layers cannot have effects`);
     const effect = createEffect(type);
     h.layer.effects.push(effect);
-    const eh = new EffectHandle(this, h, effect);
-    for (const [k, v] of Object.entries(params ?? {})) {
+    const eh = Object.seal(new EffectHandle(this, h, effect));
+    for (const [k, v] of codeFirst(params ?? {})) {
       if (k === 'name') effect.name = String(v);
       else if (k === 'enabled') effect.enabled = !!v;
       else {
@@ -896,7 +941,7 @@ export class SceneBuilder {
     if (!OBJECT3D_KINDS.includes(kind as Object3DKind)) throw new ScriptError(`Unknown 3D object "${kind}". Kinds: ${OBJECT3D_KINDS.join(', ')}`);
     const obj = createObject3D(kind as Object3DKind);
     h.layer.objects = [...(h.layer.objects ?? []), obj];
-    const oh = new ObjectHandle(this, h, obj);
+    const oh = Object.seal(new ObjectHandle(this, h, obj));
     try {
       oh.set(props ?? {});
     } catch (e) {
@@ -1011,24 +1056,25 @@ export class SceneBuilder {
   /* ---------------------------------------------------------------- composition settings */
 
   setBackground(c: unknown): void {
-    this.patch.background = coerce('color', c, 'scene.background') as string;
+    this.patch.background = this.comp.background = coerce('color', c, 'scene.background') as string;
   }
   setDuration(s: unknown): void {
     const d = coerce('number', s, 'scene.setDuration') as number;
     if (d <= 0 || d > 3600 * 3) throw new ScriptError('Duration must be between 0 and 3 hours');
-    this.patch.duration = d;
+    this.patch.duration = this.comp.duration = d;
+    this.untilEnd.forEach((l) => this.lastUntilEnd(l));
   }
   setFps(f: unknown): void {
     const n = coerce('number', f, 'scene.setFps') as number;
     if (n < 1 || n > 240) throw new ScriptError('fps must be between 1 and 240');
-    this.patch.fps = n;
+    this.patch.fps = this.comp.fps = n;
   }
   setSize(w: unknown, h: unknown): void {
     const W = Math.round(coerce('number', w, 'scene.setSize') as number);
     const H = Math.round(coerce('number', h, 'scene.setSize') as number);
     if (W < 16 || H < 16 || W > 8192 || H > 8192) throw new ScriptError('Size must be between 16 and 8192 pixels');
-    this.patch.width = W;
-    this.patch.height = H;
+    this.patch.width = this.comp.width = W;
+    this.patch.height = this.comp.height = H;
   }
   setTransparent(on: unknown): void {
     this.patch.transparent = !!on;
@@ -1073,14 +1119,27 @@ export interface SceneApi {
 /** Build the objects visible to a scene script. */
 export function createSceneApi(ctx: SceneContext): SceneApi {
   const b = new SceneBuilder(ctx);
-  const comp = ctx.comp;
+  const comp = b.comp;
   const scene = Object.freeze({
-    width: comp.width,
-    height: comp.height,
-    fps: comp.fps,
-    duration: comp.duration,
-    frameDuration: 1 / comp.fps,
-    center: [comp.width / 2, comp.height / 2] as const,
+    // these follow setSize(), setFps() and setDuration()
+    get width() {
+      return comp.width;
+    },
+    get height() {
+      return comp.height;
+    },
+    get fps() {
+      return comp.fps;
+    },
+    get duration() {
+      return comp.duration;
+    },
+    get frameDuration() {
+      return 1 / comp.fps;
+    },
+    get center() {
+      return [comp.width / 2, comp.height / 2] as const;
+    },
     name: comp.name,
     create: (type: string, props?: Record<string, unknown>) => b.create(type, props ?? {}),
     group: (name: string | Record<string, unknown>, children?: LayerHandle[], props?: Record<string, unknown>) => b.group(name, children ?? [], props ?? {}),

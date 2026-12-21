@@ -89,7 +89,9 @@ export function diagnose(e: unknown, scripts: Map<string, string> = new Map(), f
     }
   }
   const name = e.name && e.name !== 'Error' && e.name !== 'ScriptError' ? `${e.name}: ` : '';
-  return { message: `${name}${e.message}`, line: line && line > 0 ? line : undefined, column, script, stack: stack.split('\n').slice(0, 8).join('\n') };
+  const prop = /^Cannot add property (.+), object is not extensible$/.exec(e.message)?.[1];
+  const message = prop ? `"${prop}" cannot be assigned. Use set({ ${prop}: … }) for properties of a layer, effect or object` : `${name}${e.message}`;
+  return { message, line: line && line > 0 ? line : undefined, column, script, stack: stack.split('\n').slice(0, 8).join('\n') };
 }
 
 export interface ModuleHost {

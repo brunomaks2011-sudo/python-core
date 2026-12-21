@@ -119,6 +119,54 @@ describe('scene API', () => {
     expect(out.comp.markers?.[0].label).toBe('Beat');
   });
 
+  it('lets settings made by the script apply to its layers at once', async () => {
+    const { out } = await run(`
+      const early = scene.create("circle", { name: "early" });
+      const fixed = scene.create("circle", { name: "fixed", end: 3 });
+      const cut = scene.create("circle", { name: "cut" }).trim(1, 4);
+      scene.setDuration(20);
+      scene.setSize(1080, 1920);
+      scene.create("solid", { name: "late", start: 15 });
+      return void console.log([scene.width, scene.height, scene.duration, ...scene.center].join());
+    `);
+    const ends = Object.fromEntries(out.layers.map((l) => [l.name, l.outPoint]));
+    expect(ends).toEqual({ early: 20, fixed: 3, cut: 4, late: 20 });
+    expect(out.layers.find((l) => l.name === 'late')!.props.size.value).toEqual([1080, 1920]);
+    expect(out.comp).toMatchObject({ duration: 20, width: 1080, height: 1920 });
+  });
+
+  it('keyframes effects and 3D objects in one call, and places layers by position and anchor', async () => {
+    const { out } = await run(`
+      const c = scene.create("circle", { name: "c" });
+      c.position = [10, 20];
+      c.anchor = [5, 0];
+      c.effect("blur").keys("amount", [[0, 0, "easeOutCubic"], [1, 40]]);
+      scene.create("scene3d", { name: "3d" }).object("box").keys("rotation", [[0, [0, 0, 0]], [2, [0, 90, 0]]]);
+    `);
+    const c = out.layers.find((l) => l.name === 'c')!;
+    expect([c.transform.position.value, c.transform.anchor.value]).toEqual([[10, 20], [5, 0]]);
+    expect(c.effects[0].params.amount.keyframes!.map((k) => [k.time, k.value])).toEqual([[0, 0], [1, 40]]);
+    expect(out.layers.find((l) => l.name === '3d')!.objects![0].props.rotation.keyframes).toHaveLength(2);
+    await expect(run('scene.create("circle").keys("x", 5)')).rejects.toThrow(/list of \[time, value, easing\?\]/);
+  });
+
+  it('accepts the properties a shader declares, before or after its code', async () => {
+    const code = 'uniform float uLoop; // @param min=1 max=60 default=8\\nvoid mainImage(out vec4 c, in vec2 p) { c = vec4(uLoop); }';
+    const fx = 'uniform float uMix; // @param min=0 max=1 default=1\\nvec4 effect(vec2 uv) { return sampleTexture(uv) * uMix; }';
+    const { out } = await run(`
+      const s = scene.create("shader", { name: "s", uLoop: 5, code: "${code}" });
+      s.effect("customShader", { uMix: 0.25, code: "${fx}" });
+    `);
+    expect(out.warnings).toEqual([]);
+    expect(out.layers[0].props.uLoop.value).toBe(5);
+    expect(out.layers[0].effects[0].params.uMix.value).toBe(0.25);
+  });
+
+  it('refuses to assign properties a handle does not have', async () => {
+    const wrong = await run('const c = scene.create("circle");\nc.radius = 50;').catch((e) => e.diagnostic);
+    expect(wrong).toMatchObject({ message: '"radius" cannot be assigned. Use set({ radius: … }) for properties of a layer, effect or object', line: 2 });
+  });
+
   it('reports helpful errors and warnings', async () => {
     await expect(run(`scene.create("hexagon")`)).rejects.toThrow(/Unknown layer type "hexagon"/);
     await expect(run(`scene.create("circle").effect("blurr")`)).rejects.toThrow(/Unknown effect "blurr".*blur/);

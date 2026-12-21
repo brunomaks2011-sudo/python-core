@@ -95,7 +95,7 @@ export function layerReference(): string {
 - shorthand: radius (circle radius, rect corner radius, polygon/star outer radius), width, height, sides, color or fill, stroke: "#color" or {color, width, dash, gap}, gradient: {type: "linear"|"radial", from, to, start: [x,y], end: [x,y]} with exactly two colors, points: [[x,y], ...] with closed: true|false for freeform path/line (coordinates relative to the layer centre), d: "SVG path data" (one subpath)
 - full property names: ${layerProps('shape', ['shape'])}
 - trimStart/trimEnd (0..1) draw a stroke on; repeatCount, repeatOffset, repeatRotation, repeatScale make radial or linear arrays inside one layer.
-text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. Text can be measured only by estimate: a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one. Animate reveal 0→1 for typewriter effects. For per-word or per-letter motion create one text layer per piece.
+text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. Text can be measured only by estimate: a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one; set fitWidth to the available width and longer text shrinks to it. Text animates by letters, words or lines within one layer: choose revealStyle ("type" is a typewriter), revealMode and revealOrder, then animate reveal from 0 to 1 with easing "linear" (every part eases by itself; 0.8 to 1.5 s suits a headline), and back to 0 to let it leave. revealClip with "rise" or "drop" hides the letters behind the edge of their line, the classic title look. One text layer per piece is only needed when pieces go to different places.
 image / video / audio: asset: "asset name"; ${[layerProps('image'), layerProps('video'), layerProps('audio')].filter(Boolean).join('; ')}
 precomp: composition: "composition name". solid: width, height, color; ${layerProps('solid')}
 adjustment: its effects apply to everything below it. null: invisible, used as a parent.
@@ -124,12 +124,12 @@ const HANDLE = `A layer handle has:
 - animate({x, y, scale, rotation, opacity, any property..., from: {...}, duration, delay, easing, stagger, repeat, yoyo})
 - set({...}), key(prop, time, value, easing?), keys(prop, [[time, value, easing?], ...])
 - expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"), not x or y. scale is a multiplier, opacity 0..1.
-- effect(type, params) → handle with animate, key, set, expression
-- x, y, z, scale, rotation, opacity (read or assign) and get(prop, time?)
+- effect(type, params) → handle with animate, key, keys, set, expression
+- x, y, z, position, anchor, scale, rotation, opacity (read or assign) and get(prop, time?). Everything else is changed with set(); assigning another property is an error.
 - mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's centre
 - matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), trim(start, end)
 - parent(layer): follow it from now on without moving. With parent: layer in create(), x and y are relative to the parent's centre (default 0, 0). Position, rotation and scale are inherited, opacity is not.
-- object(kind, props) on scene3d layers → handle with animate, key, set, expression`;
+- object(kind, props) on scene3d layers → handle with animate, key, keys, set, expression`;
 
 const EASING = () => `Easings: ${listEasingNames().join(', ')}; also "cubic-bezier(x1,y1,x2,y2)", "steps(n)", "spring(stiffness, damping, mass)" or a function of t.`;
 

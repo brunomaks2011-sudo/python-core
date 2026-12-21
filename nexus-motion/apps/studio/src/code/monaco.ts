@@ -43,6 +43,10 @@ function ts(): TsLanguages {
 export function setupMonaco(): typeof monaco {
   if (ready) return monaco;
   ready = true;
+  // closing an editor cancels its pending work, which Monaco reports as a rejected promise
+  window.addEventListener('unhandledrejection', (e) => {
+    if ((e.reason as Error | undefined)?.name === 'Canceled') e.preventDefault();
+  });
   (self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
     getWorker(_: string, label: string) {
       if (label === 'typescript' || label === 'javascript') return new TsWorker();

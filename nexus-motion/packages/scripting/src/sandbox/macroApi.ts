@@ -122,7 +122,7 @@ class MacroLayer extends LayerHandle {
     return l ? this.wrap(l) : null;
   }
   private wrap(l: Layer): MacroLayer {
-    return new MacroLayer(this.mb, l, this.comp, this.now);
+    return Object.seal(new MacroLayer(this.mb, l, this.comp, this.now));
   }
   get parentLayer(): MacroLayer | null {
     return this.find(this.layer.parentId);
@@ -255,7 +255,7 @@ class MacroComp {
   ) {
     this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log });
   }
-  private wrap = (l: Layer) => new MacroLayer(this.b, l, this.comp, () => this.ctx.time);
+  private wrap = (l: Layer) => Object.seal(new MacroLayer(this.b, l, this.comp, () => this.ctx.time));
 
   get id(): string {
     return this.comp.id;

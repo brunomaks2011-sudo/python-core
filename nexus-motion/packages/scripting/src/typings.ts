@@ -220,6 +220,9 @@ declare class LayerHandle {
   x: number;
   y: number;
   z: number;
+  position: [number, number];
+  /** The point the layer turns and scales around, from its centre. */
+  anchor: [number, number];
   rotation: number;
   opacity: number;
   get scale(): [number, number];
@@ -251,6 +254,7 @@ declare class EffectHandle {
   set(params: Record<string, unknown>): this;
   animate(options: AnimateOptions): Tween;
   key(param: string, time: number, value: unknown, easing?: EasingLike): this;
+  keys(param: string, frames: Array<[number, unknown, EasingLike?]>): this;
   expression(param: string, code: string): this;
   enable(on?: boolean): this;
 }
@@ -260,12 +264,14 @@ declare class ObjectHandle {
   set(props: Record<string, unknown>): this;
   animate(options: AnimateOptions): Tween;
   key(prop: string, time: number, value: unknown, easing?: EasingLike): this;
+  keys(prop: string, frames: Array<[number, unknown, EasingLike?]>): this;
   expression(prop: string, code: string): this;
 }
 
 interface AssetInfo { readonly id: string; readonly name: string; readonly kind: string; readonly width?: number; readonly height?: number; readonly duration?: number }
 
 declare const scene: {
+  /** width, height, fps, duration and center follow setSize(), setFps() and setDuration(). */
   readonly width: number;
   readonly height: number;
   readonly fps: number;
