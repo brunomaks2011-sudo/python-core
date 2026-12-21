@@ -487,7 +487,10 @@ export class Scene3DContent implements LayerContent {
         }
         frame.services.invalidate();
       });
-      loading.catch((err) => frame.services.diagnose(`layer:${frame.layer.id}`, `Model failed to load: ${String(err?.message ?? err)}`));
+      loading.then(
+        () => frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, null),
+        (err) => frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, `Model failed to load: ${String(err?.message ?? err)}`),
+      );
       frame.services.waitFor(loading);
     }
     if (e.mixer) {

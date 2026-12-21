@@ -16,6 +16,7 @@ export class VideoContent implements LayerContent {
   private url: string | null = null;
   private seeking: Promise<void> | null = null;
   private lastTarget = -1;
+  private problem: string | null = null;
 
   constructor() {
     this.view.anchor.set(0.5);
@@ -41,7 +42,10 @@ export class VideoContent implements LayerContent {
       v.addEventListener('error', done);
     }).then(() => {
       if (!this.video || this.video !== v || v.error) {
-        if (v.error) frame.services.diagnose(`layer:${frame.layer.id}`, `Video could not be decoded (${v.error.message || v.error.code})`);
+        if (v.error) {
+          this.problem = `Video could not be decoded (${v.error.message || v.error.code})`;
+          frame.services.invalidate();
+        }
         return;
       }
       this.source = new VideoSource({ resource: v, autoPlay: false, autoLoad: true, updateFPS: 0 });
@@ -73,7 +77,9 @@ export class VideoContent implements LayerContent {
       this.assetId = assetId;
       this.detach();
       this.url = null;
+      this.problem = null;
     }
+    frame.services.diagnose(`layer:${frame.layer.id}:media`, this.problem);
     if (assetId && !this.video) {
       const u = frame.services.assets.url(assetId);
       const now = frame.services.assets.urlNow(assetId);

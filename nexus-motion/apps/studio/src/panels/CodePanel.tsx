@@ -10,47 +10,17 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Code2, FileCode2, Play, Plus, Radio, Square, Wand2, X } from 'lucide-react';
-import { findComposition, findLayer, getProp, getPropDescriptor, type Composition, type Layer, type Project, type Script } from '@nexus/core';
 import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { editor as ed, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
+import { shaderProblems, tabInfo, type TabInfo } from '../services/codeTabs';
 import { scripts } from '../services/scripts';
 import { openMenu } from '../components/Menu';
 import { Select } from '../components/fields';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 
 type MonacoNS = typeof Monaco;
-
-type TabInfo =
-  | { kind: 'script'; id: string; title: string; script: Script; language: 'javascript' | 'typescript'; typings: 'scene' | 'module' | 'macro' }
-  | { kind: 'comp'; id: string; title: string; comp: Composition; language: 'javascript'; typings: 'declarative' }
-  | { kind: 'prop'; id: string; title: string; layer: Layer; path: string; language: 'glsl' | 'javascript'; typings: 'none'; code: string };
-
-function tabInfo(project: Project, id: string): TabInfo | null {
-  if (id.startsWith('comp-code:')) {
-    const comp = findComposition(project, id.slice(10));
-    return comp ? { kind: 'comp', id, title: `${comp.name} ‹code›`, comp, language: 'javascript', typings: 'declarative' } : null;
-  }
-  if (id.startsWith('prop:')) {
-    const bar = id.indexOf('|');
-    const layerId = id.slice(5, bar);
-    const path = id.slice(bar + 1);
-    for (const c of project.compositions) {
-      const layer = findLayer(c, layerId);
-      if (!layer) continue;
-      const prop = getProp(layer, path);
-      if (!prop) return null;
-      const d = getPropDescriptor(layer, path);
-      const effect = path.startsWith('effects.') ? layer.effects.find((e) => e.id === path.split('.')[1]) : null;
-      const title = `${layer.name} › ${effect ? (effect.name ?? 'Shader') : (d?.label ?? path)}`;
-      return { kind: 'prop', id, title, layer, path, language: 'glsl', typings: 'none', code: String(prop.value ?? '') };
-    }
-    return null;
-  }
-  const script = project.scripts.find((s) => s.id === id);
-  return script ? { kind: 'script', id, title: script.name, script, language: script.language, typings: script.kind } : null;
-}
 
 interface ModelEntry {
   model: Monaco.editor.ITextModel;
@@ -241,13 +211,13 @@ function StatusLine({ info }: { info: TabInfo }) {
     } else if (status?.ok) text = `✓ ${status.layers ?? 0} layers · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${status.warnings.length} warning(s)` : ''}`;
     else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
   } else if (info.kind === 'prop') {
-    const effectId = info.path.startsWith('effects.') ? info.path.split('.')[1] : null;
-    const msgs = Object.entries(diags)
-      .filter(([k]) => k.includes(info.layer.id) && (!effectId || k.includes(effectId)))
-      .map(([, v]) => v);
-    if (msgs.length) {
+    const problem =
+      shaderProblems(info.path, info.code)
+        .map((x) => (x.line ? `line ${x.line}: ${x.message}` : x.message))
+        .join(' · ') || diags[`layer:${info.layer.id}`];
+    if (problem) {
       cls = 'err';
-      text = msgs.join(' · ');
+      text = problem;
     } else text = '✓ Shader compiled';
   } else text = 'Declarative composition code — edits are applied with Apply (Ctrl/Cmd+Enter)';
   return <div className={`code-status ${cls}`}>{text}</div>;
@@ -444,7 +414,17 @@ function EditorHost({ info }: { info: TabInfo }) {
   function checkSyntax(entry: ModelEntry) {
     const m = monacoNS;
     const id = [...models.entries()].find(([, v]) => v === entry)?.[0];
-    if (!m || !id || id.startsWith('prop:')) return;
+    if (!m || !id) return;
+    if (id.startsWith('prop:')) {
+      const found = shaderProblems(id.slice(id.indexOf('|') + 1), entry.model.getValue());
+      const lines = entry.model.getLineCount();
+      m.editor.setModelMarkers(
+        entry.model,
+        'nexus-syntax',
+        found.flatMap((d) => (d.line ? [{ severity: m.MarkerSeverity.Error, message: d.message, startLineNumber: Math.min(d.line, lines), startColumn: 1, endLineNumber: Math.min(d.line, lines), endColumn: 200 }] : [])),
+      );
+      return;
+    }
     const script = useDoc.getState().project.scripts.find((s) => s.id === id);
     const language = script?.language ?? 'javascript';
     void scripts.runtime.check(entry.model.getValue(), language, script?.name ?? 'code').then((d) => {

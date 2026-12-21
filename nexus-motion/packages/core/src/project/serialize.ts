@@ -9,7 +9,7 @@ import { createComposition, createTransform } from '../model/factory';
 import { uid, nowIso } from '../model/ids';
 import { normalizeGroups } from './ops';
 import { getLayerType } from '../registry/layerTypes';
-import { PROJECT_FORMAT, PROJECT_VERSION, type AnimProp, type Composition, type Layer, type Project } from '../model/types';
+import { PROJECT_FORMAT, PROJECT_VERSION, type AIProjectConfig, type AnimProp, type Composition, type Layer, type Project } from '../model/types';
 
 export const PROJECT_EXTENSION = '.nexus';
 export const PROJECT_MIME = 'application/x-nexus-motion+json';
@@ -49,6 +49,14 @@ function repairAnim(p: unknown, fallback: AnimProp['value']): AnimProp {
     if (prop.keyframes.length === 0) delete prop.keyframes;
   }
   return prop;
+}
+
+function repairAI(v: unknown): AIProjectConfig {
+  const ai = isObj(v) ? v : {};
+  const str = (x: unknown): x is string => typeof x === 'string';
+  const routing = Object.entries(isObj(ai.routing) ? ai.routing : {}).filter(([, r]) => isObj(r) && str(r.provider) && str(r.model));
+  const history = (Array.isArray(ai.history) ? ai.history : []).filter((h) => isObj(h) && str(h.id) && str(h.task) && str(h.prompt) && str(h.createdAt) && str(h.provider) && str(h.model));
+  return { ...(str(ai.styleGuide) ? { styleGuide: ai.styleGuide } : {}), routing: Object.fromEntries(routing), history } as AIProjectConfig;
 }
 
 function repairLayer(l: Record<string, unknown>, comp: Composition): Layer {
@@ -110,9 +118,7 @@ export function migrateProject(data: unknown): Project {
   p.scripts = Array.isArray(p.scripts) ? p.scripts : [];
   p.folders = Array.isArray(p.folders) ? p.folders : [];
   p.renderQueue = Array.isArray(p.renderQueue) ? p.renderQueue : [];
-  p.ai = isObj(p.ai) ? p.ai : { routing: {}, history: [] };
-  p.ai.routing ??= {};
-  p.ai.history ??= [];
+  p.ai = repairAI(p.ai);
   p.compositions = Array.isArray(p.compositions) ? p.compositions : [];
   if (p.compositions.length === 0) p.compositions.push(createComposition({ name: 'Main' }));
   for (const c of p.compositions) {

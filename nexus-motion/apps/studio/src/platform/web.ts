@@ -1,9 +1,10 @@
 /**
  * Browser implementation of the platform: projects, versions, recovery data and asset
- * bytes live in IndexedDB; output is downloaded; API keys stay in memory for the session.
+ * bytes live in IndexedDB; output is downloaded. API keys stay in memory for the session,
+ * or in the environment of the local server that serves the page.
  */
 import { migrateProject, parseProject, serializeProject, uid, type Asset, type Project } from '@nexus/core';
-import { CREDENTIAL_HEADERS, credentialHeader, credentialSpec, hostAllowed } from '@nexus/ai';
+import { CREDENTIALS, localServerOf, WebAccess } from '@nexus/ai';
 import { idb } from './idb';
 import type { ImportedFile, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
 
@@ -60,9 +61,8 @@ export class WebPlatform implements Platform {
   readonly storageLabel = 'this browser (IndexedDB)';
   readonly ffmpeg = null;
   private blobUrls = new Map<string, Promise<string>>();
-  /** Session-only credentials. Never persisted, never part of a project. */
-  private secrets = new Map<string, string>();
-  private compatibleHosts: string[] = [];
+  /** Holds session-only keys: never persisted, never part of a project. */
+  private readonly ai = new WebAccess({ server: localServerOf(location) });
 
   /* ------------------------------------------------------------ projects */
 
@@ -202,38 +202,38 @@ export class WebPlatform implements Platform {
   /* ------------------------------------------------------------ secrets */
 
   async secretStatus(names: string[]): Promise<SecretStatus[]> {
-    return names.map((name) => ({ name, set: this.secrets.has(name), source: this.secrets.has(name) ? 'session' : null }));
+    await this.ai.server(true);
+    return Promise.all(
+      names.map(async (name) => {
+        const spec = CREDENTIALS.find((c) => c.envVar === name);
+        const source = spec ? await this.ai.source(spec.provider) : null;
+        return { name, set: !!source, source };
+      }),
+    );
   }
 
   async setSecret(name: string, value: string): Promise<void> {
-    if (value.trim()) this.secrets.set(name, value.trim());
-    else this.secrets.delete(name);
+    this.ai.setKey(name, value);
   }
 
   async deleteSecret(name: string): Promise<void> {
-    this.secrets.delete(name);
+    this.ai.setKey(name, '');
   }
 
   setCompatibleHosts(hosts: string[]) {
-    this.compatibleHosts = hosts;
+    this.ai.setCompatibleHosts(hosts);
+  }
+
+  async compatibleBaseUrl(): Promise<string | null> {
+    return (await this.ai.server())?.compatibleBaseUrl ?? null;
   }
 
   providerFetch(provider: string): ProviderFetch {
-    return async (input, init) => {
-      const spec = credentialSpec(provider);
-      const req = new Request(input, init);
-      const headers = new Headers(req.headers);
-      for (const h of CREDENTIAL_HEADERS) headers.delete(h);
-      if (spec) {
-        const key = this.secrets.get(spec.envVar);
-        if (!key) throw new Error(`No ${spec.label} API key for this session. Add one in Settings ▸ AI Providers.`);
-        if (!hostAllowed(spec, req.url, provider === 'compatible' ? this.compatibleHosts : [])) throw new Error(`Refusing to send the ${spec.label} key to ${new URL(req.url).host}`);
-        const [h, v] = credentialHeader(spec, key);
-        headers.set(h, v);
-        if (provider === 'anthropic') headers.set('anthropic-dangerous-direct-browser-access', 'true');
-      }
-      return fetch(new Request(req, { headers }));
-    };
+    return this.ai.fetchFor(provider);
+  }
+
+  providerDownload(provider: string, url: string, signal?: AbortSignal): Promise<Blob> {
+    return this.ai.download(provider, url, signal);
   }
 
   /* ------------------------------------------------------------ settings */

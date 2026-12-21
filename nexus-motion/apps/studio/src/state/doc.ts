@@ -8,7 +8,7 @@
  */
 import { create } from 'zustand';
 import { produce, setAutoFreeze, type Draft } from 'immer';
-import { createProject, type Project } from '@nexus/core';
+import { createProject, type AIProjectConfig, type Project } from '@nexus/core';
 
 // Projects are large; freezing every produced tree costs more than it protects.
 setAutoFreeze(false);
@@ -36,6 +36,9 @@ export interface DocState {
 
 const HISTORY_LIMIT = 300;
 const MERGE_WINDOW_MS = 1200;
+
+/** AI settings and history are not undoable: every state in the undo stack gets the current ones. */
+const withAI = (p: Project, ai: AIProjectConfig): Project => (p.ai === ai ? p : { ...p, ai });
 
 export const useDoc = create<DocState>(() => ({
   project: createProject({ name: 'Untitled Project' }),
@@ -80,12 +83,20 @@ export const doc = {
     if (s.txn) doc.cancel();
     const cur = useDoc.getState();
     useDoc.setState({
-      project,
+      project: withAI(project, cur.project.ai),
       version: cur.version + 1,
       past: [...cur.past, { project: cur.project, label, at: Date.now() }].slice(-HISTORY_LIMIT),
       future: [],
       mergeKey: null,
     });
+  },
+
+  /** Change AI settings or history: saved with the project, but not an undo step. */
+  updateAI(recipe: (ai: Draft<AIProjectConfig>) => void): void {
+    const s = useDoc.getState();
+    const ai = produce(s.project.ai, recipe);
+    if (ai === s.project.ai) return;
+    useDoc.setState({ project: { ...s.project, ai }, version: s.version + 1, txn: s.txn && { ...s.txn, base: { ...s.txn.base, ai } } });
   },
 
   begin(label: string): void {
@@ -136,7 +147,7 @@ export const doc = {
     const entry = s.past[s.past.length - 1];
     if (!entry) return null;
     useDoc.setState({
-      project: entry.project,
+      project: withAI(entry.project, s.project.ai),
       past: s.past.slice(0, -1),
       future: [...s.future, { project: s.project, label: entry.label, at: Date.now() }],
       version: s.version + 1,
@@ -150,7 +161,7 @@ export const doc = {
     const entry = s.future[s.future.length - 1];
     if (!entry || s.txn) return null;
     useDoc.setState({
-      project: entry.project,
+      project: withAI(entry.project, s.project.ai),
       future: s.future.slice(0, -1),
       past: [...s.past, { project: s.project, label: entry.label, at: Date.now() }],
       version: s.version + 1,

@@ -2,7 +2,8 @@
  * Platform abstraction. The studio UI never touches the file system, credentials or
  * native encoders directly: it goes through one of two implementations:
  *
- *  - web.ts      browser build: IndexedDB storage, downloads, session-only API keys.
+ *  - web.ts      browser build: IndexedDB storage, downloads, session-only API keys, or
+ *                the keys of the local server the page came from (dev and preview).
  *  - desktop.ts  Electron build: talks to the main process through the preload bridge
  *                (window.nexus). Keys live in the OS keychain (safeStorage) or env vars
  *                and are injected by the main process, never exposed to the renderer.
@@ -41,7 +42,8 @@ export interface SecretStatus {
   /** Provider credential name, e.g. ANTHROPIC_API_KEY. */
   name: string;
   set: boolean;
-  source: 'env' | 'keychain' | 'session' | null;
+  /** 'login': signed in with `ant auth login` on this computer (Claude only). */
+  source: 'env' | 'login' | 'keychain' | 'session' | null;
 }
 
 export interface SaveResult {
@@ -110,8 +112,12 @@ export interface Platform {
    * the stored key for `provider` (the main process does it on desktop).
    */
   providerFetch(provider: string): ProviderFetch;
+  /** Download a file that an AI service returned a link to. No credentials are sent. */
+  providerDownload(provider: string, url: string, signal?: AbortSignal): Promise<Blob>;
   /** Hosts the OpenAI-compatible provider key may be sent to (from the user's base URL). */
-  setCompatibleHosts?(hosts: string[]): void | Promise<void>;
+  setCompatibleHosts(hosts: string[]): void | Promise<void>;
+  /** NEXUS_COMPATIBLE_BASE_URL of the desktop app or local server. */
+  compatibleBaseUrl(): Promise<string | null>;
 
   /* app settings (UI preferences, layout) */
   getSetting<T>(key: string): Promise<T | undefined>;

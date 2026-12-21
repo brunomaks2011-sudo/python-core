@@ -354,6 +354,8 @@ export interface AIHistoryEntry {
   scriptId?: ID;
   assetId?: ID;
   summary?: string;
+  /** Generated code, so a result can be reopened after the conversation is gone. */
+  code?: string;
 }
 
 export type ExportFormat = 'mp4' | 'webm' | 'mov' | 'gif' | 'png-sequence' | 'jpeg-sequence';

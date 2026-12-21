@@ -3,7 +3,7 @@
  * merges the results into the project without destroying visual edits.
  */
 import { findComposition, generateCompositionCode, mergeScriptLayers, type Composition, type Project, type Script } from '@nexus/core';
-import { ScriptRuntime, type RunLog, type SceneOutput } from '@nexus/scripting';
+import { ScriptRuntime, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, type ConsoleLevel } from '../state/ui';
@@ -11,7 +11,15 @@ import { createSandboxWorker } from './workers';
 
 const LIVE_DELAY_MS = 350;
 
-function logLevel(l: RunLog['level']): ConsoleLevel {
+export interface MacroContext {
+  compId: string | null;
+  selection: string[];
+  time: number;
+  name: string;
+  language: Script['language'];
+}
+
+export function logLevel(l: RunLog['level']): ConsoleLevel {
   return l === 'warn' || l === 'error' || l === 'info' ? l : 'log';
 }
 
@@ -114,17 +122,32 @@ class ScriptService {
     return true;
   }
 
+  /**
+   * Run a macro on the open project without applying it. The result is a whole project, so
+   * when something else changed while the macro ran, it runs again on the new state.
+   */
+  async tryMacro(code: string, ctx: MacroContext, opts: { signal?: AbortSignal; scriptId?: string; quiet?: boolean } = {}): Promise<{ res: RunResult<Project>; base: Project }> {
+    for (let attempt = 1; ; attempt++) {
+      const base = doc.project;
+      const logs: RunLog[] = [];
+      const res = await this.runtime.runMacro(base, code, ctx, { signal: opts.signal, onLog: (l) => logs.push(l) });
+      if (res.ok && attempt < 4 && !sameContent(base, doc.project)) continue;
+      if (!opts.quiet) for (const l of logs) ui.log(logLevel(l.level), l.text, ctx.name, { scriptId: opts.scriptId });
+      return { res, base };
+    }
+  }
+
+  /** Where a macro works: the open composition, selection and playhead. */
+  macroContext(name = 'Macro', language: Script['language'] = 'javascript'): MacroContext {
+    const e = useEditor.getState();
+    return { compId: e.compId, selection: e.selection.layers, time: editor.time(), name, language };
+  }
+
   /** Run a macro (one undo step). */
   async runMacro(code: string, opts: { name?: string; language?: Script['language']; scriptId?: string } = {}): Promise<boolean> {
-    const e = useEditor.getState();
     const name = opts.name ?? 'Macro';
     if (opts.scriptId) ui.setScript(opts.scriptId, { running: true });
-    const res = await this.runtime.runMacro(
-      doc.project,
-      code,
-      { compId: e.compId, selection: e.selection.layers, time: editor.time(), language: opts.language, name },
-      { onLog: (l) => ui.log(logLevel(l.level), l.text, name, { scriptId: opts.scriptId }) },
-    );
+    const { res } = await this.tryMacro(code, this.macroContext(name, opts.language), { scriptId: opts.scriptId });
     if (!res.ok) {
       if (opts.scriptId) ui.setScript(opts.scriptId, { running: false, ok: false, error: res.error, durationMs: res.durationMs, lastRun: Date.now() });
       ui.log('error', `${res.error.message}${res.error.line ? ` (line ${res.error.line})` : ''}`, name, { scriptId: opts.scriptId, line: res.error.line, column: res.error.column });
@@ -172,8 +195,11 @@ function importsModule(scene: Script, mod: Script): boolean {
   return new RegExp(`from\\s+["']\\.?/?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\.(t|j)s)?["']|require\\(\\s*["']\\.?/?${name}`).test(scene.code);
 }
 
+/** Everything a macro can change is still the same object. */
+const sameContent = (a: Project, b: Project) => a.compositions === b.compositions && a.assets === b.assets && a.scripts === b.scripts && a.folders === b.folders && a.settings === b.settings;
+
 /** Keep object identity for untouched compositions so renderers don't rebuild them. */
-function keepUnchanged(prev: Project, next: Project): Project {
+export function keepUnchanged(prev: Project, next: Project): Project {
   const prevComps = new Map(prev.compositions.map((c) => [c.id, c]));
   next.compositions = next.compositions.map((c) => {
     const old = prevComps.get(c.id);

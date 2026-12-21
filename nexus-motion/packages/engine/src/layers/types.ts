@@ -15,7 +15,11 @@ export interface EngineServices {
   assets: AssetCache;
   /** Ask the host to render again (asset loaded, video seeked...). */
   invalidate(): void;
-  /** Report or clear a problem for a layer/effect (shown in the UI). */
+  /**
+   * Report or clear a problem (shown in the UI). Keys: `layer:<id>` for render errors,
+   * which the compositor sets and clears on every frame, `layer:<id>:<what>` for problems
+   * found by the layer's content, `effect:<layer>:<effect>`.
+   */
   diagnose(key: string, message: string | null): void;
   /** Async work the next exported frame must wait for. */
   waitFor(p: Promise<unknown>): void;

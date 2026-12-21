@@ -13,6 +13,7 @@ export * from './http';
 export * from './schema';
 export * from './broker';
 export * from './proxyProtocol';
+export * from './webAccess';
 export * from './providers';
 export * from './extract';
 export * from './prompts';

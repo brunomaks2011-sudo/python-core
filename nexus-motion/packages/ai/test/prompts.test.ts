@@ -41,7 +41,7 @@ describe('project context', () => {
     const child = createLayer('shape', comp, { name: 'Dot' });
     child.parentId = title.id;
     comp.layers.push(title, child);
-    project.assets.push(createAsset({ name: 'logo.png', kind: 'image', width: 512, height: 256 }));
+    project.assets.push(createAsset({ name: 'logo.png', kind: 'image', uri: 'idb://x', width: 512, height: 256 }));
     return { project, comp, title, child };
   }
 

@@ -10,6 +10,7 @@ import { parseEasing } from '../animation/easing';
 import { uid } from '../model/ids';
 import { createComposition, createLayer } from '../model/factory';
 import { getPropForEdit, getPropType, findLayer, layerIndex } from '../model/query';
+import { parseShaderParams } from '../shaders/annotations';
 import type { AnimProp, Composition, Easing, Keyframe, Layer, Project, PropValue } from '../model/types';
 
 const EPS = 1e-6;
@@ -155,6 +156,25 @@ export function setLayerProp(layer: Layer, path: string, value: PropValue, compT
   const lt = (compTime - layer.startTime) / (layer.stretch || 1);
   setPropValue(prop, value, lt, opts);
   if (layer.script && !layer.script.overrides.includes(path)) layer.script.overrides.push(path);
+}
+
+/**
+ * Give a shader layer or custom shader effect new code. Parameters that were changed or
+ * animated keep their values, the others follow the defaults of the new code, and
+ * parameters that no longer exist are removed.
+ */
+export function replaceShaderCode(props: Record<string, AnimProp>, code: string): void {
+  const old = new Map(parseShaderParams(String(props.code?.value ?? '')).map((p) => [p.key, p]));
+  const next = parseShaderParams(code);
+  const keep = new Set(next.map((p) => p.key));
+  for (const key of old.keys()) if (!keep.has(key)) delete props[key];
+  for (const p of next) {
+    const cur = props[p.key];
+    const before = old.get(p.key);
+    const untouched = !!cur && !!before && !cur.keyframes?.length && !cur.expression && JSON.stringify(cur.value) === JSON.stringify(before.default);
+    if (!cur || untouched || (before && before.type !== p.type)) props[p.key] = { value: cloneValue(p.default) };
+  }
+  props.code = { value: code };
 }
 
 /** Separate / combine position dimensions preserving animation where possible. */

@@ -1,14 +1,34 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createAIMiddleware } from '../../packages/ai/src/node/server';
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 /**
+ * Lets the web edition use AI services with keys from this computer's environment. The
+ * requests are made by this process; the page never receives a key. See docs/AI_HUB.md.
+ */
+function aiServer(): Plugin {
+  const middleware = () => {
+    // earlier files win, real environment variables win over both
+    for (const f of ['../../.env.local', '../../.env']) if (existsSync(r(f))) process.loadEnvFile(r(f));
+    return createAIMiddleware();
+  };
+  return {
+    name: 'nexus-ai-server',
+    configureServer: (server) => void server.middlewares.use(middleware()),
+    configurePreviewServer: (server) => void server.middlewares.use(middleware()),
+  };
+}
+
+/**
  * Content-Security-Policy for production builds (the dev server needs inline scripts for
  * hot reload). Scripts only from the app itself; 'unsafe-eval' is required by the script
- * sandbox worker and by Monaco. Network access from the page is limited to the AI
- * providers (the desktop app routes those through the main process instead).
+ * sandbox worker and by Monaco. The page may connect to any https address because AI
+ * services and the user's own endpoint are chosen at run time; the desktop app replaces
+ * this policy with a stricter one and sends AI requests through its main process.
  */
 const CSP = [
   "default-src 'self'",
@@ -36,7 +56,7 @@ function csp(): Plugin {
 export default defineConfig({
   root: r('.'),
   base: './',
-  plugins: [react(), csp()],
+  plugins: [react(), csp(), aiServer()],
   resolve: {
     alias: [{ find: /^@nexus\/(core|engine|scripting|ai)$/, replacement: r('../../packages/$1/src/index.ts') }],
   },

@@ -13,7 +13,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { BrokerError, CredentialBroker, type Credential } from '../broker';
 import { CREDENTIALS, hostOf, type CredentialSpec } from '../credentials';
-import { AI_PROXY_PATH, type ProxyStatus } from '../proxyProtocol';
+import { AI_PROXY_ERROR, AI_PROXY_PATH, type ProxyStatus } from '../proxyProtocol';
 import { createAnthropicLogin } from './anthropicLogin';
 
 export interface AIServerOptions {
@@ -66,6 +66,11 @@ function json(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+function fail(res: ServerResponse, status: number, code: string, message: string) {
+  res.setHeader(AI_PROXY_ERROR, code);
+  json(res, status, { error: { code, message } });
+}
+
 function pipe(up: Response, res: ServerResponse) {
   const headers: Record<string, string> = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
   up.headers.forEach((v, k) => (headers[k] = v));
@@ -93,7 +98,7 @@ export function createAIMiddleware(opts: AIServerOptions = {}) {
     const path = (req.url ?? '').split('?')[0];
     if (!path.startsWith(`${AI_PROXY_PATH}/`)) return next();
     const why = rejectReason(req);
-    if (why) return json(res, 403, { error: { code: 'forbidden', message: `The local AI proxy refused the request: ${why}.` } });
+    if (why) return fail(res, 403, 'forbidden', `The local AI proxy refused the request: ${why}.`);
     const ac = new AbortController();
     res.on('close', () => ac.abort());
     try {
@@ -105,7 +110,7 @@ export function createAIMiddleware(opts: AIServerOptions = {}) {
         }
         return json(res, 200, { version: 1, providers, compatibleBaseUrl: compatibleHost ? compatible : null } satisfies ProxyStatus);
       }
-      if (req.method !== 'POST') return json(res, 405, { error: { code: 'method_not_allowed', message: 'Use POST.' } });
+      if (req.method !== 'POST') return fail(res, 405, 'method_not_allowed', 'Use POST.');
       const provider = header(req, 'x-nexus-provider');
       const url = header(req, 'x-nexus-url');
       if (path === `${AI_PROXY_PATH}/download`) return pipe(await broker.download(provider, url, ac.signal), res);
@@ -114,13 +119,13 @@ export function createAIMiddleware(opts: AIServerOptions = {}) {
         const up = await broker.request({ provider, url, method: header(req, 'x-nexus-method') || 'GET', headers, body: await readBody(req), signal: ac.signal, sessionKey: header(req, 'x-nexus-key') || undefined });
         return pipe(up, res);
       }
-      json(res, 404, { error: { code: 'not_found', message: 'Unknown proxy path.' } });
+      fail(res, 404, 'not_found', 'Unknown proxy path.');
     } catch (err) {
       if (res.headersSent || ac.signal.aborted) return void res.destroy();
-      if (err instanceof BrokerError) return json(res, err.code === 'no_key' ? 401 : 403, { error: { code: err.code, message: err.message } });
+      if (err instanceof BrokerError) return fail(res, err.code === 'no_key' ? 401 : 403, err.code, err.message);
       const status = (err as { status?: number }).status ?? 502;
       const cause = (err as { cause?: { message?: string } }).cause?.message;
-      json(res, status, { error: { code: 'proxy_error', message: `Could not reach the service${cause ? ` (${cause})` : ''}.` } });
+      fail(res, status, 'proxy_error', status === 413 ? 'The request is too large.' : `Could not reach the service${cause ? ` (${cause})` : ''}.`);
     }
   };
 }

@@ -4,8 +4,12 @@
  * the preload bridge, which exposes a fixed list of channels.
  */
 import { parseProject, serializeProject, type Asset, type Project } from '@nexus/core';
+import { AIError } from '@nexus/ai';
 import type { FfmpegBridge, FfmpegJob, FfmpegSession } from '@nexus/engine';
 import type { ImportedFile, NexusBridge, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
+
+/** Head of a provider response; the body follows as ai:chunk messages. */
+type WireResponse = { status: number; statusText: string; headers: Record<string, string> } | { error: { code: string; message: string } };
 
 interface WireProject {
   json: string;
@@ -227,16 +231,28 @@ export class DesktopPlatform implements Platform {
       this.aiStreams.set(id, controller);
       const abort = () => void this.bridge.invoke('ai:abort', id);
       init?.signal?.addEventListener('abort', abort, { once: true });
-      const head = await this.bridge.invoke<{ status: number; statusText: string; headers: Record<string, string> }>('ai:fetch', {
-        id,
-        provider,
-        url: req.url,
-        method: req.method,
-        headers,
-        body,
-      });
+      const head = await this.bridge.invoke<WireResponse>('ai:fetch', { id, provider, url: req.url, method: req.method, headers, body });
+      if ('error' in head) {
+        this.aiStreams.delete(id);
+        if (req.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+        throw new AIError(head.error.code === 'no_key' ? 'no_key' : head.error.code === 'network' ? 'network' : 'bad_request', head.error.message, { provider });
+      }
       return new Response(head.status === 204 ? null : stream, { status: head.status, statusText: head.statusText, headers: head.headers });
     };
+  }
+
+  async providerDownload(provider: string, url: string, signal?: AbortSignal): Promise<Blob> {
+    const id = `s${this.nextStream++}`;
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', () => void this.bridge.invoke('ai:abort', id), { once: true });
+    const r = await this.bridge.invoke<{ mime: string; bytes: Uint8Array } | { error: { code: string; message: string } }>('ai:download', { id, provider, url });
+    if (!('error' in r)) return new Blob([r.bytes as BlobPart], { type: r.mime });
+    signal?.throwIfAborted();
+    throw new AIError('network', r.error.message, { provider });
+  }
+
+  compatibleBaseUrl(): Promise<string | null> {
+    return this.bridge.invoke('ai:compatible-base-url');
   }
 
   /* ------------------------------------------------------------ settings */

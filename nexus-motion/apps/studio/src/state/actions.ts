@@ -33,6 +33,7 @@ import {
   rectPath,
   removeKeyframe,
   reorderLayers,
+  replaceShaderCode,
   setKeyframe,
   setKeyframeEasing,
   setLayerProp,
@@ -581,6 +582,17 @@ export function setProp(ids: string[], path: string, value: PropValue, opts: { m
   const first = comp && findLayer(comp, ids[0]);
   const label = opts.label ?? (first ? `Change ${propLabel(first, path)}` : 'Change property');
   doc.apply(label, (p) => eachLayer(p, ids, (l) => setLayerProp(l, path, value, t, { forceKey: opts.forceKey })), { merge: opts.merge });
+}
+
+/** Replace the code of a shader layer ('props.code') or custom shader effect, parameters included. */
+export function setShaderCode(layerId: string, path: string, code: string, label = 'Edit shader code'): void {
+  doc.apply(label, (p) =>
+    eachLayer(p, [layerId], (l) => {
+      const effect = path.startsWith('effects.') ? l.effects.find((e) => e.id === path.split('.')[1]) : null;
+      replaceShaderCode(effect ? effect.params : l.props, code);
+      markScriptOverride(l, effect ? 'layer.effects' : 'props.code');
+    }),
+  );
 }
 
 /** Same as setProp, inside an open transaction (drags). Values are computed by `fn` per layer. */

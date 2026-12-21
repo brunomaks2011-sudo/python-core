@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createComposition, createLayer, createProject, deleteLayers, easyEase, evaluateProp, layerKeyframeTimes, listLayerProps, moveKeyframes,
-  normalizeGroups, precompose, setLayerProp, setPropValue, setSeparatePosition, splitLayer, toggleAnimated, type AnimProp,
+  normalizeGroups, precompose, replaceShaderCode, setLayerProp, setPropValue, setSeparatePosition, splitLayer, toggleAnimated, type AnimProp,
 } from '../src';
 
 describe('document operations', () => {
@@ -53,6 +53,26 @@ describe('document operations', () => {
     setLayerProp(l, 'transform.rotation', 45, 0);
     setLayerProp(l, 'props.fill', '#ff0000', 0);
     expect(l.script.overrides).toEqual(['transform.rotation', 'props.fill']);
+  });
+
+  it('replaces shader code without losing the values someone set', () => {
+    const props: Record<string, AnimProp> = {
+      code: { value: 'uniform float uSpeed; // @param default=1\nuniform float uSize; // @param default=0.5\nuniform vec3 uTint; // @param default=#ff0000\nuniform float uGone; // @param default=2' },
+      uSpeed: { value: 1 },
+      uSize: { value: 0.8 },
+      uTint: { value: '#ff0000', keyframes: [{ id: 'k', time: 0, value: '#ff0000' }] },
+      uGone: { value: 2 },
+      size: { value: [1920, 1080] },
+    };
+    const code = 'uniform float uSpeed; // @param default=3\nuniform float uSize; // @param default=0.1\nuniform vec3 uTint; // @param default=#00ff00\nuniform float uNew; // @param default=7';
+    replaceShaderCode(props, code);
+    expect(props.uSpeed.value).toBe(3); // was still the old default
+    expect(props.uSize.value).toBe(0.8); // set by hand
+    expect(props.uTint.keyframes).toHaveLength(1); // animated
+    expect(props.uNew.value).toBe(7);
+    expect(props.uGone).toBeUndefined();
+    expect(props.size.value).toEqual([1920, 1080]);
+    expect(props.code.value).toBe(code);
   });
 
   it('separates and recombines position without losing animation', () => {

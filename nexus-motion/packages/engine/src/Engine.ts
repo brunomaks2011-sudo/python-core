@@ -101,6 +101,17 @@ export class Engine {
         this.comps.delete(id);
       }
     }
+    if (this.diagnostics.size) this.pruneDiagnostics(project);
+  }
+
+  /** Forget problems of layers and effects that no longer exist. */
+  private pruneDiagnostics(project: Project) {
+    const layers = new Map(project.compositions.flatMap((c) => c.layers.map((l) => [l.id, l] as const)));
+    for (const key of [...this.diagnostics.keys()]) {
+      const [kind, layerId, part] = key.split(':');
+      const layer = layers.get(layerId);
+      if (!layer || (kind === 'effect' && !layer.effects.some((e) => e.id === part))) this.diagnose(key, null);
+    }
   }
 
   private comp(compId: string): CompRenderer {

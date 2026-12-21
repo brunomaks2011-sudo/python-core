@@ -89,11 +89,8 @@ export class ShaderContent implements LayerContent {
       this.code = code;
       this.shader = createLayerShader(code);
       this.quad.filters = [this.shader.filter];
-      frame.services.diagnose(
-        `layer:${frame.layer.id}`,
-        this.shader.ok ? null : this.shader.compiled.diagnostics.map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)).join('\n'),
-      );
     }
+    frame.services.diagnose(`layer:${frame.layer.id}:shader`, this.shader.ok ? null : this.shader.compiled.diagnostics.map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)).join('\n'));
     this.size = vec(frame.props.size, [frame.comp.width, frame.comp.height]);
     const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
     const w = Math.max(1, Math.round(this.size[0] * res));
