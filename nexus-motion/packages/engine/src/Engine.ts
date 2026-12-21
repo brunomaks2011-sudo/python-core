@@ -174,7 +174,7 @@ export class Engine {
         this.waits.clear();
         this.prepare(compId, time, o);
         const exprBusy = !!expr?.pending?.();
-        if (!this.waits.size && !exprBusy) break;
+        if (!this.waits.size && !exprBusy && !this.assets.busy) break;
         await Promise.allSettled([...this.waits, ...(exprBusy && expr?.flush ? [expr.flush()] : [])]);
         await this.assets.idle();
       }

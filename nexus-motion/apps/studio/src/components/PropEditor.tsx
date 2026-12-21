@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, Diamond, RotateCcw, Timer } from 'lucide-rea
 import {
   evaluateProp,
   findKeyframeAt,
+  fontRegistry,
   getPropDescriptor,
   hasExpression,
   isAnimatableDescriptor,
@@ -21,11 +22,11 @@ import {
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
-import { useUI } from '../state/ui';
+import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
 import { ColorField, NumberField, Select, TextField, Toggle, VectorField, type EditPhase } from './fields';
 
-const FONT_FAMILIES = ['Inter', 'JetBrains Mono', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana', 'Trebuchet MS', 'Impact', 'system-ui', 'serif', 'sans-serif', 'monospace'];
+const OTHER_FONT = '\u0000other';
 
 export function displayValue(layer: Layer, path: string, prop: AnimProp, compTime: number, descriptorType: string): PropValue {
   const compId = useEditor.getState().compId;
@@ -59,10 +60,20 @@ export function ValueEditor({ d, value, onEdit, layer, path }: { d: PropertyDesc
     case 'text':
       return <TextField value={String(value)} onCommit={(v) => onEdit(v, 'set')} multiline rows={2} />;
     case 'font': {
-      const fonts = project.assets.filter((a) => a.kind === 'font');
-      const options = [...FONT_FAMILIES.map((f) => ({ value: f, label: f })), ...fonts.map((a) => ({ value: `asset:${a.id}`, label: `${a.name} (project)` }))];
+      const bundled = fontRegistry.all().filter((f) => !d.outlineFont || f.outlines?.length);
+      const imported = project.assets.filter((a) => a.kind === 'font');
+      const options = [
+        ...bundled.map((f) => ({ value: f.name, label: f.name })),
+        ...imported.map((a) => ({ value: a.id, label: `${a.name.replace(/\.[^.]+$/, '')} (project)` })),
+        // 3D text is built from outline files, which installed fonts do not expose
+        ...(d.outlineFont ? [] : [{ value: OTHER_FONT, label: 'Installed font…' }]),
+      ];
       if (!options.some((o) => o.value === value)) options.unshift({ value: String(value), label: String(value) });
-      return <Select value={String(value)} options={options} onChange={(v) => onEdit(v, 'set')} />;
+      const choose = (v: string) => {
+        if (v !== OTHER_FONT) onEdit(v, 'set');
+        else void ui.prompt('Installed font', 'Font family, as named on this computer', '').then((n) => n?.trim() && onEdit(n.trim(), 'set'));
+      };
+      return <Select value={String(value)} options={options} onChange={choose} />;
     }
     case 'asset': {
       const assets = project.assets.filter((a) => !d.assetKinds || d.assetKinds.includes(a.kind));

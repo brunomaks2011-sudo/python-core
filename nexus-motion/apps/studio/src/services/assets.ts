@@ -4,7 +4,7 @@ import { platform } from '../platform';
 import { doc } from '../state/doc';
 import { ui } from '../state/ui';
 
-export const IMPORT_ACCEPT = 'image/*,video/*,audio/*,.glb,.gltf,.ttf,.otf,.woff,.woff2,.json,.nexus';
+export const IMPORT_ACCEPT = 'image/*,video/*,audio/*,.glb,.gltf,.ttf,.otf,.woff,.woff2,.nexus';
 
 export function kindOf(name: string, mime: string): AssetKind {
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
@@ -90,8 +90,14 @@ function probeMedia(url: string, kind: 'video' | 'audio'): Promise<Partial<Asset
   });
 }
 
-/** Import files into the project. Returns the new asset ids. */
+/** Import files into the project. Returns the new asset ids. A .nexus file is opened instead. */
 export async function importFiles(files: File[]): Promise<string[]> {
+  const projectFile = files.find((f) => /\.nexus$/i.test(f.name));
+  if (projectFile) {
+    const { projectService } = await import('./project');
+    await projectService.openFile(projectFile);
+    return [];
+  }
   const assets: Asset[] = [];
   for (const file of files) {
     try {

@@ -231,6 +231,8 @@ class EngineHost {
     const engine = this.engine;
     const comp = editor.comp();
     if (!engine || !comp) return null;
+    // the document may have changed since the last drawn frame
+    this.syncProject();
     await engine.renderExact(comp.id, editor.time(), { quality: 1, expressions: this.expressions.resolver, motionBlur: comp.motionBlur.enabled });
     const shot = engine.snapshot(maxWidth);
     this.invalidate();

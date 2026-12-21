@@ -60,10 +60,15 @@ export interface Platform {
   /* projects */
   recentProjects(): Promise<StoredProjectInfo[]>;
   loadProject(id: string): Promise<{ project: Project; id: string; path?: string } | null>;
-  /** Persist a project. `saveAs` asks for a new location (desktop) or a new copy (web). */
-  saveProject(project: Project, opts: { id?: string | null; path?: string | null; saveAs?: boolean; thumbnail?: string }): Promise<SaveResult | null>;
+  /**
+   * Persist a project. `saveAs` asks for a new location (desktop) or stores a new copy
+   * under `name` (web).
+   */
+  saveProject(project: Project, opts: { id?: string | null; path?: string | null; saveAs?: boolean; name?: string; thumbnail?: string }): Promise<SaveResult | null>;
   /** Pick a project file (.nexus) to open. */
   openProjectFile(): Promise<{ project: Project; id: string; path?: string } | null>;
+  /** Open a project file that was dropped on the window or picked with the media importer. */
+  readProjectFile(file: File): Promise<{ project: Project; id: string; path?: string }>;
   deleteProject(id: string): Promise<void>;
   /** Download / write the project as a standalone .nexus file. */
   exportProjectFile(project: Project): Promise<string | null>;
@@ -113,7 +118,7 @@ export interface Platform {
   setSetting(key: string, value: unknown): Promise<void>;
 
   /** Ask before closing with unsaved changes (desktop window close). */
-  onBeforeClose?(handler: () => boolean): void;
+  onBeforeClose?(handler: () => boolean | Promise<boolean>): void;
   setTitle?(title: string): void;
 }
 

@@ -79,10 +79,11 @@ export const projectService = {
     }
   },
 
-  async openFile(): Promise<boolean> {
+  /** Open a .nexus file: from the picker, or `file` when one was dropped on the window. */
+  async openFile(file?: File): Promise<boolean> {
     if (!(await confirmDiscard('Open another project'))) return false;
     try {
-      const r = await platform.openProjectFile();
+      const r = file ? await platform.readProjectFile(file) : await platform.openProjectFile();
       if (!r) return false;
       engineHost.pause();
       doc.load(r.project, { id: platform.kind === 'web' ? null : r.id, path: r.path }, { dirty: platform.kind === 'web' });
@@ -97,12 +98,20 @@ export const projectService = {
 
   /** Save (or Save As when the project has never been saved). */
   async save(opts: { saveAs?: boolean; silent?: boolean } = {}): Promise<boolean> {
+    let name: string | undefined;
+    // the browser has no file dialog: ask for a name on the first save and on Save As
+    if (platform.kind === 'web' && !opts.silent && (opts.saveAs || !useDoc.getState().fileId)) {
+      const current = useDoc.getState().project.name;
+      const answer = await ui.prompt(opts.saveAs ? 'Save project as' : 'Save project', 'Project name', opts.saveAs ? `${current} copy` : current);
+      if (answer == null) return false;
+      name = answer.trim() || current;
+    }
     const s = useDoc.getState();
     const compId = useEditor.getState().compId;
-    const project: Project = { ...s.project, activeCompositionId: compId ?? s.project.activeCompositionId };
+    const project: Project = { ...s.project, name: name ?? s.project.name, activeCompositionId: compId ?? s.project.activeCompositionId };
     const versionAtSave = s.version;
     try {
-      const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), thumbnail: await thumbnail() });
+      const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), name, thumbnail: await thumbnail() });
       if (!res) return false;
       // edits made while saving keep the document dirty
       const cur = useDoc.getState();
@@ -164,6 +173,12 @@ export const projectService = {
     return true;
   },
 
+  /** Store a recovery snapshot of unsaved work now. */
+  async writeRecovery(): Promise<void> {
+    const s = useDoc.getState();
+    if (doc.dirty) await platform.writeRecovery(s.project, { id: s.fileId, path: s.filePath });
+  },
+
   startAutosave(): void {
     let lastRecovery = -1;
     let lastAutosave = Date.now();
@@ -172,7 +187,7 @@ export const projectService = {
       if (s.txn) return;
       if (doc.dirty && s.version !== lastRecovery) {
         lastRecovery = s.version;
-        void platform.writeRecovery(s.project, { id: s.fileId, path: s.filePath }).catch(() => {});
+        void projectService.writeRecovery().catch(() => {});
       }
       const minutes = s.project.settings.autosaveMinutes || 0;
       if (minutes > 0 && doc.dirty && (s.fileId || s.filePath) && Date.now() - lastAutosave > minutes * 60_000) {
@@ -180,11 +195,13 @@ export const projectService = {
         void projectService.save({ silent: true });
       }
     }, RECOVERY_INTERVAL_MS);
-    platform.onBeforeClose?.(() => !doc.dirty || window.confirm('You have unsaved changes. Quit anyway?'));
+    platform.onBeforeClose?.(async () => {
+      if (!doc.dirty) return true;
+      return ui.confirm('Quit without saving?', 'The project has unsaved changes.', { confirmLabel: 'Quit without saving', danger: true });
+    });
     window.addEventListener('beforeunload', (e) => {
       if (platform.kind === 'web' && doc.dirty) {
-        const s = useDoc.getState();
-        void platform.writeRecovery(s.project, { id: s.fileId, path: s.filePath });
+        void projectService.writeRecovery();
         e.preventDefault();
       }
     });

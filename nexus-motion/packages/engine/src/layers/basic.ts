@@ -124,9 +124,8 @@ export class TextContent implements LayerContent {
   }
   update(frame: ContentFrame): void {
     const p = frame.props;
-    const fontAsset = typeof p.font === 'string' ? frame.services.assets.font(p.font) : null;
-    const family = fontAsset ?? String(p.font ?? 'Inter');
     const raw = applyCase(String(p.text ?? ''), String(p.textCase ?? 'none'));
+    const family = frame.services.assets.fontFamily(String(p.font || 'Inter'), String(p.fontWeight ?? '700'), String(p.fontStyle ?? 'normal'), raw);
     const shown = revealText(raw, num(p.reveal, 1), String(p.revealMode ?? 'characters'));
     const res = Math.min(4, Math.max(0.5, Math.ceil(frame.viewScale * frame.worldScale * 4) / 4));
     const key = JSON.stringify([shown, family, p.fontSize, p.fontWeight, p.fontStyle, p.align, p.fill, p.letterSpacing, p.lineHeight, p.wrapWidth, p.strokeEnabled, p.stroke, p.strokeWidth, res, frame.services.assets.epoch]);
@@ -136,7 +135,7 @@ export class TextContent implements LayerContent {
     const fill = parseColor(String(p.fill ?? '#FFFFFF'));
     const wrap = num(p.wrapWidth, 0);
     const style = new TextStyle({
-      fontFamily: [family, 'Inter', 'Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'],
+      fontFamily: [...new Set([family, frame.services.assets.fontFamily('Inter', String(p.fontWeight ?? '700'), String(p.fontStyle ?? 'normal'), raw)]), 'Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'],
       fontSize,
       fontWeight: String(p.fontWeight ?? '700') as TextStyle['fontWeight'],
       fontStyle: String(p.fontStyle ?? 'normal') as TextStyle['fontStyle'],

@@ -28,6 +28,8 @@ export interface PropertyDescriptor {
   showIf?: (values: Record<string, PropValue>) => boolean;
   description?: string;
   assetKinds?: AssetKind[];
+  /** Font property that needs outline files (3D text). */
+  outlineFont?: boolean;
   multiline?: boolean;
   /** Not baked into GPU programs each frame; changing it rebuilds the effect (e.g. glow distance). */
   structural?: boolean;

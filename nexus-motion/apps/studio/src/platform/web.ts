@@ -79,15 +79,9 @@ export class WebPlatform implements Platform {
     return { project: parseProject(rec.json), id };
   }
 
-  async saveProject(project: Project, opts: { id?: string | null; saveAs?: boolean; thumbnail?: string }): Promise<SaveResult | null> {
-    let id = opts.id ?? project.id;
-    let name = project.name;
-    if (opts.saveAs) {
-      const answer = window.prompt('Save project as', `${project.name}`);
-      if (!answer) return null;
-      name = answer.trim() || project.name;
-      id = uid('prj');
-    }
+  async saveProject(project: Project, opts: { id?: string | null; saveAs?: boolean; name?: string; thumbnail?: string }): Promise<SaveResult | null> {
+    const id = opts.saveAs ? uid('prj') : (opts.id ?? project.id);
+    const name = opts.name?.trim() || project.name;
     const toSave = { ...project, id, name, modifiedAt: new Date().toISOString() };
     const rec: ProjectRecord = { id, name, modifiedAt: toSave.modifiedAt, thumbnail: opts.thumbnail, json: serializeProject(toSave, false) };
     await idb.put('projects', rec);
@@ -96,7 +90,10 @@ export class WebPlatform implements Platform {
 
   async openProjectFile() {
     const [file] = await pick('.nexus,.json,application/json', false);
-    if (!file) return null;
+    return file ? this.readProjectFile(file) : null;
+  }
+
+  async readProjectFile(file: File) {
     const project = parseProject(await file.text());
     return { project, id: project.id };
   }

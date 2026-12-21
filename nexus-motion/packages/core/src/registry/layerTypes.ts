@@ -66,7 +66,7 @@ const SHAPE_PROPS: PropertyDescriptor[] = [
 
 const TEXT_PROPS: PropertyDescriptor[] = [
   P.text('text', 'Text', 'NEXUS', { group: 'Text' }),
-  { key: 'font', label: 'Font', type: 'font', default: 'Inter', group: 'Text' },
+  { key: 'font', label: 'Font', type: 'font', default: 'Inter', group: 'Text', description: 'Family name, or the id of an imported font asset.' },
   P.num('fontSize', 'Font Size', 96, { unit: 'px', min: 1, softMax: 400, group: 'Text' }),
   P.enum('fontWeight', 'Weight', '700', [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], { group: 'Text' }),
   P.enum('fontStyle', 'Style', 'normal', ['normal', 'italic'], { group: 'Text' }),

@@ -3,8 +3,8 @@
  * Asset URIs are resolved by the host (desktop: nexus-asset://, web: IndexedDB blob URLs),
  * so the engine never touches the file system directly.
  */
-import { Texture, type TextureSource } from 'pixi.js';
-import type { Asset, Project } from '@nexus/core';
+import { CanvasTextMetrics, Texture, type TextureSource } from 'pixi.js';
+import { findFont, type Asset, type Project } from '@nexus/core';
 
 export type AssetUrlResolver = (asset: Asset) => string | Promise<string>;
 
@@ -22,6 +22,7 @@ export class AssetCache {
   private urls = new Map<string, Entry<string>>();
   private audio = new Map<string, Entry<AudioBuffer>>();
   private pending = new Set<Promise<unknown>>();
+  private cssFonts = new Set<string>();
   /** Bumped whenever something finished loading (fonts, textures) to invalidate caches. */
   epoch = 0;
 
@@ -53,6 +54,25 @@ export class AssetCache {
     };
     p.then(done, done);
     return p;
+  }
+
+  /**
+   * Independent cache for an export. Decoded audio, file data and URLs are shared (they
+   * never change); textures are not, so edits in the studio cannot pull media out of a
+   * running render.
+   */
+  fork(): AssetCache {
+    const c = new AssetCache(this.resolve);
+    c.buffers = new Map(this.buffers);
+    c.audio = new Map(this.audio);
+    c.fonts = new Map(this.fonts);
+    c.urls = new Map(this.urls);
+    return c;
+  }
+
+  /** True while something is still loading. */
+  get busy(): boolean {
+    return this.pending.size > 0;
   }
 
   /** Resolves when every load started so far has settled. */
@@ -162,18 +182,42 @@ export class AssetCache {
     return this.audio.get(id)?.value;
   }
 
-  /** Register a font asset as a CSS font face; returns the family name to use. */
-  font(id: string): string | null {
+  /**
+   * CSS family for a font property (family name or font asset id). Starts loading the
+   * font when needed; `busy` stays true until it can be drawn, so exact renders never
+   * contain fallback glyphs.
+   */
+  fontFamily(font: string, weight: string, style: string, text: string): string {
+    if (typeof document === 'undefined' || !document.fonts) return font;
+    const imported = this.importedFont(font);
+    if (imported) return imported;
+    const family = findFont(font)?.css ?? font;
+    const spec = `${style} ${weight} 64px "${family.replace(/["\\]/g, '')}"`;
+    const chars = [...new Set(text)].sort().join('');
+    const key = `${spec}|${chars}`;
+    if (!this.cssFonts.has(key)) {
+      if (this.cssFonts.size > 4000) this.cssFonts.clear();
+      this.cssFonts.add(key);
+      // false only for @font-face families whose files (per writing system) are not loaded yet
+      if (chars && !document.fonts.check(spec, chars)) this.track(document.fonts.load(spec, chars).then(() => CanvasTextMetrics.clearMetrics()));
+    }
+    return family;
+  }
+
+  /** Register a font asset as a CSS font face; returns the family to use. */
+  private importedFont(id: string): string | null {
     const asset = this.assets.get(id);
     if (!asset || asset.kind !== 'font') return null;
-    const family = asset.name.replace(/\.[^.]+$/, '');
+    const family = `nexus-font-${id}`;
     if (!this.fonts.has(id) && typeof FontFace !== 'undefined') {
       const promise = this.track(
         (async () => {
           const url = await this.url(id)!;
-          const face = new FontFace(family, `url(${url})`);
+          // one file provides every weight: no synthetic bold, and variable fonts keep their axis
+          const face = new FontFace(family, `url(${JSON.stringify(url)})`, { weight: '1 1000' });
           await face.load();
           (document.fonts as unknown as { add(f: FontFace): void }).add(face);
+          CanvasTextMetrics.clearMetrics();
           return face;
         })(),
       );
@@ -184,12 +228,18 @@ export class AssetCache {
     return family;
   }
 
+  /** Follow a load started elsewhere (3D fonts, models) so `busy` and `idle` include it. */
+  follow<T>(p: Promise<T>): Promise<T> {
+    return this.track(p);
+  }
+
   evict(id: string): void {
     const t = this.textures.get(id)?.value;
     t?.destroy(true);
     this.textures.delete(id);
     this.buffers.delete(id);
     this.audio.delete(id);
+    this.fonts.delete(id);
     this.urls.delete(id);
   }
 

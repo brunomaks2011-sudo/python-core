@@ -23,7 +23,7 @@ export class DesktopPlatform implements Platform {
   readonly kind = 'desktop' as const;
   readonly storageLabel = 'your computer';
   readonly ffmpeg: FfmpegBridge;
-  private closeHandler: (() => boolean) | null = null;
+  private closeHandler: (() => boolean | Promise<boolean>) | null = null;
   private aiStreams = new Map<string, ReadableStreamDefaultController<Uint8Array>>();
   private nextStream = 1;
 
@@ -41,8 +41,9 @@ export class DesktopPlatform implements Platform {
       },
     };
     bridge.on('app:before-close', () => {
-      const allow = this.closeHandler ? this.closeHandler() : true;
-      bridge.send('app:close-response', allow);
+      void Promise.resolve(this.closeHandler ? this.closeHandler() : true)
+        .catch(() => true)
+        .then((allow) => bridge.send('app:close-response', allow));
     });
     bridge.on('ai:chunk', (id, chunk) => this.aiStreams.get(String(id))?.enqueue(chunk as Uint8Array));
     bridge.on('ai:end', (id, error) => {
@@ -78,6 +79,14 @@ export class DesktopPlatform implements Platform {
   async openProjectFile() {
     const r = await this.bridge.invoke<WireProject | null>('project:open');
     return r ? { project: parseProject(r.json), id: r.path ?? '', path: r.path } : null;
+  }
+
+  async readProjectFile(file: File) {
+    const path = this.bridge.pathForFile?.(file);
+    const r = path ? await this.loadProject(path) : null;
+    if (r) return r;
+    const project = parseProject(await file.text());
+    return { project, id: '' };
   }
 
   async deleteProject(id: string): Promise<void> {
@@ -189,10 +198,10 @@ export class DesktopPlatform implements Platform {
   async deleteSecret(name: string): Promise<void> {
     await this.bridge.invoke('secrets:delete', name);
   }
+
   async setCompatibleHosts(hosts: string[]): Promise<void> {
     await this.bridge.invoke('ai:compatible-hosts', hosts);
   }
-
 
   /**
    * Requests are performed by the main process, which adds the key from the keychain or
@@ -240,7 +249,7 @@ export class DesktopPlatform implements Platform {
     await this.bridge.invoke('settings:set', key, value);
   }
 
-  onBeforeClose(handler: () => boolean): void {
+  onBeforeClose(handler: () => boolean | Promise<boolean>): void {
     this.closeHandler = handler;
   }
 

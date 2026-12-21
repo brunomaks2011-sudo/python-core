@@ -4,7 +4,7 @@
  * types, layer properties and easing names are generated from the live registries, so
  * plugin effects show up automatically.
  */
-import { BLEND_MODES, effectRegistry, layerTypeRegistry, listEasingNames, OBJECT3D_KINDS, object3DDescriptors, TRANSFORM_PROPS, type PropertyDescriptor } from '@nexus/core';
+import { BLEND_MODES, effectRegistry, fontRegistry, layerTypeRegistry, listEasingNames, OBJECT3D_KINDS, object3DDescriptors, TRANSFORM_PROPS, type PropertyDescriptor } from '@nexus/core';
 
 const q = (s: string) => JSON.stringify(s);
 const union = (xs: readonly string[]) => (xs.length ? xs.map(q).join(' | ') : 'string');
@@ -27,6 +27,10 @@ function tsType(d: PropertyDescriptor): string {
       return 'PathValue';
     case 'enum':
       return d.options?.length ? union(d.options.map((o) => o.value)) : 'string';
+    case 'font': {
+      const names = fontRegistry.all().filter((f) => !d.outlineFont || f.outlines?.length).map((f) => f.name);
+      return names.length ? `${union(names)} | (string & {})` : 'string';
+    }
     default:
       return 'string';
   }

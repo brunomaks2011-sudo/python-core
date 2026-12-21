@@ -54,6 +54,7 @@ const GEOMETRY: Partial<Record<Object3DKind, PropertyDescriptor[]>> = {
   capsule: [P.num('radius', 'Radius', 0.6, { min: 0.001, step: 0.01, group: 'Geometry' }), P.num('length', 'Length', 1.4, { min: 0, step: 0.01, group: 'Geometry' })],
   text3d: [
     P.text('text', 'Text', 'NEXUS', { group: 'Text' }),
+    { key: 'font', label: 'Font', type: 'font', default: 'Inter', group: 'Text', outlineFont: true, description: 'A bundled family or an imported TTF, OTF or WOFF font.' },
     P.num('size', 'Size', 1, { min: 0.01, step: 0.01, group: 'Text' }),
     P.num('depth', 'Extrude Depth', 0.25, { min: 0, step: 0.01, group: 'Text' }),
     P.bool('bevel', 'Bevel', true, { group: 'Text' }),

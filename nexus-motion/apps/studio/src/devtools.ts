@@ -11,13 +11,15 @@ import { doc, useDoc } from './state/doc';
 import { editor, useEditor } from './state/editor';
 import { ui, useUI } from './state/ui';
 import { run } from './services/commands';
+import { importFiles } from './services/assets';
 import { engineHost } from './services/engineHost';
 import { projectService } from './services/project';
-import { addJob, defaultSettings, renderJob, renderQueue, useRender } from './services/render';
+import { addJob, cancelRender, defaultSettings, renderJob, renderQueue, useRender } from './services/render';
 import { scripts } from './services/scripts';
 
 const handle = {
   doc,
+  docState: () => useDoc.getState(),
   project: () => useDoc.getState().project,
   editor,
   editorState: () => useEditor.getState(),
@@ -27,10 +29,11 @@ const handle = {
   run,
   engine: engineHost,
   scripts,
+  importFiles,
   projects: projectService,
   platform: platform.kind,
   effectTypes: () => effectRegistry.all().map((e) => e.type),
-  render: { state: () => useRender.getState(), renderJob, renderQueue, addJob, defaultSettings },
+  render: { state: () => useRender.getState(), renderJob, renderQueue, cancelRender, addJob, defaultSettings },
 };
 
 declare global {

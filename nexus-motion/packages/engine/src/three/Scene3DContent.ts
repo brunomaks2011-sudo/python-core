@@ -5,6 +5,7 @@
  */
 import { Sprite, Texture } from 'pixi.js';
 import type * as THREE_NS from 'three';
+import type { Font } from 'three/addons/loaders/FontLoader.js';
 import { degToRad, hash01, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
 import type { ContentFrame, LayerContent, Rect } from '../layers/types';
 import { ThreeHost } from './ThreeHost';
@@ -246,7 +247,7 @@ export class Scene3DContent implements LayerContent {
     }
   }
 
-  private geometry(o: EvaluatedObject3D): THREE_NS.BufferGeometry | null {
+  private geometry(o: EvaluatedObject3D, font: Font | null): THREE_NS.BufferGeometry | null {
     const T = host!.T;
     const A = host!.addons;
     const p = o.props;
@@ -277,8 +278,9 @@ export class Scene3DContent implements LayerContent {
       case 'capsule':
         return new T.CapsuleGeometry(num(p.radius, 0.6), num(p.length, 1.4), 8, 24);
       case 'text3d': {
+        if (!font) return null;
         const g = new A.TextGeometry(String(p.text ?? 'NEXUS'), {
-          font: A.font,
+          font,
           size: num(p.size, 1),
           depth: num(p.depth, 0.25),
           curveSegments: 8,
@@ -351,10 +353,12 @@ export class Scene3DContent implements LayerContent {
       return;
     }
     const mesh = obj as THREE_NS.Mesh;
-    const geoKey = JSON.stringify([o.kind, p.size, p.bevel, p.radius, p.segments, p.radiusTop, p.radiusBottom, p.height, p.tube, p.p, p.q, p.detail, p.length, p.text, p.depth, p.align]);
+    const face = o.kind === 'text3d' ? host!.addons.fonts.get(String(p.font || 'Inter'), String(p.text ?? ''), frame.services.assets) : null;
+    if (face) frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, face.error ?? null);
+    const geoKey = JSON.stringify([o.kind, p.size, p.bevel, p.radius, p.segments, p.radiusTop, p.radiusBottom, p.height, p.tube, p.p, p.q, p.detail, p.length, p.text, p.depth, p.align, p.font, face?.version]);
     if (geoKey !== e.geoKey) {
       mesh.geometry?.dispose();
-      mesh.geometry = this.geometry(o) ?? new T.BoxGeometry(1, 1, 1);
+      mesh.geometry = this.geometry(o, face?.font ?? null) ?? new T.BoxGeometry(1, 1, 1);
       e.geoKey = geoKey;
     }
     const matKey = JSON.stringify([p.material, p.color, p.metalness, p.roughness, p.emissive, p.emissiveIntensity, p.opacity, p.transmission, p.wireframe, p.flatShading, p.map, frame.services.assets.epoch]);

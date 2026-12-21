@@ -21,6 +21,7 @@ export * from './registry/descriptors';
 export * from './registry/layerTypes';
 export * from './registry/effects';
 export * from './registry/objects3d';
+export * from './registry/fonts';
 export * from './shaders/annotations';
 
 export * from './animation/easing';

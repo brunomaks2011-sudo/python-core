@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { hasFfmpeg, probe } from '../media.mjs';
+import { near } from '../lib.mjs';
+
+const importBytes = (app, bytes, name, type) =>
+  app.page.evaluate(
+    async ([b64, n, t]) => {
+      const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const [id] = await window.studio.importFiles([new File([data], n, { type: t })]);
+      return window.studio.project().assets.find((a) => a.id === id);
+    },
+    [Buffer.from(bytes).toString('base64'), name, type],
+  );
+
+/** GLB with one red, unlit-looking quad (4×4 units) facing the camera. */
+function quadGlb() {
+  const pos = new Float32Array([-2, -2, 0, 2, -2, 0, 2, 2, 0, -2, 2, 0]);
+  const nor = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  const idx = new Uint16Array([0, 1, 2, 0, 2, 3]);
+  const bin = Buffer.concat([Buffer.from(pos.buffer), Buffer.from(nor.buffer), Buffer.from(idx.buffer)]);
+  const json = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 }] }],
+    materials: [{ emissiveFactor: [1, 0, 0], pbrMetallicRoughness: { baseColorFactor: [0, 0, 0, 1], metallicFactor: 0 } }],
+    buffers: [{ byteLength: bin.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 48 },
+      { buffer: 0, byteOffset: 48, byteLength: 48 },
+      { buffer: 0, byteOffset: 96, byteLength: 12 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-2, -2, 0], max: [2, 2, 0] },
+      { bufferView: 1, componentType: 5126, count: 4, type: 'VEC3' },
+      { bufferView: 2, componentType: 5123, count: 6, type: 'SCALAR' },
+    ],
+  };
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const body = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4)]);
+  const head = Buffer.alloc(12);
+  head.write('glTF', 0, 'latin1');
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(12 + 8 + text.length + 8 + body.length, 8);
+  const chunk = (data, type) => {
+    const h = Buffer.alloc(8);
+    h.writeUInt32LE(data.length, 0);
+    h.writeUInt32LE(type, 4);
+    return Buffer.concat([h, data]);
+  };
+  return Buffer.concat([head, chunk(text, 0x4e4f534a), chunk(body, 0x004e4942)]);
+}
+
+export default {
+  name: 'media',
+  tests: {
+    'imports video, shows the right frame, trims and remaps time': async (app) => {
+      if (!hasFfmpeg) return;
+      // 2 s clip: first second red, second one blue
+      const clip = path.join(os.tmpdir(), `nexus-clip-${process.pid}.webm`);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'color=blue:s=320x180:r=30:d=1', '-filter_complex', '[0][1]concat', '-c:v', 'libvpx-vp9', '-g', '10', clip]);
+      await app.blank({ width: 320, height: 180, duration: 4 });
+      const asset = await importBytes(app, readFileSync(clip), 'clip.webm', 'video/webm');
+      rmSync(clip);
+      assert.deepEqual([asset.kind, asset.width, asset.height], ['video', 320, 180]);
+      assert.ok(Math.abs(asset.duration - 2) < 0.1, `duration ${asset.duration}`);
+      const id = await app.studio((s, a) => s.actions.addAssetLayer(a), asset.id);
+      const color = async (t) => {
+        await app.time(t);
+        const [p] = await app.sample([[160, 90]]);
+        return p[0] > 180 && p[2] < 80 ? 'red' : p[2] > 180 && p[0] < 80 ? 'blue' : p.join();
+      };
+      assert.equal(await color(0.4), 'red');
+      assert.equal(await color(1.5), 'blue');
+      assert.equal(await color(0.4), 'red', 'and back');
+      // slip the layer one second later
+      await app.studio((s, l) => s.actions.setLayerTiming([l], 'in', 1, false), id);
+      assert.equal(await color(1.4), 'red');
+      assert.equal(await color(2.5), 'blue');
+      // time remapping: jump into the blue half at 0.2 s (adds a keyframe at the playhead)
+      await app.studio((s, l) => s.actions.setLayerTiming([l], 'in', 0, false), id);
+      await app.studio((s, l) => s.actions.toggleTimeRemap(l), id);
+      await app.time(0.2);
+      await app.studio((s, l) => s.actions.setProp([l], 'timeRemap', 1.6), id);
+      assert.equal(await color(0.2), 'blue', 'remapped');
+      assert.equal(await color(0), 'red', 'the first keyframe still starts at the beginning');
+    },
+
+    'imports a GLB model into a lit 3D scene': async (app) => {
+      await app.blank({ width: 640, height: 360 });
+      const asset = await importBytes(app, quadGlb(), 'quad.glb', 'model/gltf-binary');
+      assert.equal(asset.kind, 'model');
+      await app.studio((s, a) => s.actions.addAssetLayer(a), asset.id);
+      const [mid, corner] = await app.sample([[320, 180], [10, 10]]);
+      assert.ok(mid[0] > 120 && mid[0] > mid[1] * 2, `the model is visible (${mid})`);
+      assert.ok(corner[0] < 60, 'and does not fill the frame');
+    },
+
+    'draws text with bundled and imported fonts from the first frame': async (app) => {
+      await app.blank({ width: 640, height: 360 });
+      const id = await app.studio((s) => s.actions.addLayer('text', { name: 'Title', props: { text: 'Wide', fontSize: 120 } }));
+      // widths of an exact render against the browser's own metrics for the same face
+      const width = async (face) => {
+        await app.studio((s) => s.engine.exactFrame(0));
+        return app.page.evaluate(
+          ([layerId, css]) => {
+            const c = document.createElement('canvas').getContext('2d');
+            c.font = css;
+            return [window.studio.engine.geometry(layerId).bounds.width, c.measureText('Wide').width];
+          },
+          [id, face],
+        );
+      };
+      let [w, want] = await width('700 120px "Inter Variable"');
+      near(w, want, 12, 'default font is the bundled Inter');
+      const set = (font) => app.studio((s, [l, f]) => s.actions.setProp([l], 'props.font', f), [id, font]);
+      await set('Orbitron');
+      [w, want] = await width('700 120px "Orbitron Variable"');
+      near(w, want, 12, 'Orbitron');
+
+      const file = ['/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf'].find(existsSync);
+      if (!file) return;
+      const asset = await importBytes(app, readFileSync(file), 'Custom Face.ttf', 'font/ttf');
+      assert.equal(asset.kind, 'font');
+      await app.select('Title');
+      const picker = app.page.locator('[data-panel=inspector] [data-prop="props.font"] select');
+      await picker.selectOption({ label: 'Custom Face (project)' });
+      [w, want] = await width(`400 120px "nexus-font-${asset.id}"`);
+      near(w, want, 12, 'imported font');
+    },
+
+    'extrudes 3D text in any alphabet': async (app) => {
+      await app.blank({ width: 640, height: 360 });
+      const id = await app.studio((s) => (s.run('layer.new.text3d'), s.editor.comp().layers[0].id));
+      const object = await app.studio((s) => s.editor.comp().layers[0].objects[0].id);
+      const draw = async (text, font = 'Inter') => {
+        await app.studio((s, [l, o, t, f]) => {
+          s.actions.setProp([l], `objects.${o}.text`, t);
+          s.actions.setProp([l], `objects.${o}.font`, f);
+        }, [id, object, text, font]);
+        return app.coverage();
+      };
+      const missing = await draw('????');
+      const latin = await draw('MOVE');
+      const cyrillic = await draw('Рухи');
+      const greek = await draw('Ωμέγ');
+      for (const [name, c] of Object.entries({ latin, cyrillic, greek })) {
+        assert.ok(c > 0.02, `${name} text is drawn`);
+        assert.ok(Math.abs(c - missing) > 0.002, `${name} text has real glyphs (${c.toFixed(4)} vs ${missing.toFixed(4)})`);
+      }
+      assert.ok(Math.abs((await draw('MOVE', 'Pacifico')) - latin) > 0.002, 'the font matters');
+      assert.deepEqual(await app.studio((s) => s.uiState().engineDiagnostics), {});
+      await app.studio((s, l) => s.actions.setProp([l], 'props.cameraPosition', [0, 0.6, 5]), id);
+      await app.settle(4);
+      await app.shot('07-text3d');
+    },
+
+    'exports 4K': async (app) => {
+      await app.blank({ width: 3840, height: 2160, fps: 24, duration: 1 });
+      await app.studio((s) => s.actions.addLayer('shape', { transform: { position: [1920, 1080] }, props: { shape: 'ellipse', size: [1200, 1200], fill: '#ff3300' } }));
+      const download = app.page.waitForEvent('download', { timeout: 50000 });
+      const job = await app.studio(async (s) => {
+        const comp = s.editor.comp();
+        const id = s.render.addJob(comp.id, { ...s.render.defaultSettings(comp.id), format: 'webm', end: 2 / 24 }, '4k.webm');
+        await s.render.renderJob(id);
+        return s.render.state().jobs[id];
+      });
+      assert.equal(job.status, 'done', job.error);
+      if (!hasFfmpeg) return;
+      const info = probe(await (await download).path());
+      assert.deepEqual([info.video.width, info.video.height, info.video.frames], [3840, 2160, 2]);
+    },
+  },
+};

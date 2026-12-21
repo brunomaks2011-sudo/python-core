@@ -8,7 +8,8 @@ import type { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import type { Font } from 'three/addons/loaders/FontLoader.js';
+import type { FontData } from 'three/addons/loaders/FontLoader.js';
+import { OutlineFonts } from './OutlineFonts';
 
 export type ThreeModule = typeof THREE_NS;
 
@@ -23,7 +24,7 @@ export interface ThreeAddons {
   TextGeometry: typeof import('three/addons/geometries/TextGeometry.js').TextGeometry;
   GLTFLoader: typeof import('three/addons/loaders/GLTFLoader.js').GLTFLoader;
   cloneSkinned: typeof import('three/addons/utils/SkeletonUtils.js').clone;
-  font: Font;
+  fonts: OutlineFonts;
 }
 
 export interface PostFX {
@@ -70,7 +71,7 @@ export class ThreeHost {
       import('three/addons/loaders/FontLoader.js'),
       import('three/examples/fonts/helvetiker_bold.typeface.json'),
     ]);
-    const font = new fl.FontLoader().parse(((fontJson as { default?: unknown }).default ?? fontJson) as Parameters<InstanceType<typeof fl.FontLoader>["parse"]>[0]);
+    const builtin = ((fontJson as { default?: unknown }).default ?? fontJson) as unknown as FontData;
     return new ThreeHost(T, {
       EffectComposer: ec.EffectComposer,
       RenderPass: rp.RenderPass,
@@ -82,7 +83,7 @@ export class ThreeHost {
       TextGeometry: tg.TextGeometry,
       GLTFLoader: gl.GLTFLoader,
       cloneSkinned: su.clone,
-      font,
+      fonts: new OutlineFonts(fl.Font, builtin),
     });
   }
 

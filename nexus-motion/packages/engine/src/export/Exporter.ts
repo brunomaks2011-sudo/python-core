@@ -22,7 +22,7 @@ import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { zipSync } from 'fflate';
 import { findComposition, type ExpressionResolver, type Project } from '@nexus/core';
 import { Engine } from '../Engine';
-import type { AssetCache, AssetUrlResolver } from '../assets/AssetCache';
+import { AssetCache, type AssetUrlResolver } from '../assets/AssetCache';
 import { AudioEngine, encodeWav } from '../audio/AudioEngine';
 
 export type ExportFormat = 'mp4' | 'webm' | 'mov' | 'gif' | 'png-sequence' | 'jpeg-sequence' | 'wav';
@@ -123,7 +123,7 @@ export interface ExportHooks {
 
 export interface ExporterOptions {
   resolveAssetUrl: AssetUrlResolver;
-  /** Reuse decoded media from the editor. */
+  /** The editor's cache; exports reuse its decoded media through an independent fork. */
   assets?: AssetCache;
 }
 
@@ -272,15 +272,21 @@ export class Exporter {
     progress('preparing', 0);
     if (plan.width > 4096 || plan.height > 4096) warnings.push('Output is larger than 4K; encoding support depends on the GPU and codec.');
 
-    const audio = new AudioEngine(this.opts.assets ?? (null as unknown as AssetCache));
+    const assets = this.opts.assets?.fork() ?? new AssetCache(this.opts.resolveAssetUrl);
+    assets.setProject(project);
+    const audio = new AudioEngine(assets);
     if (settings.format === 'wav') {
-      if (!this.opts.assets) throw new Error('Audio export needs the asset cache');
       progress('audio', 0);
-      const buffer = await audio.mixdown(project, settings.compId, plan.start, plan.end, { signal });
-      if (!buffer) throw new Error('The composition has no audible audio in this range');
-      const data = encodeWav(buffer);
-      progress('done', plan.total);
-      return { data, mime: 'audio/wav', extension: 'wav', frames: 0, width: 0, height: 0, fps: plan.fps, warnings, audioCodec: 'pcm-s16' };
+      try {
+        const buffer = await audio.mixdown(project, settings.compId, plan.start, plan.end, { signal });
+        if (!buffer) throw new Error('The composition has no audible audio in this range');
+        const data = encodeWav(buffer);
+        progress('done', plan.total);
+        return { data, mime: 'audio/wav', extension: 'wav', frames: 0, width: 0, height: 0, fps: plan.fps, warnings, audioCodec: 'pcm-s16' };
+      } finally {
+        audio.destroy();
+        assets.destroy();
+      }
     }
 
     const engine = await Engine.create({
@@ -288,7 +294,7 @@ export class Exporter {
       height: plan.height,
       preserveDrawingBuffer: true,
       resolveAssetUrl: this.opts.resolveAssetUrl,
-      assets: this.opts.assets,
+      assets,
     });
     engine.setProject(project);
     const transparent = !!settings.transparent && FORMAT_INFO[settings.format].alpha;
@@ -298,7 +304,7 @@ export class Exporter {
     try {
       // Soundtrack first: mixdown is fast and lets the muxer interleave cheaply.
       let soundtrack: AudioBuffer | null = null;
-      if (settings.audio !== false && FORMAT_INFO[settings.format].audio && this.opts.assets) {
+      if (settings.audio !== false && FORMAT_INFO[settings.format].audio) {
         progress('audio', 0);
         soundtrack = await audio.mixdown(project, settings.compId, plan.start, plan.end, { sampleRate: 48000, signal });
       }
@@ -338,6 +344,7 @@ export class Exporter {
     } finally {
       audio.destroy();
       engine.destroy();
+      assets.destroy();
     }
   }
 
@@ -347,16 +354,18 @@ export class Exporter {
     if (!comp) throw new Error('Composition not found');
     const width = Math.max(1, Math.round(Math.min(MAX_SIZE, o.width ?? comp.width)));
     const height = Math.max(1, Math.round((width * comp.height) / comp.width));
-    const engine = await Engine.create({ width, height, preserveDrawingBuffer: true, resolveAssetUrl: this.opts.resolveAssetUrl, assets: this.opts.assets });
+    const assets = this.opts.assets?.fork() ?? new AssetCache(this.opts.resolveAssetUrl);
+    const engine = await Engine.create({ width, height, preserveDrawingBuffer: true, resolveAssetUrl: this.opts.resolveAssetUrl, assets });
     try {
       engine.setProject(project);
       await engine.renderExact(compId, time, { quality: width / comp.width, size: [width, height], transparent: o.transparent });
       const rb = new Readback(width, height);
       rb.capture(engine.canvas);
       if ((o.type ?? 'image/png') === 'image/jpeg') rb.flatten(comp.background);
-      return rb.encode(o.type ?? 'image/png', o.quality);
+      return await rb.encode(o.type ?? 'image/png', o.quality);
     } finally {
       engine.destroy();
+      assets.destroy();
     }
   }
 
