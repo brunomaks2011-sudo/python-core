@@ -12,6 +12,9 @@ import { engineHost } from './engineHost';
 import { projectService } from './project';
 import { scripts } from './scripts';
 import { layout } from './layout';
+import { detach } from './ai/chat';
+import { openHub, useHub } from './ai/hub';
+import { TEMPLATES, buildTemplate } from './ai/templates';
 
 export interface Command {
   id: string;
@@ -223,6 +226,19 @@ register([
   { id: 'script.newMacro', label: 'New Macro', category: 'Code', run: () => void A.newScript('macro') },
   { id: 'script.run', label: 'Run Current Script', category: 'Code', shortcut: 'Mod+Enter', run: () => runActiveTab() },
 
+  // AI
+  { id: 'ai.hub', label: 'Open AI Hub', category: 'AI', shortcut: 'Mod+J', run: () => openHub() },
+  { id: 'ai.scene', label: 'Generate Scene…', category: 'AI', run: () => openHub('scene') },
+  { id: 'ai.animation', label: 'Animate Layers with AI…', category: 'AI', run: () => openHub('animation'), enabled: hasComp },
+  { id: 'ai.effect', label: 'Create Effect with AI…', category: 'AI', run: () => (detach('effect'), openHub('effect')), enabled: hasComp },
+  { id: 'ai.code', label: 'Ask About Code…', category: 'AI', run: () => openHub('code') },
+  { id: 'ai.asset', label: 'Generate Images or Sound…', category: 'AI', run: () => openHub('asset') },
+  { id: 'ai.video', label: 'Generate Video…', category: 'AI', run: () => openHub('video') },
+  { id: 'ai.history', label: 'AI History', category: 'AI', run: () => (layout.show('ai'), useHub.setState({ page: 'history' })) },
+  { id: 'ai.style', label: 'AI Style Guide…', category: 'AI', run: () => (layout.show('ai'), useHub.setState({ page: 'style' })) },
+  { id: 'ai.settings', label: 'AI Services and Keys…', category: 'AI', run: () => ui.open({ id: 'settings', tab: 'ai' }) },
+  ...TEMPLATES.map((t) => ({ id: `template.${t.id}`, label: `New from Template: ${t.title}`, category: 'Composition', run: () => buildTemplate(t.id) })),
+
   // Window
   { id: 'window.reset', label: 'Reset Workspace Layout', category: 'Window', run: () => layout.reset() },
   ...['project', 'effects', 'viewer', 'timeline', 'inspector', 'code', 'console', 'render', 'ai', 'history'].map((p) => ({
@@ -330,7 +346,7 @@ export function installKeyboard(): () => void {
     // inside text fields only modifier shortcuts (save, undo outside Monaco...) apply
     if (typing) {
       const inMonaco = !!(e.target as HTMLElement).closest?.('.monaco-editor');
-      const allowed = ['Mod+S', 'Mod+Shift+S', 'Mod+Enter', 'Mod+K', 'Mod+Shift+P', 'Mod+O', 'Mod+M'];
+      const allowed = ['Mod+S', 'Mod+Shift+S', 'Mod+Enter', 'Mod+K', 'Mod+Shift+P', 'Mod+O', 'Mod+M', 'Mod+J'];
       if (!allowed.includes(combo) || (inMonaco && combo === 'Mod+K')) return;
     }
     if (useUI.getState().dialogs.length && !['Mod+S'].includes(combo)) return;

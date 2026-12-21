@@ -6,7 +6,7 @@
  * it, so earlier turns are sent again exactly as they were.
  */
 import { AIError, isAbort } from './errors';
-import { repairTurn, truncatedTurn } from './prompts';
+import { repairTurn, truncatedTurn, type Artifact } from './prompts';
 import type { AIProvider, ChatEvent, ChatMessage, ChatResult, Effort, ProviderContext, Usage } from './types';
 
 export type Verdict<T> =
@@ -32,7 +32,7 @@ export interface WorkflowOptions<T> {
   system: string;
   /** The conversation so far, ending with the new user turn. */
   messages: ChatMessage[];
-  what: 'script' | 'shader';
+  what: Artifact;
   check(answer: string, attempt: number): Promise<Verdict<T>>;
   /** Is the code block complete? Used when the answer hit the output limit. */
   complete?(answer: string): boolean;

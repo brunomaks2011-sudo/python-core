@@ -10,6 +10,7 @@ import { editor, useEditor } from './state/editor';
 import { useUI } from './state/ui';
 import { layout, PANEL_TITLES } from './services/layout';
 import { useRender } from './services/render';
+import { TEMPLATES } from './services/ai/templates';
 import { platform } from './platform';
 import { MenuHost, openMenu, closeMenu, useMenu, cmd, SEP, type MenuItem } from './components/Menu';
 import { Dialogs } from './components/Dialogs';
@@ -98,6 +99,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
     label: 'Composition',
     items: () => [
       cmd('comp.new'),
+      { label: 'New from Template', submenu: TEMPLATES.map((t) => cmd(`template.${t.id}`, t.title)), disabled: !TEMPLATES.length },
       cmd('comp.settings'),
       cmd('comp.duplicate'),
       SEP,
@@ -200,6 +202,25 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
     id: 'code',
     label: 'Code',
     items: () => [cmd('script.newScene'), cmd('script.newModule'), cmd('script.newMacro'), SEP, cmd('script.run'), cmd('comp.code')],
+  },
+  {
+    id: 'ai',
+    label: 'AI',
+    items: () => [
+      cmd('ai.hub'),
+      SEP,
+      cmd('ai.scene'),
+      cmd('ai.animation'),
+      cmd('ai.effect'),
+      cmd('ai.code'),
+      SEP,
+      cmd('ai.asset'),
+      cmd('ai.video'),
+      SEP,
+      cmd('ai.history'),
+      cmd('ai.style'),
+      cmd('ai.settings'),
+    ],
   },
   {
     id: 'window',

@@ -251,6 +251,10 @@ export class DesktopPlatform implements Platform {
     throw new AIError('network', r.error.message, { provider });
   }
 
+  async hasLocalKeys(): Promise<boolean> {
+    return true;
+  }
+
   compatibleBaseUrl(): Promise<string | null> {
     return this.bridge.invoke('ai:compatible-base-url');
   }

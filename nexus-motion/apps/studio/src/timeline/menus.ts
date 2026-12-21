@@ -5,7 +5,8 @@ import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { cmd, SEP, type MenuItem } from '../components/Menu';
-
+import { detach } from '../services/ai/chat';
+import { openHub } from '../services/ai/hub';
 
 export function keyMenu(keys: string[]): MenuItem[] {
   const named = listEasingNames().filter((n) => n !== 'linear' && n !== 'hold' && !BEZIER_PRESETS[n] && !SPRING_PRESETS[n]);
@@ -37,6 +38,9 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
     { label: 'Rename…', run: () => void ui.prompt('Rename layer', 'Name', layer.name).then((n) => n && A.renameLayer(layer.id, n)) },
     cmd('edit.duplicate'),
     cmd('edit.delete'),
+    SEP,
+    { label: 'Animate with AI…', run: () => (editor.selectLayers(ids), openHub('animation')) },
+    { label: 'Create Effect with AI…', run: () => (editor.selectLayers(ids), detach('effect'), openHub('effect')) },
     SEP,
     {
       label: 'Blending Mode',

@@ -10,6 +10,8 @@ import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
+import { openHub } from '../services/ai/hub';
+import { pickImage } from '../services/ai/media';
 import { importFiles, pickAndImport } from '../services/assets';
 import { layout } from '../services/layout';
 import { platform } from '../platform';
@@ -277,6 +279,7 @@ function AssetItem({ asset, selected, onSelect }: { asset: Asset; selected: bool
   const menu = (): MenuItem[] => [
     { title: asset.name },
     { label: 'Add to Composition', disabled: asset.kind === 'font' || asset.kind === 'other', run: () => A.addAssetLayer(asset.id) },
+    ...(asset.kind === 'image' ? [{ label: 'Make a Video from It with AI…', run: () => void pickImage('video', 'start', asset).then(() => openHub('video')) }] : []),
     { label: 'New Composition from Asset', disabled: !(asset.kind === 'image' || asset.kind === 'video'), run: () => compFromAsset(asset) },
     { label: 'Rename…', run: () => void ui.prompt('Rename asset', 'Name', asset.name).then((n) => n && A.renameAsset(asset.id, n)) },
     ...(platform.reveal && asset.uri.startsWith('file://') ? [{ label: 'Reveal in Folder', run: () => void platform.reveal!(asset.uri) }] : []),

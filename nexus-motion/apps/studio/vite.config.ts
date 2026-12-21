@@ -61,6 +61,8 @@ export default defineConfig({
     alias: [{ find: /^@nexus\/(core|engine|scripting|ai)$/, replacement: r('../../packages/$1/src/index.ts') }],
   },
   worker: { format: 'es' },
+  // only a worker imports it, so the dev server would find it late and reload the page
+  optimizeDeps: { include: ['sucrase'] },
   build: {
     outDir: 'dist',
     target: 'es2022',

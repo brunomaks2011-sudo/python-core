@@ -12,6 +12,8 @@ export type DialogId =
   | { id: 'confirm'; title: string; message: string; confirmLabel?: string; danger?: boolean; resolve: (ok: boolean) => void }
   | { id: 'prompt'; title: string; label: string; value: string; resolve: (v: string | null) => void }
   | { id: 'recovery'; savedAt: string; resolve: (ok: boolean) => void }
+  /** Compare code before accepting it; `apply` gets the (possibly edited) new version. */
+  | { id: 'diff'; title: string; before: string; after: string; language: string; apply: (code: string) => void }
   | { id: 'shortcuts' };
 
 export interface Toast {

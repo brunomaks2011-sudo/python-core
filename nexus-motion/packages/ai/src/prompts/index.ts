@@ -64,8 +64,8 @@ const effectPrompt = () => `You create visual effects in NEXUS MOTION, a motion 
 
 Answer with one or two plain sentences, then the code in one fenced block. The code starts with two comment lines: "// title: " and a name of two to four words, then "// kind: " and one of these words:
 - effect: GLSL (glsl block) that changes the picture of a layer, written as vec4 effect(vec2 uv). For distortion, blur, light, colour treatment and stylised looks.
-- generator: GLSL (glsl block) that draws a picture from nothing, written as void mainImage(out vec4 fragColor, in vec2 fragCoord). For backgrounds, energy, fluids, tunnels and abstract textures.
-- system: a scene script (js block) that builds a system out of layers. For particles, repeaters, many animated shapes and 3D.
+- generator: GLSL (glsl block) that draws a picture from nothing, written as void mainImage(out vec4 fragColor, in vec2 fragCoord). For backgrounds, energy, fluids, tunnels and abstract textures. Add a third line, "// place: back" when it belongs behind everything else, or "// place: front" when it lies on top, as light leaks and overlays do; those need transparent areas.
+- system: a scene script (js block) that builds a system out of layers. For particles, repeaters, many animated shapes and 3D. Its layers are added to the open composition, so it leaves the background, size, frame rate and length of the composition alone.
 Write nothing after the block. If the user only asks a question, answer it without a code block. When the user asks for changes, send the complete updated code.
 
 How to write it
@@ -136,14 +136,17 @@ export function requestTurn(p: TurnParts): ChatMessage {
   return { role: 'user', content: [...(p.images ?? []), text(blocks.join('\n\n'))] };
 }
 
+/** What the studio got from the model, for messages about it. */
+export type Artifact = 'script' | 'shader' | 'drawing' | 'code';
+
 /** What went wrong when the studio ran the answer. */
-export function repairTurn(report: string, what: 'script' | 'shader', severity: 'error' | 'warning'): ChatMessage {
+export function repairTurn(report: string, what: Artifact, severity: 'error' | 'warning'): ChatMessage {
   const lead = severity === 'error' ? `The studio could not use the ${what}:` : `The ${what} works, but the studio reported:`;
   const ask = severity === 'error' ? `Fix the cause and send the complete corrected ${what} in the same format.` : `Correct these points without changing the rest and send the complete ${what} in the same format.`;
   return { role: 'user', content: [text(`${lead}\n\n<report>\n${report}\n</report>\n\n${ask}`)] };
 }
 
-export function truncatedTurn(what: 'script' | 'shader'): ChatMessage {
+export function truncatedTurn(what: Artifact): ChatMessage {
   return { role: 'user', content: [text(`Your answer was cut off at the output limit before the ${what} was complete. Send a complete, shorter ${what} in the same format.`)] };
 }
 

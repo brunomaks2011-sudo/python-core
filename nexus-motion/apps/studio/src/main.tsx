@@ -4,11 +4,14 @@
  */
 import 'dockview/dist/styles/dockview.css';
 import './styles/theme.css';
+import './styles/ai.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { installKeyboard } from './services/commands';
 import { engineHost } from './services/engineHost';
 import { registerBundledFonts } from './services/fonts';
+import { initConnections } from './services/ai/connect';
+import { restoreJobs } from './services/ai/media';
 import { projectService } from './services/project';
 import { scripts } from './services/scripts';
 import { platform } from './platform';
@@ -30,6 +33,9 @@ async function boot() {
     await platform.setSetting('app.launched', true);
   }
   projectService.startAutosave();
+  void initConnections()
+    .then(restoreJobs)
+    .catch((err) => ui.log('warn', `AI services: ${(err as Error).message}`, 'ai'));
   ui.status('Ready');
 }
 

@@ -10,6 +10,8 @@ const ALLOWED = new Set(
     .map((x) => x.toLowerCase()),
 );
 
+const MAX_SIZE = 4096;
+
 /** url(...) may only point inside the document. */
 const localRefs = (v: string) => v.replace(/url\(\s*(['"]?)(?!#)[^)]*\1\s*\)/gi, 'none');
 
@@ -53,9 +55,13 @@ export function sanitizeSvg(source: string, size: { width: number; height: numbe
   const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
   const hasBox = box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
   const px = (v: string | null) => (v && /^\s*[\d.]+(px)?\s*$/i.test(v) ? parseFloat(v) : NaN);
-  const width = px(root.getAttribute('width')) || (hasBox ? box[2] : size.width);
-  const height = px(root.getAttribute('height')) || (hasBox ? box[3] : size.height);
+  let width = px(root.getAttribute('width')) || (hasBox ? box[2] : size.width);
+  let height = px(root.getAttribute('height')) || (hasBox ? box[3] : size.height);
   if (!hasBox) root.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  // drawings are rasterized at their natural size, which has to fit into a texture
+  const k = Math.min(1, MAX_SIZE / Math.max(width, height));
+  width *= k;
+  height *= k;
   // explicit pixel size: images without one have no natural size
   root.setAttribute('width', String(width));
   root.setAttribute('height', String(height));

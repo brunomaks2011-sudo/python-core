@@ -16,6 +16,12 @@ import { engineHost } from './services/engineHost';
 import { projectService } from './services/project';
 import { addJob, cancelRender, defaultSettings, renderJob, renderQueue, useRender } from './services/render';
 import { scripts } from './services/scripts';
+import * as chat from './services/ai/chat';
+import * as connect from './services/ai/connect';
+import * as hub from './services/ai/hub';
+import * as media from './services/ai/media';
+import * as templates from './services/ai/templates';
+import * as threads from './services/ai/threads';
 
 const handle = {
   doc,
@@ -33,6 +39,7 @@ const handle = {
   projects: projectService,
   platform: platform.kind,
   effectTypes: () => effectRegistry.all().map((e) => e.type),
+  ai: { chat, connect, hub, media, templates, threads },
   render: { state: () => useRender.getState(), renderJob, renderQueue, cancelRender, addJob, defaultSettings },
 };
 

@@ -116,6 +116,8 @@ export interface Platform {
   providerDownload(provider: string, url: string, signal?: AbortSignal): Promise<Blob>;
   /** Hosts the OpenAI-compatible provider key may be sent to (from the user's base URL). */
   setCompatibleHosts(hosts: string[]): void | Promise<void>;
+  /** Can keys come from this computer (environment, sign-in), or only from this page? */
+  hasLocalKeys(): Promise<boolean>;
   /** NEXUS_COMPATIBLE_BASE_URL of the desktop app or local server. */
   compatibleBaseUrl(): Promise<string | null>;
 

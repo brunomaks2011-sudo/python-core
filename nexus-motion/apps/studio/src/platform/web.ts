@@ -224,6 +224,10 @@ export class WebPlatform implements Platform {
     this.ai.setCompatibleHosts(hosts);
   }
 
+  async hasLocalKeys(): Promise<boolean> {
+    return !!(await this.ai.server());
+  }
+
   async compatibleBaseUrl(): Promise<string | null> {
     return (await this.ai.server())?.compatibleBaseUrl ?? null;
   }

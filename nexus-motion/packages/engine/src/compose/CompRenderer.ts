@@ -453,8 +453,18 @@ export class CompRenderer implements NestedComp {
     const mattes = matteSourceIds(comp);
     const renderable = ev.renderableLayers(frame.time, mattes);
     const renderSet = new Set(renderable.map((l) => l.id));
-    const needed = new Set(renderSet);
-    for (const l of renderable) if (l.matte) needed.add(l.matte.layerId);
+    const byId = new Map(comp.layers.map((l) => [l.id, l]));
+    /** What a group shows. Groups that serve as a matte are not in the render list, nor are their members. */
+    const membersOf = (g: Layer): Layer[] =>
+      renderSet.has(g.id) ? renderable.filter((l) => l.groupId === g.id) : comp.layers.filter((l) => l.groupId === g.id && l.visible && !mattes.has(l.id) && ev.isActive(l, frame.time));
+    const needed = new Set<string>();
+    const need = (l: Layer | undefined) => {
+      if (!l || needed.has(l.id)) return;
+      needed.add(l.id);
+      if (l.matte) need(byId.get(l.matte.layerId));
+      if (l.type === 'group') membersOf(l).forEach(need);
+    };
+    renderable.forEach(need);
     for (const l of comp.layers) {
       if (!needed.has(l.id)) continue;
       const existing = this.nodes.get(l.id);
@@ -470,17 +480,19 @@ export class CompRenderer implements NestedComp {
         this.nodes.delete(id);
       }
     }
-    const byId = new Map(comp.layers.map((l) => [l.id, l]));
     const matteGuard = new Set<string>();
     const renderMatte = (id: string): LayerNode | null => {
       const layer = byId.get(id);
       const node = this.nodes.get(id);
       if (!layer || !node || matteGuard.has(id)) return null;
       matteGuard.add(id);
+      if (layer.type === 'group') fillGroup(layer, node);
       node.update(layer, ctx, null, this.depth, renderMatte);
       matteGuard.delete(id);
       return node;
     };
+    // members first: masks and effects of the group need to know how large it is now
+    const fillGroup = (g: Layer, node: LayerNode) => compose(membersOf(g), (node.content as GroupContent).view, Mat.invert(ev.renderMatrix(g, frame.time)) ?? Mat.identity());
     const topLevel = renderable.filter((l) => !l.groupId || !renderSet.has(l.groupId));
     const compose = (items: Layer[], container: Container, parentInv: Mat2D | null) => {
       let children: Container[] = [];
@@ -497,11 +509,8 @@ export class CompRenderer implements NestedComp {
           node.update(layer, ctx, parentInv, this.depth, renderMatte);
           continue;
         }
+        if (layer.type === 'group') fillGroup(layer, node);
         node.update(layer, ctx, parentInv, this.depth, renderMatte);
-        if (layer.type === 'group') {
-          const inv = Mat.invert(ev.renderMatrix(layer, frame.time)) ?? Mat.identity();
-          compose(renderable.filter((m) => m.groupId === layer.id), (node.content as GroupContent).view, inv);
-        }
         children.push(node.root);
       }
       container.removeChildren();

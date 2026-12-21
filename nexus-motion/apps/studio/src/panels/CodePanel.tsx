@@ -9,15 +9,18 @@
  *  - GLSL properties update the layer/effect shader as you type.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Code2, FileCode2, Play, Plus, Radio, Square, Wand2, X } from 'lucide-react';
+import { BookOpen, Code2, FileCode2, Play, Plus, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
 import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { editor as ed, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
-import { shaderProblems, tabInfo, type TabInfo } from '../services/codeTabs';
+import { openHub } from '../services/ai/hub';
+import { setOptions } from '../services/ai/threads';
+import { shaderProblems, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
 import { scripts } from '../services/scripts';
 import { openMenu } from '../components/Menu';
 import { Select } from '../components/fields';
+import { CODE_ACTIONS } from './ai/examples';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 
 type MonacoNS = typeof Monaco;
@@ -135,6 +138,12 @@ function StatusDot({ id }: { id: string }) {
   return <span style={{ width: 6, height: 6, borderRadius: 3, background: color, flexShrink: 0 }} />;
 }
 
+/** Ask the code assistant about the open file; `prompt` is sent straight away. */
+function askAbout(prompt?: string) {
+  setOptions('code', { attachCode: true });
+  openHub('code', prompt ? { text: prompt, send: true } : {});
+}
+
 function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boolean; setShowHelp: (v: boolean) => void }) {
   const project = useDoc((s) => s.project);
   const status = useUI((s) => s.scripts[info.id]);
@@ -191,6 +200,21 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
         <Select value={info.script.language} options={[{ value: 'javascript', label: 'JavaScript' }, { value: 'typescript', label: 'TypeScript' }]} onChange={(v) => A.updateScript(info.id, { language: v }, { label: 'Script language' })} style={{ width: 104 }} />
       ) : null}
       <span className="grow" />
+      <button
+        className="btn small ghost"
+        title="Explain, fix or change this code with AI"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          openMenu(r.left, r.bottom + 2, [
+            { label: 'Ask About This Code…', run: () => askAbout() },
+            { separator: true },
+            ...CODE_ACTIONS.map((a) => ({ label: a.label, disabled: a.needsProblem && !tabProblem(info), run: () => askAbout(a.prompt) })),
+          ]);
+        }}
+        data-testid="code-ai"
+      >
+        <Sparkles size={12} /> AI
+      </button>
       <button className={`icon-btn${showHelp ? ' on' : ''}`} title="API reference" onClick={() => setShowHelp(!showHelp)}>
         <BookOpen />
       </button>
@@ -220,7 +244,18 @@ function StatusLine({ info }: { info: TabInfo }) {
       text = problem;
     } else text = '✓ Shader compiled';
   } else text = 'Declarative composition code — edits are applied with Apply (Ctrl/Cmd+Enter)';
-  return <div className={`code-status ${cls}`}>{text}</div>;
+  return (
+    <div className={`code-status ${cls}`}>
+      <span className="ellipsis grow" title={typeof text === 'string' ? text : undefined}>
+        {text}
+      </span>
+      {cls === 'err' ? (
+        <button className="btn small ghost" onClick={() => askAbout(CODE_ACTIONS.find((a) => a.needsProblem)!.prompt)} data-testid="fix-with-ai">
+          <Sparkles size={11} /> Fix with AI
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ editor */

@@ -6,7 +6,7 @@ import { findComposition, findLayer, getProp, getPropDescriptor, type Compositio
 import { compileUserShader } from '@nexus/engine';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
-import { editor } from '../state/editor';
+import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { scripts } from './scripts';
 
@@ -75,11 +75,11 @@ export async function checkScript(script: Script, signal?: AbortSignal): Promise
     const r = await scripts.runtime.runScene(doc.project, { ...script, compositionId: script.compositionId ?? editor.comp()?.id }, { signal });
     return r.ok ? null : r.error;
   }
-  if (script.kind === 'macro') {
-    const { res } = await scripts.tryMacro(script.code, scripts.macroContext(script.name, script.language), { signal, quiet: true });
-    return res.ok ? null : res.error;
-  }
-  return scripts.runtime.check(script.code, script.language, script.name);
+  const syntax = await scripts.runtime.check(script.code, script.language, script.name);
+  // a macro may rightly refuse to run while nothing is selected
+  if (syntax || script.kind === 'module' || !useEditor.getState().selection.layers.length) return syntax;
+  const { res } = await scripts.tryMacro(script.code, scripts.macroContext(script.name, script.language), { signal, quiet: true });
+  return res.ok ? null : res.error;
 }
 
 /** Put new code into a tab, the way typing it there would. */

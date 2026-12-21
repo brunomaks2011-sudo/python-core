@@ -137,6 +137,11 @@ class ScriptService {
     }
   }
 
+  /** Is everything a macro can change still what it was in `base`? */
+  unchangedSince(base: Project): boolean {
+    return sameContent(base, doc.project);
+  }
+
   /** Where a macro works: the open composition, selection and playhead. */
   macroContext(name = 'Macro', language: Script['language'] = 'javascript'): MacroContext {
     const e = useEditor.getState();

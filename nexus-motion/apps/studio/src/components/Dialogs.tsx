@@ -4,18 +4,19 @@
  * crash recovery.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Clapperboard, FileUp, FolderOpen, KeyRound, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Clapperboard, FileUp, FolderOpen, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findComposition, type Composition } from '@nexus/core';
 import { FORMAT_INFO, type ExportFormat } from '@nexus/engine';
-import { CREDENTIALS } from '@nexus/ai';
 import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { useUI, ui, type DialogId } from '../state/ui';
-import { platform, type SecretStatus, type StoredProjectInfo, type VersionInfo } from '../platform';
+import { platform, type StoredProjectInfo, type VersionInfo } from '../platform';
 import { projectService } from '../services/project';
 import { pickAndImport } from '../services/assets';
 import { allCommands, formatShortcut } from '../services/commands';
 import { addJob, defaultSettings, outputName, probeCapabilities, renderQueue, useRender, type JobSettings } from '../services/render';
+import { AISettings } from './AISettings';
+import { DiffDialog } from './DiffDialog';
 import { ColorField, NumberField, Select, Toggle } from './fields';
 
 export function Dialogs() {
@@ -51,6 +52,8 @@ function DialogSwitch({ d }: { d: DialogId }) {
       return <RecoveryDialog d={d} />;
     case 'shortcuts':
       return <SettingsDialog tab="shortcuts" id="shortcuts" />;
+    case 'diff':
+      return <DiffDialog d={d} />;
   }
 }
 
@@ -457,107 +460,6 @@ function GeneralSettings() {
       <span className="faint" style={{ fontSize: 11.5 }}>
         Unsaved changes are snapshotted every 20 seconds and offered back after a crash. Versions keep up to 50 snapshots per project.
       </span>
-    </div>
-  );
-}
-
-function AISettings() {
-  const names = useMemo(() => CREDENTIALS.map((c) => c.envVar), []);
-  const [status, setStatus] = useState<SecretStatus[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [compat, setCompat] = useState<{ baseUrl: string; model: string }>({ baseUrl: '', model: '' });
-  const refresh = () => void platform.secretStatus(names).then(setStatus);
-  useEffect(() => {
-    refresh();
-    void platform.getSetting<{ baseUrl: string; model: string }>('ai.compatible').then((v) => v && setCompat(v));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = async (envVar: string) => {
-    const value = drafts[envVar];
-    if (!value?.trim()) return;
-    await platform.setSecret(envVar, value.trim());
-    setDrafts({ ...drafts, [envVar]: '' });
-    refresh();
-    ui.toast('Key saved', 'success', { detail: platform.kind === 'web' ? 'Kept in memory for this session only.' : 'Stored encrypted in the OS keychain.' });
-  };
-  const saveCompat = async () => {
-    await platform.setSetting('ai.compatible', compat);
-    try {
-      const host = compat.baseUrl ? new URL(compat.baseUrl).host : '';
-      await platform.setCompatibleHosts?.(host ? [host] : []);
-    } catch {
-      ui.toast('Invalid base URL', 'error');
-      return;
-    }
-    ui.toast('Compatible endpoint saved', 'success');
-  };
-  return (
-    <div className="col" style={{ gap: 10 }}>
-      <div className="callout">
-        <KeyRound size={13} style={{ verticalAlign: -2 }} /> API keys are never stored in projects or source code.{' '}
-        {platform.kind === 'web'
-          ? 'In the browser they live in memory for this session only and are sent only to the provider’s own API host.'
-          : 'On desktop they are read from environment variables or kept encrypted in the OS keychain, and the main process adds them to requests — the UI never sees them.'}
-      </div>
-      {CREDENTIALS.map((c) => {
-        const st = status.find((s) => s.name === c.envVar);
-        return (
-          <div key={c.provider} className="card" style={{ padding: 8 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <b className="grow">{c.label}</b>
-              <span className={`badge${st?.set ? ' ok' : ''}`}>{st?.set ? `set · ${st.source}` : 'not set'}</span>
-              {st?.set && st.source !== 'env' ? (
-                <button className="btn small ghost" onClick={() => void platform.deleteSecret(c.envVar).then(refresh)}>
-                  Remove
-                </button>
-              ) : null}
-            </div>
-            <div className="row" style={{ gap: 6, marginTop: 6 }}>
-              <input
-                className="input grow"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={st?.source === 'env' ? `Using $${c.envVar}` : `Paste key (or set $${c.envVar})`}
-                value={drafts[c.envVar] ?? ''}
-                onChange={(e) => setDrafts({ ...drafts, [c.envVar]: e.target.value })}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === 'Enter') void save(c.envVar);
-                }}
-                data-testid={`key-${c.provider}`}
-              />
-              <button className="btn small" disabled={!drafts[c.envVar]?.trim()} onClick={() => void save(c.envVar)}>
-                Save
-              </button>
-            </div>
-            <div className="faint" style={{ fontSize: 10.5, marginTop: 4 }}>
-              Env: <span className="mono">{c.envVar}</span>
-              {c.hosts.length ? <> · sent only to {c.hosts.join(', ')}</> : <> · sent only to the base URL below</>}
-              {c.keyUrl ? (
-                <>
-                  {' '}
-                  ·{' '}
-                  <a href={c.keyUrl} target="_blank" rel="noreferrer">
-                    get a key
-                  </a>
-                </>
-              ) : null}
-            </div>
-            {c.provider === 'compatible' ? (
-              <div className="form-grid" style={{ marginTop: 6, padding: 0 }}>
-                <label>Base URL</label>
-                <input className="input" placeholder="http://localhost:11434/v1" value={compat.baseUrl} onChange={(e) => setCompat({ ...compat, baseUrl: e.target.value })} onKeyDown={(e) => e.stopPropagation()} />
-                <label>Model</label>
-                <input className="input" placeholder="llama3.1" value={compat.model} onChange={(e) => setCompat({ ...compat, model: e.target.value })} onKeyDown={(e) => e.stopPropagation()} />
-                <span />
-                <button className="btn small" onClick={() => void saveCompat()}>
-                  Save endpoint
-                </button>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
     </div>
   );
 }
