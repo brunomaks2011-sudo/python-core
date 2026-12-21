@@ -167,10 +167,10 @@ export class Engine {
   render(compId: string, time: number, o: RenderOptions = {}): RenderStats {
     const t0 = performance.now();
     const p = this.prepare(compId, time, o);
-    if (!p) {
-      this.renderer.clear({ clearColor: [0, 0, 0, 0] });
-      return { width: 0, height: 0, ms: 0 };
-    }
+    // Pixi blends its back buffer over the canvas, so transparent frames would pile up
+    // (clear() alone would wipe the target that was bound last)
+    this.renderer.renderTarget.bind({ target: this.renderer.view.renderTarget, clear: true, clearColor: [0, 0, 0, 0] });
+    if (!p) return { width: 0, height: 0, ms: 0 };
     this.wrapper.removeChildren();
     this.wrapper.addChild(p.cr.stage);
     this.renderer.render({ container: this.wrapper, clear: true, clearColor: [0, 0, 0, 0] });

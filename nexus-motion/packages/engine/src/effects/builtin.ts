@@ -66,6 +66,12 @@ function glsl(name: keyof typeof SHADERS, spec: UniformSpec, apply: (s: ShaderFi
   };
 }
 
+// Kawase blurs (bloom, shadow) fall off in steps: the outermost one has 1 / 2^passes of the light
+const BLOOM_PASSES = 8;
+const SHADOW_PASSES = 7;
+/** How far such a blur spreads: every pass adds its own offset. */
+const reach = (blur: number, passes: number) => (blur * (passes + 1) + passes) / 2;
+
 const seedFor = (f: EffectFrame, rate = 24) => Math.floor(f.time * rate) * 0.6180339 % 1000;
 
 export const EFFECT_IMPLS: Record<string, EffectImpl> = {
@@ -81,6 +87,8 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
           const dims = str(pp.dimensions, 'both');
           filter.strengthX = dims === 'vertical' ? 0 : s;
           filter.strengthY = dims === 'horizontal' ? 0 : s;
+          // sigma is 1.9 strengths; Pixi's own padding ends at one sigma, which shows as an edge
+          filter.padding = Math.ceil(s * 5.7);
           filter.enabled = s > 0.01;
         },
       };
@@ -157,7 +165,7 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
   },
   bloom: {
     create() {
-      const filter = new AdvancedBloomFilter({ threshold: 0.45, bloomScale: 1.4, brightness: 1, blur: 10, quality: 6 });
+      const filter = new AdvancedBloomFilter({ threshold: 0.45, bloomScale: 1.4, brightness: 1, blur: 10, quality: BLOOM_PASSES });
       return {
         filters: [filter],
         update(p, f) {
@@ -165,14 +173,14 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
           filter.bloomScale = num(p.intensity, 1.4);
           filter.brightness = num(p.brightness, 1);
           filter.blur = Math.max(0, num(p.blur, 10) * f.pixelScale);
-          filter.padding = Math.ceil(filter.blur * 2);
+          filter.padding = Math.ceil(reach(filter.blur, BLOOM_PASSES));
         },
       };
     },
   },
   dropShadow: {
     create() {
-      const filter = new DropShadowFilter({ offset: { x: 10, y: 14 }, color: 0, alpha: 0.55, blur: 8, quality: 4 });
+      const filter = new DropShadowFilter({ offset: { x: 10, y: 14 }, color: 0, alpha: 0.55, blur: 8, quality: SHADOW_PASSES });
       return {
         filters: [filter],
         update(p, f) {
@@ -182,7 +190,7 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
           filter.alpha = num(p.alpha, 0.55);
           filter.blur = Math.max(0, num(p.blur, 8) * f.pixelScale);
           filter.shadowOnly = bool(p.shadowOnly);
-          filter.padding = Math.ceil(Math.max(Math.abs(o[0]), Math.abs(o[1])) * f.pixelScale + filter.blur * 2 + 2);
+          filter.padding = Math.ceil(Math.max(Math.abs(o[0]), Math.abs(o[1])) * f.pixelScale + reach(filter.blur, SHADOW_PASSES));
         },
       };
     },

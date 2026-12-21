@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createProject } from '@nexus/core';
 import { planExport } from '../src/export/Exporter';
-import { revealText } from '../src/layers/basic';
 
 describe('planExport', () => {
   it('uses the work area and composition fps by default', () => {
@@ -29,14 +28,5 @@ describe('planExport', () => {
   it('rejects empty ranges', () => {
     const project = createProject({ duration: 2 });
     expect(() => planExport(project, { compId: project.compositions[0].id, format: 'gif', start: 1, end: 1 })).toThrow();
-  });
-});
-
-describe('revealText', () => {
-  it('reveals characters and words', () => {
-    expect(revealText('Hello world', 0, 'characters')).toBe('');
-    expect(revealText('Hello world', 1, 'characters')).toBe('Hello world');
-    expect(revealText('Hello world', 0.5, 'characters').length).toBeGreaterThan(3);
-    expect(revealText('one two three four', 0.5, 'words').trim()).toBe('one two');
   });
 });

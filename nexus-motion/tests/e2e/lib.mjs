@@ -142,17 +142,21 @@ export class App {
     });
   }
 
-  /** The current frame scaled down, to compare with `samePicture`. */
-  picture(width = 240) {
-    return this.page.evaluate(async (w) => {
+  /** RGBA bytes of the current frame scaled down, to compare with `samePicture`. */
+  async picture(width = 240) {
+    const packed = await this.page.evaluate(async (w) => {
       const c = await window.studio.engine.exactFrame(0);
       const out = document.createElement('canvas');
       out.width = w;
       out.height = Math.round((w * c.height) / c.width);
       const ctx = out.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(c, 0, 0, out.width, out.height);
-      return [...ctx.getImageData(0, 0, out.width, out.height).data];
+      const bytes = ctx.getImageData(0, 0, out.width, out.height).data;
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(text);
     }, width);
+    return new Uint8Array(Buffer.from(packed, 'base64'));
   }
 
   /* --------------------------------------------------------- pointer helpers */

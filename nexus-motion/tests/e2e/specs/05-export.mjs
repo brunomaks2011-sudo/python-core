@@ -100,15 +100,20 @@ export default {
       const png = Buffer.from(files[names[5]]);
       assertSignature(png, 'png');
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [320, 180], 'size');
-      // decode in the browser: frame 5 at 10 fps is t = 0.5 s
-      const px = await app.page.evaluate(async (b64) => {
+      // decoded in the browser
+      const alphaOf = (bytes) => app.page.evaluate(async (b64) => {
         const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
         const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
         c.drawImage(bmp, 0, 0);
-        return [[150, 90], [10, 10]].map(([x, y]) => [...c.getImageData(x, y, 1, 1).data]);
-      }, png.toString('base64'));
-      assert.deepEqual(px[0], [255, 0, 0, 255], 'the box, exact color');
-      assert.equal(px[1][3], 0, 'transparent background');
+        return { at: [[150, 90], [10, 10]].map(([x, y]) => [...c.getImageData(x, y, 1, 1).data]), covered: c.getImageData(0, 0, bmp.width, bmp.height).data.filter((v, i) => i % 4 === 3 && v > 0).length };
+      }, Buffer.from(bytes).toString('base64'));
+      // frame 5 at 10 fps is t = 0.5 s
+      const middle = await alphaOf(files[names[5]]);
+      assert.deepEqual(middle.at[0], [255, 0, 0, 255], 'the box, exact color');
+      assert.equal(middle.at[1][3], 0, 'transparent background');
+      // the box must not leave a trail
+      const [first, last] = [await alphaOf(files[names[0]]), await alphaOf(files[names[9]])];
+      assert.ok(Math.abs(last.covered - first.covered) < first.covered * 0.05, `the first frame covers ${first.covered} pixels, the last one ${last.covered}`);
     },
 
     'renders an animated GIF': async (app) => {

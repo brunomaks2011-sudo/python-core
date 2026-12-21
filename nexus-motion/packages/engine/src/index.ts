@@ -31,5 +31,5 @@ export { compileUserShader, createCustomEffect, createLayerShader } from './effe
 export { validateFragment, type GlslDiagnostic } from './gl/filters';
 export { simulateParticles, particleParams, type ParticleParams } from './particles/simulate';
 export { shapePath } from './layers/shape';
-export { revealText } from './layers/basic';
+export { partPose, partProgress, revealRanks, textParts, typedLines, type PartPose, type TextPart } from './layers/reveal';
 export type { EngineServices, LayerContent, ContentFrame, Rect } from './layers/types';

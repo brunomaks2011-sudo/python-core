@@ -15,9 +15,10 @@ import { EFFECT_IMPLS, type EffectFrame, type EffectInstance } from '../effects/
 import { SHADERS } from '../effects/shaders';
 import { ShaderFilter } from '../gl/filters';
 import { targetOfSize } from '../gl/target';
-import { EmptyContent, GroupContent, ImageContent, SolidContent, TextContent } from '../layers/basic';
+import { EmptyContent, GroupContent, ImageContent, SolidContent } from '../layers/basic';
 import { ParticlesContent, PrecompContent, ShaderContent, type NestedComp } from '../layers/generated';
 import { ShapeContent } from '../layers/shape';
+import { TextContent } from '../layers/text';
 import type { ContentFrame, EngineServices, LayerContent, Rect } from '../layers/types';
 import { VideoContent } from '../layers/video';
 import { Scene3DContent } from '../three/Scene3DContent';

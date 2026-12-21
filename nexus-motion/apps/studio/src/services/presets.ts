@@ -32,6 +32,8 @@ export interface PresetContext {
   key(path: string, offset: number, value: PropValue, easing?: Easing | string): void;
   /** Attach an expression. */
   expr(path: string, code: string): void;
+  /** Set a value that does not change over time. */
+  set(path: string, value: PropValue): void;
 }
 
 export interface AnimationPreset {
@@ -44,6 +46,19 @@ export interface AnimationPreset {
 }
 
 const NON_VISUAL: LayerType[] = ['audio', 'camera', 'null'];
+
+/** Text that appears part by part (see the text layer's Animator properties). */
+const reveal = (id: string, name: string, description: string, seconds: number, props: Record<string, PropValue>, out = false): AnimationPreset => ({
+  id, name, category: 'Text', description, only: ['text'],
+  apply: (c) => {
+    // text that came in one way leaves the same way: its look cannot change halfway
+    const keepLook = out && !!c.layer.props.reveal?.keyframes?.length;
+    if (!keepLook) for (const [k, v] of Object.entries({ revealMode: 'characters', revealStyle: 'type', revealClip: false, revealOrder: 'forward', revealOverlap: 0.6, revealAmount: 1, ...props })) c.set(`props.${k}`, v);
+    c.key('props.reveal', 0, out ? 1 : 0, 'linear');
+    c.key('props.reveal', seconds, out ? 0 : 1);
+  },
+});
+
 const scaleBy = (v: PropValue, k: number) => (v as number[]).map((x) => x * k);
 const offset = (v: PropValue, dx: number, dy: number) => {
   const a = (v as number[]).slice();
@@ -184,13 +199,15 @@ export const ANIMATION_PRESETS: AnimationPreset[] = [
     id: 'breathe', name: 'Breathe', category: 'Loop', description: 'Expression: scale oscillates ±5%.',
     apply: (c) => c.expr('transform.scale', 'value.map(v => v * (1 + Math.sin(time * 3) * 0.05))'),
   },
-  {
-    id: 'typewriter', name: 'Typewriter', category: 'Text', description: 'Reveals characters over 1.5 s.', only: ['text'],
-    apply: (c) => {
-      c.key('props.reveal', 0, 0, 'linear');
-      c.key('props.reveal', 1.5, 1);
-    },
-  },
+  reveal('typewriter', 'Typewriter', 'Letters appear one after another over 1.5 s.', 1.5, {}),
+  reveal('lettersRise', 'Letters Rise', 'Letters come up from behind the edge of their line.', 1.1, { revealStyle: 'rise', revealClip: true }),
+  reveal('lettersPop', 'Letters Pop', 'Letters grow from nothing with a little overshoot.', 1.1, { revealStyle: 'pop' }),
+  reveal('lettersZoom', 'Letters Land', 'Letters come from close up and land in random order.', 1.2, { revealStyle: 'zoom', revealOrder: 'random', revealOverlap: 0.5 }),
+  reveal('lettersSpin', 'Letters Spin', 'Letters turn into place.', 1.2, { revealStyle: 'spin' }),
+  reveal('wordsFade', 'Words Fade', 'Words fade in one after another, good for quotes.', 1.6, { revealStyle: 'fade', revealMode: 'words' }),
+  reveal('wordsRise', 'Words Rise', 'Words float up while they fade in.', 1.4, { revealStyle: 'rise', revealMode: 'words', revealAmount: 0.6 }),
+  reveal('linesRise', 'Lines Rise', 'Whole lines come up from behind their edge.', 1.1, { revealStyle: 'rise', revealMode: 'lines', revealClip: true, revealOverlap: 0.5 }),
+  reveal('lettersLeave', 'Letters Leave', 'Letters leave the way they came in, or sink behind the edge of their line, for the end of a title.', 0.8, { revealStyle: 'rise', revealClip: true, revealOrder: 'backward' }, true),
   {
     id: 'trackingIn', name: 'Tracking In', category: 'Text', description: 'Letter spacing collapses while fading in.', only: ['text'],
     apply: (c) => {
@@ -239,6 +256,13 @@ export function applyPreset(presetId: string, layerIds = useEditor.getState().se
           const prop = getPropForEdit(layer as Layer, path);
           if (!prop) return;
           setKeyframe(prop, lt(t + off), value, easing ?? 'linear');
+          markScriptOverride(layer as Layer, path);
+        },
+        set(path, value) {
+          const prop = getPropForEdit(layer as Layer, path);
+          if (!prop) return;
+          prop.value = cloneValue(value);
+          delete prop.keyframes;
           markScriptOverride(layer as Layer, path);
         },
         expr(path, code) {

@@ -64,6 +64,8 @@ const SHAPE_PROPS: PropertyDescriptor[] = [
   P.pct('repeatEndOpacity', 'End Opacity', 1, { group: 'Repeater', showIf: (v) => Number(v.repeatCount) > 1 }),
 ];
 
+const moves = (v: Record<string, unknown>) => v.revealStyle !== undefined && v.revealStyle !== 'type';
+
 const TEXT_PROPS: PropertyDescriptor[] = [
   P.text('text', 'Text', 'NEXUS', { group: 'Text' }),
   { key: 'font', label: 'Font', type: 'font', default: 'Inter', group: 'Text', description: 'Family name, or the id of an imported font asset.' },
@@ -76,11 +78,17 @@ const TEXT_PROPS: PropertyDescriptor[] = [
   P.num('letterSpacing', 'Tracking', 0, { unit: 'px', softMin: -20, softMax: 100, group: 'Text' }),
   P.num('lineHeight', 'Line Height', 1.15, { step: 0.01, min: 0.5, max: 4, group: 'Text' }),
   P.num('wrapWidth', 'Wrap Width', 0, { unit: 'px', min: 0, group: 'Text', description: '0 disables wrapping' }),
+  P.num('fitWidth', 'Fit Width', 0, { unit: 'px', min: 0, group: 'Text', description: 'Shrinks the text when it is wider than this. 0 turns it off.' }),
   P.bool('strokeEnabled', 'Stroke', false, { group: 'Stroke' }),
   P.color('stroke', 'Stroke Color', '#000000', { group: 'Stroke', showIf: on('strokeEnabled') }),
   P.num('strokeWidth', 'Stroke Width', 4, { unit: 'px', min: 0, group: 'Stroke', showIf: on('strokeEnabled') }),
-  P.pct('reveal', 'Reveal', 1, { group: 'Animator', description: 'Typewriter style reveal of the text.' }),
-  P.enum('revealMode', 'Reveal By', 'characters', ['characters', 'words', 'lines'], { group: 'Animator' }),
+  P.pct('reveal', 'Reveal', 1, { group: 'Animator', description: 'How much of the text has appeared. Animate it from 0 to 1 with linear easing: every letter, word or line eases by itself. Back to 0 lets it leave again.' }),
+  P.enum('revealMode', 'Reveal By', 'characters', [['characters', 'Letters'], ['words', 'Words'], ['lines', 'Lines']], { group: 'Animator' }),
+  P.enum('revealStyle', 'Look', 'type', [['type', 'Typewriter'], ['fade', 'Fade'], ['rise', 'Rise'], ['drop', 'Drop'], ['slide', 'Slide'], ['zoom', 'Zoom'], ['pop', 'Pop'], ['spin', 'Spin']], { group: 'Animator', description: 'How each letter, word or line appears.' }),
+  P.pct('revealOverlap', 'Overlap', 0.6, { group: 'Animator', showIf: moves, description: '0: one after another, 1: all at once.' }),
+  P.enum('revealOrder', 'Order', 'forward', [['forward', 'First to last'], ['backward', 'Last to first'], ['center', 'From the middle'], ['edges', 'From the ends'], ['random', 'Random']], { group: 'Animator', showIf: moves }),
+  P.num('revealAmount', 'Amount', 1, { min: 0, softMax: 3, step: 0.05, group: 'Animator', showIf: (v) => moves(v) && v.revealStyle !== 'fade', description: 'Strength of the movement.' }),
+  P.bool('revealClip', 'Clip to Lines', false, { group: 'Animator', showIf: (v) => v.revealStyle === 'rise' || v.revealStyle === 'drop', description: 'Letters come out from behind the edge of their line.' }),
 ];
 
 const PARTICLE_PROPS: PropertyDescriptor[] = [
@@ -165,7 +173,7 @@ const shaderDynamicProps = (layer: Layer): PropertyDescriptor[] => {
 
 export const BUILTIN_LAYER_TYPES: LayerTypeDescriptor[] = [
   { type: 'shape', label: 'Shape', icon: 'Shapes', description: 'Vector rectangle, ellipse, polygon, star or bezier path.', visual: true, effects: true, masks: true, props: SHAPE_PROPS },
-  { type: 'text', label: 'Text', icon: 'Type', description: 'Styled text with typewriter reveal.', visual: true, effects: true, masks: true, props: TEXT_PROPS },
+  { type: 'text', label: 'Text', icon: 'Type', description: 'Styled text that can appear letter by letter, word by word or line by line.', visual: true, effects: true, masks: true, props: TEXT_PROPS },
   {
     type: 'solid',
     label: 'Solid',
