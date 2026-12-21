@@ -98,7 +98,8 @@ export function layerReference(): string {
 text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. Text can be measured only by estimate: a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one. Animate reveal 0→1 for typewriter effects. For per-word or per-letter motion create one text layer per piece.
 image / video / audio: asset: "asset name"; ${[layerProps('image'), layerProps('video'), layerProps('audio')].filter(Boolean).join('; ')}
 precomp: composition: "composition name". solid: width, height, color; ${layerProps('solid')}
-adjustment: its effects apply to everything below it. null: invisible, used as a parent. group: scene.group("Name", [layers]).
+adjustment: its effects apply to everything below it. null: invisible, used as a parent.
+group: scene.group("Name", [layers], props?) moves, turns, scales, fades, masks and filters its members as one picture. Members keep their composition coordinates; the group's own x, y is the middle of its members, which it turns and scales around, so animate(group, {y: group.y - 40, scale: 1.1}) moves everything by 40 px. A mask on a group also uses composition coordinates.
 camera: ${layerProps('camera')}. Layers with different depth (z) get parallax.
 particles: ${layerProps('particles')}
 shader: code (GLSL, see below) fills its size; every @param uniform is a property of the layer. ${layerProps('shader', ['code'])}
@@ -124,8 +125,10 @@ const HANDLE = `A layer handle has:
 - set({...}), key(prop, time, value, easing?), keys(prop, [[time, value, easing?], ...])
 - expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"), not x or y. scale is a multiplier, opacity 0..1.
 - effect(type, params) → handle with animate, key, set, expression
-- mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity})
-- matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), parent(layer), trim(start, end)
+- x, y, z, scale, rotation, opacity (read or assign) and get(prop, time?)
+- mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's centre
+- matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), trim(start, end)
+- parent(layer): follow it from now on without moving. With parent: layer in create(), x and y are relative to the parent's centre (default 0, 0). Position, rotation and scale are inherited, opacity is not.
 - object(kind, props) on scene3d layers → handle with animate, key, set, expression`;
 
 const EASING = () => `Easings: ${listEasingNames().join(', ')}; also "cubic-bezier(x1,y1,x2,y2)", "steps(n)", "spring(stiffness, damping, mass)" or a function of t.`;
@@ -168,9 +171,9 @@ ${SHADER_REFERENCE}`;
 
 /** What macros have instead of `scene`. */
 export const MACRO_GLOBALS = `Globals: comp (the open composition), selection (array of selected layer handles, may be empty), time (playhead seconds), project, animate(...), timeline(...). There is no "scene".
-comp: name, width, height, fps, duration, background, layers (array, first = top), layer(name or 1-based index), add(type, props) → layer handle, marker(time, label).
+comp: name, width, height, fps, duration, background, layers (array, first = top), layer(name or 1-based index), add(type, props) → layer handle, group(name, layers) → group handle, marker(time, label).
 project: compositions, comp(name), assets, createComposition({...}).
-Handles of existing layers also have: name, index, inPoint, outPoint, startTime (changing it slides the layer with its keyframes), visible, locked, blendMode, parentLayer, get(prop, time?), set(prop, value, time?) (adds a keyframe when the property is animated), clearKeys(prop), expression(prop, null) to remove an expression, effects, removeEffect(nameOrType), duplicate(), remove(), moveTo(index).
+Handles of existing layers also have: name, index, inPoint, outPoint, startTime (changing it slides the layer with its keyframes), visible, locked, blendMode, parentLayer, groupLayer, members, joinGroup(group or null), ungroup(), get(prop, time?), set(prop, value, time?) (adds a keyframe when the property is animated), clearKeys(prop), expression(prop, null) to remove an expression, effects, removeEffect(nameOrType), duplicate(), remove(), moveTo(index).
 Before replacing existing animation of a property call clearKeys(prop). New keyframes are added to the ones that are there.`;
 
 /** Per-property expressions. */

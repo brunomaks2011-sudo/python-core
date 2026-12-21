@@ -198,9 +198,9 @@ export const BUILTIN_LAYER_TYPES: LayerTypeDescriptor[] = [
     props: [P.pct('volume', 'Volume', 1, { max: 2, group: 'Audio' }), P.num('pan', 'Pan', 0, { min: -1, max: 1, step: 0.01, group: 'Audio' }), P.bool('loop', 'Loop', false, { group: 'Audio' })],
   },
   { type: 'null', label: 'Null Object', icon: 'Crosshair', description: 'Invisible controller for parenting and expressions.', visual: false, effects: false, masks: false, props: [] },
-  { type: 'group', label: 'Group', icon: 'FolderOpen', description: 'Groups layers: shared transform, opacity, blend mode and effects.', visual: true, effects: true, masks: false, props: [] },
+  { type: 'group', label: 'Group', icon: 'FolderOpen', description: 'Groups layers: shared transform, opacity, blend mode, masks and effects.', visual: true, effects: true, masks: true, props: [] },
   { type: 'precomp', label: 'Composition', icon: 'Layers', description: 'Nested composition (precomp).', visual: true, effects: true, masks: true, props: [] },
-  { type: 'adjustment', label: 'Adjustment Layer', icon: 'SlidersHorizontal', description: 'Applies its effects to all layers below it.', visual: true, effects: true, masks: false, props: [] },
+  { type: 'adjustment', label: 'Adjustment Layer', icon: 'SlidersHorizontal', description: 'Applies its effects to all layers below it.', visual: true, effects: true, masks: true, props: [] },
   {
     type: 'shader',
     label: 'Shader',

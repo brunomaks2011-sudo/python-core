@@ -29,6 +29,7 @@ import {
   type PropValue,
 } from '@nexus/core';
 import type { Draft } from 'immer';
+import { ParentSelect } from '../components/ParentSelect';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
@@ -134,11 +135,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
           <label>Blend</label>
           <Select value={layer.blendMode} options={BLEND_MODES.map((m) => ({ value: m, label: blendModeLabel(m) }))} onChange={(v) => A.setLayerFields(ids, { blendMode: v as BlendMode }, 'Blending mode')} />
           <label>Parent</label>
-          <Select
-            value={layer.parentId ?? ''}
-            options={[{ value: '', label: 'None' }, ...comp.layers.filter((l) => l.id !== layer.id).map((l) => ({ value: l.id, label: `${comp.layers.indexOf(l) + 1}. ${l.name}` }))]}
-            onChange={(v) => A.setParent(ids, v || null)}
-          />
+          <ParentSelect comp={comp} layer={layer} ids={ids} />
           <label>Track matte</label>
           <MatteSelect comp={comp} layer={layer} />
           <label>Switches</label>

@@ -4,9 +4,12 @@
  * mark edited script-generated layers so their next script run keeps the change.
  */
 import {
+  CompositionEvaluator,
   LABEL_COLORS,
+  Mat,
   OBJECT3D_LABELS,
-  cloneLayer,
+  canParent,
+  cloneLayers,
   cloneValue,
   createComposition,
   createEffect,
@@ -15,7 +18,7 @@ import {
   createObject3D,
   createScript,
   deleteLayers as coreDeleteLayers,
-  descriptorDefault,
+  duplicateLayers as coreDuplicateLayers,
   easyEase,
   ellipsePath,
   evaluateProp,
@@ -25,6 +28,7 @@ import {
   getPropDescriptor,
   getPropForEdit,
   getPropType,
+  groupLayers as coreGroupLayers,
   layerIndex,
   markScriptOverride,
   moveKeyframes,
@@ -33,7 +37,10 @@ import {
   rectPath,
   removeKeyframe,
   reorderLayers,
+  reparentLayers,
   replaceShaderCode,
+  resetValue,
+  selectionRoots,
   setKeyframe,
   setKeyframeEasing,
   setLayerProp,
@@ -43,7 +50,10 @@ import {
   splitLayer,
   starPath,
   toggleAnimated,
+  translatePath,
   uid,
+  ungroupLayers,
+  withMembers,
   wouldCreateCycle,
   DEFAULT_SCENE_SCRIPT,
   type AnimProp,
@@ -64,8 +74,10 @@ import {
   type Script,
   type ScriptKind,
   type TrackMatte,
+  type Vec2,
 } from '@nexus/core';
 import type { Draft } from 'immer';
+import { engineHost } from '../services/engineHost';
 import { doc } from './doc';
 import { editor, useEditor } from './editor';
 
@@ -76,6 +88,9 @@ const compOf = (p: D, compId = useEditor.getState().compId): Composition | undef
 function activeComp(): Composition | undefined {
   return editor.comp();
 }
+
+/** Lets the hierarchy operations see values that expressions produce. */
+const live = () => ({ expressions: engineHost.expressions.resolver });
 
 function eachLayer(p: D, ids: string[], fn: (l: Layer, comp: Composition) => void, compId?: string) {
   const comp = compOf(p, compId);
@@ -153,20 +168,7 @@ export function updateProjectSettings(patch: Partial<Project['settings']>): void
 export function duplicateComposition(compId: string): string | null {
   const src = findComposition(doc.project, compId);
   if (!src) return null;
-  const copy: Composition = JSON.parse(JSON.stringify(src));
-  copy.id = uid('comp');
-  copy.name = `${src.name} copy`;
-  const idMap = new Map<string, string>();
-  copy.layers = copy.layers.map((l) => {
-    const c = cloneLayer(l);
-    idMap.set(l.id, c.id);
-    return c;
-  });
-  for (const l of copy.layers) {
-    if (l.parentId) l.parentId = idMap.get(l.parentId) ?? null;
-    if (l.groupId) l.groupId = idMap.get(l.groupId) ?? null;
-    if (l.matte) l.matte = idMap.has(l.matte.layerId) ? { ...l.matte, layerId: idMap.get(l.matte.layerId)! } : null;
-  }
+  const copy: Composition = { ...structuredClone(src), id: uid('comp'), name: `${src.name} copy`, layers: cloneLayers(src.layers).layers };
   doc.apply('Duplicate composition', (p) => {
     p.compositions.push(copy);
   });
@@ -319,27 +321,17 @@ export function deleteLayers(ids = useEditor.getState().selection.layers): void 
   if (!ids.length) return;
   doc.apply(ids.length > 1 ? 'Delete layers' : 'Delete layer', (p) => {
     const c = compOf(p);
-    if (c) coreDeleteLayers(c, new Set(ids));
+    if (c) coreDeleteLayers(c, ids, editor.time(), live());
   });
   editor.selectLayers([]);
 }
 
 export function duplicateLayers(ids = useEditor.getState().selection.layers): void {
-  const comp = activeComp();
-  if (!comp || !ids.length) return;
+  if (!activeComp() || !ids.length) return;
   const created: string[] = [];
   doc.apply('Duplicate', (p) => {
     const c = compOf(p);
-    if (!c) return;
-    const ordered = c.layers.filter((l) => ids.includes(l.id));
-    for (const l of ordered) {
-      const copy = cloneLayer(l);
-      copy.name = nextName(c, l.name);
-      const idx = c.layers.findIndex((x) => x.id === l.id);
-      c.layers.splice(idx, 0, copy);
-      created.push(copy.id);
-    }
-    normalizeGroups(c);
+    if (c) created.push(...coreDuplicateLayers(c, ids, (l) => nextName(c, l.name)).map((l) => l.id));
   });
   editor.selectLayers(created);
 }
@@ -370,10 +362,11 @@ export function renameLayer(id: string, name: string): void {
   setLayerFields([id], { name: name.trim() }, 'Rename layer');
 }
 
-export function moveLayers(ids: string[], targetIndex: number): void {
+/** Move layers in the stack, and into another group (null: the top level) when one is given. */
+export function moveLayers(ids: string[], targetIndex: number, groupId?: string | null): void {
   doc.apply('Reorder layers', (p) => {
     const c = compOf(p);
-    if (c) reorderLayers(c, ids, targetIndex);
+    if (c) reorderLayers(c, ids, targetIndex, { groupId, time: editor.time(), ...live() });
   });
 }
 
@@ -387,27 +380,13 @@ export function arrangeLayers(mode: 'front' | 'forward' | 'backward' | 'back', i
   moveLayers(ids, target);
 }
 
+/** Let layers follow another one (or none). They stay where they are on screen. */
 export function setParent(childIds: string[], parentId: string | null): void {
   doc.apply('Set parent', (p) => {
     const c = compOf(p);
     if (!c) return;
-    for (const id of childIds) {
-      const l = findLayer(c, id);
-      if (!l || id === parentId) continue;
-      // refuse cycles
-      let cur = parentId ? findLayer(c, parentId) : undefined;
-      let cycle = false;
-      while (cur) {
-        if (cur.id === id) {
-          cycle = true;
-          break;
-        }
-        cur = cur.parentId ? findLayer(c, cur.parentId) : undefined;
-      }
-      if (cycle) continue;
-      l.parentId = parentId;
-      markScriptOverride(l, 'layer.parentId');
-    }
+    const layers = childIds.flatMap((id) => findLayer(c, id) ?? []).filter((l) => !parentId || canParent(c, l.id, parentId));
+    reparentLayers(c, layers, { parentId }, editor.time(), live());
   });
 }
 
@@ -431,38 +410,60 @@ export function setMatteFromAbove(id: string, mode: MatteMode | null): void {
   setMatte(id, { layerId: above.id, mode });
 }
 
+/** Middle of what layers show right now, in composition space. */
+function visibleCenter(comp: Composition, layers: Layer[]): Vec2 | undefined {
+  const ev = new CompositionEvaluator(null, comp, live());
+  const pts = layers.flatMap((l) => {
+    const b = engineHost.geometry(l.id)?.bounds;
+    if (!b || !(b.width > 0) || !(b.height > 0)) return [];
+    const m = ev.worldMatrix(l, editor.time());
+    const [r, d] = [b.x + b.width, b.y + b.height];
+    return ([[b.x, b.y], [r, b.y], [r, d], [b.x, d]] as Vec2[]).map((q) => Mat.apply(m, q));
+  });
+  if (!pts.length) return undefined;
+  const mid = (i: 0 | 1) => (Math.min(...pts.map((q) => q[i])) + Math.max(...pts.map((q) => q[i]))) / 2;
+  return [mid(0), mid(1)];
+}
+
 export function groupLayers(ids = useEditor.getState().selection.layers): string | null {
   const comp = activeComp();
   if (!comp || !ids.length) return null;
-  const group = createLayer('group', comp, { name: nextName(comp, 'Group') });
-  const firstIdx = Math.min(...ids.map((id) => layerIndex(comp, id)));
+  const pivot = visibleCenter(comp, selectionRoots(comp, ids));
+  let id: string | null = null;
   doc.apply('Group layers', (p) => {
     const c = compOf(p);
-    if (!c) return;
-    c.layers.splice(firstIdx, 0, group);
-    for (const id of ids) {
-      const l = findLayer(c, id);
-      if (l) {
-        l.groupId = group.id;
-        markScriptOverride(l, 'layer.groupId');
-      }
-    }
-    normalizeGroups(c);
+    if (c) id = coreGroupLayers(c, ids, { name: nextName(c, 'Group'), pivot }, editor.time(), live())?.id ?? null;
   });
-  editor.selectLayers([group.id]);
-  editor.toggleExpanded(group.id, true);
-  return group.id;
+  if (!id) return null;
+  editor.selectLayers([id]);
+  editor.toggleExpanded(id, true);
+  return id;
 }
 
-export function ungroup(groupId: string): void {
+export interface Ungrouped {
+  name: string;
+  /** The group was animated and lives on as a null object that its members follow. */
+  controller: boolean;
+  /** What applied to the group as a whole and is gone, e.g. "effects". */
+  lost: string[];
+}
+
+export function ungroup(ids = useEditor.getState().selection.layers): Ungrouped[] {
+  const out: Ungrouped[] = [];
+  const freed: string[] = [];
   doc.apply('Ungroup', (p) => {
     const c = compOf(p);
-    const g = c && findLayer(c, groupId);
-    if (!c || !g) return;
-    for (const l of c.layers) if (l.groupId === groupId) l.groupId = g.groupId ?? null;
-    c.layers = c.layers.filter((l) => l.id !== groupId);
-    normalizeGroups(c);
+    if (!c) return;
+    for (const id of ids) {
+      const name = findLayer(c, id)?.name ?? '';
+      const r = ungroupLayers(c, id, editor.time(), live());
+      if (!r) continue;
+      out.push({ name, controller: !!r.controller, lost: r.lost });
+      freed.push(...r.members);
+    }
   });
+  if (out.length) editor.selectLayers(freed);
+  return out;
 }
 
 export function precompose(ids = useEditor.getState().selection.layers, name?: string): string | null {
@@ -472,7 +473,7 @@ export function precompose(ids = useEditor.getState().selection.layers, name?: s
   doc.apply('Pre-compose', (p) => {
     const c = compOf(p);
     if (!c) return;
-    const nested = corePrecompose(p as Project, c, ids, name ?? `${comp.name} Precomp ${p.compositions.length}`);
+    const nested = corePrecompose(p as Project, c, ids, name ?? `${comp.name} Precomp ${p.compositions.length}`, editor.time(), live());
     nestedId = nested.id;
   });
   return nestedId;
@@ -668,10 +669,8 @@ export function resetProp(layerId: string, path: string): void {
   const comp = activeComp();
   const layer = comp && findLayer(comp, layerId);
   if (!layer) return;
-  const d = getPropDescriptor(layer, path);
-  if (!d) return;
-  let def = descriptorDefault(d);
-  if (path === 'transform.position' && comp) def = [comp.width / 2, comp.height / 2];
+  const def = resetValue(comp, layer, path);
+  if (def === undefined) return;
   doc.apply('Reset property', (p) =>
     eachLayer(p, [layerId], (l) => {
       const prop = getPropForEdit(l, path);
@@ -916,10 +915,13 @@ export function addMask(layerId: string, shape: 'rect' | 'ellipse' | 'star' | Pa
   let path: PathValue;
   if (typeof shape === 'object') path = shape;
   else {
-    const size = (layer.props.size?.value as [number, number] | undefined) ?? [400, 400];
-    const w = size[0] * 0.8;
-    const h = size[1] * 0.8;
+    // most of what the layer shows now
+    const b = engineHost.geometry(layerId)?.bounds;
+    const seen = b && b.width > 1 && b.height > 1 ? b : { x: -250, y: -250, width: 500, height: 500 };
+    const w = seen.width * 0.8;
+    const h = seen.height * 0.8;
     path = shape === 'ellipse' ? ellipsePath(w, h) : shape === 'star' ? starPath(5, Math.min(w, h) / 2, Math.min(w, h) / 4.4) : rectPath(w, h);
+    path = translatePath(path, seen.x + seen.width / 2, seen.y + seen.height / 2);
   }
   const m = createMask({ name: name ?? `Mask ${layer.masks.length + 1}`, path });
   doc.apply('Add mask', (p) =>
@@ -1044,7 +1046,7 @@ export function deleteScript(id: string, removeLayers: boolean): void {
   doc.apply('Delete script', (p) => {
     p.scripts = p.scripts.filter((s) => s.id !== id);
     for (const c of p.compositions) {
-      if (removeLayers) coreDeleteLayers(c as Composition, new Set(c.layers.filter((l) => l.script?.scriptId === id).map((l) => l.id)));
+      if (removeLayers) coreDeleteLayers(c as Composition, c.layers.filter((l) => l.script?.scriptId === id).map((l) => l.id), editor.time(), live());
       else for (const l of c.layers) if (l.script?.scriptId === id) l.script = null;
     }
   });
@@ -1065,7 +1067,7 @@ export function deleteAssets(ids: string[]): void {
     const set = new Set(ids);
     p.assets = p.assets.filter((a) => !set.has(a.id));
     for (const c of p.compositions) {
-      coreDeleteLayers(c as Composition, new Set(c.layers.filter((l) => l.source?.assetId && set.has(l.source.assetId)).map((l) => l.id)));
+      coreDeleteLayers(c as Composition, c.layers.filter((l) => l.source?.assetId && set.has(l.source.assetId)).map((l) => l.id), editor.time(), live());
       for (const l of c.layers) for (const o of l.objects ?? []) if (o.assetId && set.has(o.assetId)) o.assetId = null;
     }
   });
@@ -1074,13 +1076,24 @@ export function deleteAssets(ids: string[]): void {
 
 /* ================================================================== clipboard (layers) */
 
-let layerClipboard: Layer[] = [];
+/**
+ * Copied layers. One that follows a layer or sits in a group outside the copied set also
+ * has a `free` version, written out for a composition in which that layer is missing.
+ */
+let layerClipboard: Array<{ layer: Layer; free?: Layer }> = [];
 
 export function copyLayers(ids = useEditor.getState().selection.layers): number {
   const comp = activeComp();
-  if (!comp) return 0;
-  layerClipboard = comp.layers.filter((l) => ids.includes(l.id)).map((l) => JSON.parse(JSON.stringify(l)));
-  return layerClipboard.length;
+  if (!comp || !ids.length) return 0;
+  const all = withMembers(comp, ids);
+  const bound = new Set(comp.layers.filter((l) => all.has(l.id) && [l.parentId, l.groupId].some((id) => id && !all.has(id))).map((l) => l.id));
+  let free: Composition | undefined;
+  if (bound.size) {
+    free = structuredClone(comp);
+    reparentLayers(free, free.layers.filter((l) => bound.has(l.id)), (l) => ({ parentId: l.parentId && all.has(l.parentId) ? l.parentId : null, groupId: l.groupId && all.has(l.groupId) ? l.groupId : null }), editor.time(), live());
+  }
+  layerClipboard = comp.layers.filter((l) => all.has(l.id)).map((l) => ({ layer: structuredClone(l), free: bound.has(l.id) ? findLayer(free!, l.id) : undefined }));
+  return selectionRoots(comp, ids).length;
 }
 
 export function cutLayers(): number {
@@ -1092,24 +1105,16 @@ export function cutLayers(): number {
 export function pasteLayers(): number {
   const comp = activeComp();
   if (!comp || !layerClipboard.length) return 0;
-  const map = new Map<string, string>();
-  const copies = layerClipboard.map((l) => {
-    const c = cloneLayer(l);
-    map.set(l.id, c.id);
-    return c;
-  });
-  for (const c of copies) {
-    if (c.parentId) c.parentId = map.get(c.parentId) ?? (findLayer(comp, c.parentId) ? c.parentId : null);
-    if (c.groupId) c.groupId = map.get(c.groupId) ?? null;
-    if (c.matte) c.matte = map.has(c.matte.layerId) ? { ...c.matte, layerId: map.get(c.matte.layerId)! } : findLayer(comp, c.matte.layerId) ? c.matte : null;
-    if (c.label === undefined) c.label = LABEL_COLORS[0];
-  }
+  const known = new Set([...comp.layers.map((l) => l.id), ...layerClipboard.map((e) => e.layer.id)]);
+  const { layers: copies, ids } = cloneLayers(layerClipboard.map(({ layer, free }) => (free && [layer.parentId, layer.groupId].some((id) => id && !known.has(id)) ? free : layer)));
+  for (const c of copies) c.label ??= LABEL_COLORS[0];
   doc.apply('Paste layers', (p) => {
     const c = compOf(p);
     if (!c) return;
     c.layers.unshift(...copies);
     normalizeGroups(c);
   });
-  editor.selectLayers(copies.map((c) => c.id));
-  return copies.length;
+  const roots = selectionRoots({ ...comp, layers: copies }, ids.values());
+  editor.selectLayers(roots.map((l) => l.id));
+  return roots.length;
 }

@@ -70,6 +70,21 @@ export interface EvaluatorOptions {
   expressions?: ExpressionResolver;
 }
 
+/** Matrix from a layer's own space to that of its parent. */
+export function transformMatrix(tr: Pick<EvaluatedTransform, 'position' | 'rotation' | 'skew' | 'skewAxis' | 'scale' | 'anchor'>): Mat2D {
+  let m = M.translate(tr.position[0], tr.position[1]);
+  if (tr.rotation) m = M.multiply(m, M.rotation(degToRad(tr.rotation)));
+  if (tr.skew) {
+    const axis = degToRad(tr.skewAxis);
+    m = M.multiply(m, M.rotation(axis));
+    m = M.multiply(m, M.shearX(degToRad(-tr.skew)));
+    m = M.multiply(m, M.rotation(-axis));
+  }
+  m = M.multiply(m, M.scaling(tr.scale[0], tr.scale[1]));
+  if (tr.anchor[0] || tr.anchor[1]) m = M.multiply(m, M.translate(-tr.anchor[0], -tr.anchor[1]));
+  return m;
+}
+
 export class CompositionEvaluator {
   private worldCache = new Map<string, Mat2D>();
   private depthCache = new Map<string, number>();
@@ -187,17 +202,7 @@ export class CompositionEvaluator {
   /* ---------------------------------------------------------------- matrices */
 
   localMatrix(layer: Layer, compTime: number, tr = this.transform(layer, compTime)): Mat2D {
-    let m = M.translate(tr.position[0], tr.position[1]);
-    if (tr.rotation) m = M.multiply(m, M.rotation(degToRad(tr.rotation)));
-    if (tr.skew) {
-      const axis = degToRad(tr.skewAxis);
-      m = M.multiply(m, M.rotation(axis));
-      m = M.multiply(m, M.shearX(degToRad(-tr.skew)));
-      m = M.multiply(m, M.rotation(-axis));
-    }
-    m = M.multiply(m, M.scaling(tr.scale[0], tr.scale[1]));
-    if (tr.anchor[0] || tr.anchor[1]) m = M.multiply(m, M.translate(-tr.anchor[0], -tr.anchor[1]));
-    return m;
+    return transformMatrix(tr);
   }
 
   /** The layer a layer is transformed relative to: explicit parent, else its group. */

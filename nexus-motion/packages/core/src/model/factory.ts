@@ -68,14 +68,22 @@ export function createComposition(init: CompositionInit = {}): Composition {
   };
 }
 
-export function createTransform(comp: Pick<Composition, 'width' | 'height'>, overrides: Record<string, PropValue> = {}): Record<string, AnimProp> {
-  const base: Record<string, PropValue> = {
-    position: [comp.width / 2, comp.height / 2],
-    positionX: comp.width / 2,
-    positionY: comp.height / 2,
-    ...overrides,
-  };
-  const t = propsFromDescriptors(TRANSFORM_PROPS, base);
+/**
+ * Transform values of a new layer that depend on the composition. Layers start in its
+ * middle. A group also has its anchor there, so its members keep composition coordinates.
+ */
+export function transformDefaults(type: LayerType, comp: Pick<Composition, 'width' | 'height'>): Record<string, PropValue> {
+  const position: PropValue = [comp.width / 2, comp.height / 2];
+  return type === 'group' ? { position, anchor: position } : { position };
+}
+
+/** Content values of a new layer that depend on the composition: some layers fill it. */
+export function propDefaults(type: LayerType, comp: Pick<Composition, 'width' | 'height'>): Record<string, PropValue> {
+  return type === 'solid' || type === 'shader' || type === 'scene3d' ? { size: [comp.width, comp.height] } : {};
+}
+
+export function createTransform(type: LayerType, comp: Pick<Composition, 'width' | 'height'>, overrides: Record<string, PropValue> = {}): Record<string, AnimProp> {
+  const t = propsFromDescriptors(TRANSFORM_PROPS, { ...transformDefaults(type, comp), ...overrides });
   // separated position tracks are only stored when needed
   delete t.positionX;
   delete t.positionY;
@@ -100,9 +108,7 @@ const LAYER_NAMES: Partial<Record<LayerType, string>> = {
 
 export function createLayer(type: LayerType, comp: Pick<Composition, 'width' | 'height' | 'duration' | 'layers'>, init: LayerInit = {}): Layer {
   const desc = getLayerType(type);
-  const compSized: Record<string, PropValue> = {};
-  if (type === 'solid' || type === 'shader' || type === 'scene3d') compSized.size = [comp.width, comp.height];
-  const props = desc ? propsFromDescriptors(desc.props, { ...compSized, ...(init.props ?? {}) }) : {};
+  const props = desc ? propsFromDescriptors(desc.props, { ...propDefaults(type, comp), ...(init.props ?? {}) }) : {};
   // keep unknown (dynamic) props that callers pass explicitly, e.g. shader uniforms
   for (const [k, v] of Object.entries(init.props ?? {})) if (!props[k]) props[k] = anim(v);
   const layer: Layer = {
@@ -121,7 +127,7 @@ export function createLayer(type: LayerType, comp: Pick<Composition, 'width' | '
     groupId: null,
     blendMode: 'normal',
     motionBlur: false,
-    transform: createTransform(comp, init.transform),
+    transform: createTransform(type, comp, init.transform),
     props,
     effects: [],
     masks: [],

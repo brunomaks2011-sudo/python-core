@@ -1,5 +1,5 @@
 /** Context menus shared by the timeline tracks, layer rows and graph editor. */
-import { BLEND_MODES, BEZIER_PRESETS, LABEL_COLORS, SPRING_PRESETS, blendModeLabel, listEasingNames, type Composition, type Layer, type MatteMode } from '@nexus/core';
+import { BLEND_MODES, BEZIER_PRESETS, LABEL_COLORS, SPRING_PRESETS, blendModeLabel, getLayerType, listEasingNames, transformDescendants, type Composition, type Layer, type MatteMode } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
@@ -29,7 +29,8 @@ export function keyMenu(keys: string[]): MenuItem[] {
 
 export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
   const ids = useEditor.getState().selection.layers.includes(layer.id) ? useEditor.getState().selection.layers : [layer.id];
-  const others = comp.layers.filter((l) => l.id !== layer.id);
+  const followers = transformDescendants(comp, layer.id);
+  const others = comp.layers.filter((l) => l.id !== layer.id && !followers.has(l.id));
   const idx = comp.layers.findIndex((l) => l.id === layer.id);
   const above = comp.layers[idx - 1];
   const scriptName = layer.script ? doc.project.scripts.find((s) => s.id === layer.script!.scriptId)?.name : null;
@@ -74,7 +75,7 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
     { label: layer.motionBlur ? 'Disable Motion Blur' : 'Enable Motion Blur', run: () => A.setLayerFields(ids, { motionBlur: !layer.motionBlur }) },
     { label: layer.shy ? 'Unmark Shy' : 'Mark Shy', run: () => A.setLayerFields(ids, { shy: !layer.shy }) },
     SEP,
-    { label: 'Add Mask', submenu: [{ label: 'Rectangle', run: () => void A.addMask(layer.id, 'rect') }, { label: 'Ellipse', run: () => void A.addMask(layer.id, 'ellipse') }, { label: 'Star', run: () => void A.addMask(layer.id, 'star') }] },
+    { label: 'Add Mask', disabled: !getLayerType(layer.type)?.masks, submenu: [{ label: 'Rectangle', run: () => void A.addMask(layer.id, 'rect') }, { label: 'Ellipse', run: () => void A.addMask(layer.id, 'ellipse') }, { label: 'Star', run: () => void A.addMask(layer.id, 'star') }] },
     ...(layer.type === 'precomp' && layer.source?.compositionId ? [{ label: 'Open Composition', run: () => editor.openComp(layer.source!.compositionId!, { trail: true }) }] : []),
     ...(layer.script
       ? [

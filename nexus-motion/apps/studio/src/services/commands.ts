@@ -2,7 +2,7 @@
  * Command registry. Menus, the command palette, toolbar buttons and keyboard shortcuts all
  * run the same commands, so every action is reachable from everywhere and testable.
  */
-import { CompositionEvaluator, findLayer, layerKeyframeTimes, setLayerProp, type Composition, type LayerType } from '@nexus/core';
+import { CompositionEvaluator, findLayer, getLayerType, layerKeyframeTimes, setLayerProp, type Composition, type LayerType } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
@@ -155,7 +155,7 @@ register([
   { id: 'layer.new.text3d', label: '3D Text', category: 'Layer ▸ New', run: () => void A.addScene3D('text3d'), enabled: hasComp },
   addLayerCmd('group', 'Group'),
   { id: 'layer.group', label: 'Group Layers', category: 'Layer', shortcut: 'Mod+G', run: () => void A.groupLayers(), enabled: hasLayers },
-  { id: 'layer.ungroup', label: 'Ungroup', category: 'Layer', shortcut: 'Mod+Shift+G', run: () => selectedLayer()?.type === 'group' && A.ungroup(selectedLayer()!.id), enabled: () => selectedLayer()?.type === 'group' },
+  { id: 'layer.ungroup', label: 'Ungroup', category: 'Layer', shortcut: 'Mod+Shift+G', run: ungroup, enabled: () => sel().layers.some((id) => findLayer(editor.comp()!, id)?.type === 'group') },
   { id: 'layer.precompose', label: 'Pre-compose…', category: 'Layer', shortcut: 'Mod+Shift+C', run: () => void A.precompose(), enabled: hasLayers },
   { id: 'layer.split', label: 'Split Layer at Playhead', category: 'Layer', shortcut: 'Mod+Shift+D', run: () => A.splitLayers(), enabled: hasLayers },
   { id: 'layer.inToPlayhead', label: 'Move In Point to Playhead', category: 'Layer', shortcut: '[', run: () => A.setLayerTiming(sel().layers, 'in', editor.time(), false), enabled: hasLayers },
@@ -171,7 +171,7 @@ register([
   { id: 'layer.lock', label: 'Toggle Lock', category: 'Layer', shortcut: 'Mod+L', run: () => A.setLayerFields(sel().layers, { locked: !selectedLayer()?.locked }), enabled: oneLayer },
   { id: 'layer.timeRemap', label: 'Enable / Disable Time Remapping', category: 'Layer', shortcut: 'Mod+Alt+T', run: () => A.toggleTimeRemap(sel().layers[0]), enabled: oneLayer },
   { id: 'layer.separate', label: 'Separate Position Dimensions', category: 'Layer', run: () => A.toggleSeparatePosition(sel().layers[0]), enabled: oneLayer },
-  { id: 'layer.mask', label: 'New Mask (Rectangle)', category: 'Layer', shortcut: 'Mod+Shift+N', run: () => void A.addMask(sel().layers[0], 'rect'), enabled: oneLayer },
+  { id: 'layer.mask', label: 'New Mask (Rectangle)', category: 'Layer', shortcut: 'Mod+Shift+N', run: () => void A.addMask(sel().layers[0], 'rect'), enabled: () => !!getLayerType(selectedLayer()?.type ?? '')?.masks },
   { id: 'layer.detach', label: 'Detach from Script (bake)', category: 'Layer', run: () => A.detachFromScript(sel().layers), enabled: () => hasLayers() && sel().layers.some((id) => !!findLayer(editor.comp()!, id)?.script) },
 
   // Keyframes
@@ -255,6 +255,15 @@ register([
 
 function announce(what: string, label: string | null) {
   if (label) ui.status(`${what}: ${label}`);
+}
+
+/** Dissolve the selected groups and say what did not survive. */
+function ungroup() {
+  const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+  for (const g of A.ungroup()) {
+    if (g.controller) ui.toast(`"${g.name}" was animated, so it is now a null object that its layers follow`, 'info');
+    if (g.lost.length) ui.toast(`The ${list(g.lost)} of "${g.name}" applied to the group as a whole and ${g.lost.length > 1 || g.lost[0].endsWith('s') ? 'are' : 'is'} gone. Undo brings the group back.`, 'warn');
+  }
 }
 
 function zoomBy(k: number) {

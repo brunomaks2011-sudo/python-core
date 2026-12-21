@@ -123,7 +123,9 @@ interface CommonCreateProps {
   startTime?: number;
   /** Playback speed multiplier (2 = twice as fast). */
   speed?: number;
+  /** Follow another layer. x and y are then relative to its centre and default to 0, 0. */
   parent?: LayerHandle | string;
+  /** Be a member of a group. x and y stay composition coordinates. */
   group?: LayerHandle | string;
   blendMode?: BlendMode;
   motionBlur?: boolean;
@@ -214,6 +216,14 @@ declare class LayerHandle {
   readonly type: string;
   readonly start: number;
   readonly end: number;
+  /** Shorthands for get() and set(): \`circle.x += 40\`. */
+  x: number;
+  y: number;
+  z: number;
+  rotation: number;
+  opacity: number;
+  get scale(): [number, number];
+  set scale(value: number | [number, number]);
   /** Set static values (replaces existing animation of these properties). */
   set(props: Record<string, unknown>): this;
   /** Value of a property at a composition time (default: the layer start). */
@@ -226,8 +236,10 @@ declare class LayerHandle {
   /** Attach an expression (evaluated every frame), e.g. expression("rotation", "time * 90"). */
   expression(prop: string, code: string): this;
   effect<T extends EffectType>(type: T, params?: EffectParamsMap[T] & { name?: string; enabled?: boolean }): EffectHandle;
+  /** Show only a part of the layer. x and y are relative to its centre; on a group they are composition coordinates and default to the middle of its members. */
   mask(spec: { rect?: [number, number]; ellipse?: [number, number]; circle?: number; points?: Array<[number, number]>; d?: string; path?: PathValue; x?: number; y?: number; radius?: number; mode?: "add" | "subtract" | "intersect" | "none"; inverted?: boolean; feather?: number; opacity?: number; name?: string }): this;
   matte(source: LayerHandle | string, mode?: MatteMode): this;
+  /** Follow another layer from now on without moving; null lets go. Its opacity is not inherited. */
   parent(target: LayerHandle | string | null): this;
   /** Add a 3D object (3D scene layers only). */
   object<K extends Object3DKind>(kind: K, props?: ObjectPropsMap[K]): ObjectHandle;
@@ -263,7 +275,11 @@ declare const scene: {
   readonly name: string;
   /** Create a layer. Types: circle, rect, square, ellipse, polygon, star, path, line, text, solid, image, video, audio, null, group, precomp, adjustment, shader, particles, scene3d, camera. */
   create<T extends CreateType>(type: T, props?: CreatePropsMap[T]): LayerHandle;
-  /** Group layers (shared transform, opacity, effects). */
+  /**
+   * Group layers: one transform, opacity, blend mode, mask and set of effects for all of them.
+   * Members keep their composition coordinates. The group's x, y is the middle of its members, which it
+   * turns and scales around; giving x or y moves everything there.
+   */
   group(name: string | CommonCreateProps, children?: LayerHandle[], props?: CommonCreateProps): LayerHandle;
   camera(props?: CreatePropsMap["camera"]): LayerHandle;
   background(color: ColorLike): void;
@@ -342,6 +358,13 @@ declare class MacroLayer extends LayerHandle {
   blendMode: string;
   label: string;
   readonly parentLayer: MacroLayer | null;
+  readonly groupLayer: MacroLayer | null;
+  /** Layers in this group, top first. */
+  readonly members: MacroLayer[];
+  /** Move into a group, or out of any with null, staying in the same place on screen. */
+  joinGroup(group: LayerHandle | string | null): this;
+  /** Dissolve this group. Its transform passes to the members, which are returned. */
+  ungroup(): MacroLayer[];
   /** Value at a composition time (default: playhead). */
   get(prop: string, time?: number): unknown;
   /** Set like the inspector: keyframes animated properties at \`time\` (default: playhead). */
@@ -372,6 +395,8 @@ declare class MacroComp {
   layer(nameOrIndex: string | number): MacroLayer | null;
   /** Add a layer on top (same options as scene.create). */
   add<T extends CreateType>(type: T, props?: CreatePropsMap[T]): MacroLayer;
+  /** Put layers into a new group. Nothing moves; the group turns and scales around their middle. */
+  group(name: string, layers?: LayerHandle[]): MacroLayer;
   marker(time: number, label?: string, opts?: { color?: string; duration?: number }): void;
 }
 declare const project: {

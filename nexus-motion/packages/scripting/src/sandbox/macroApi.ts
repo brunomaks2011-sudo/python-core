@@ -8,20 +8,24 @@
  *   comp.layers.forEach((l, i) => (l.inPoint = i * 0.1));
  */
 import {
-  cloneLayer,
   createComposition,
   deleteLayers,
+  duplicateLayers,
   evaluateProp,
   getPropForEdit,
+  groupLayers,
+  groupMembers,
+  moveToGroup,
   normalizeGroups,
   reorderLayers,
   setLayerProp,
+  ungroupLayers,
   type Composition,
   type Layer,
   type PropValue,
   type Project,
 } from '@nexus/core';
-import { LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
+import { CONTROL_KEYS, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
 import { coerce, describe, ScriptError } from './values';
 
 export interface MacroContext {
@@ -113,9 +117,42 @@ class MacroLayer extends LayerHandle {
   set label(v: string) {
     this.layer.label = String(v);
   }
+  private find(id: string | null | undefined): MacroLayer | null {
+    const l = id ? this.comp.layers.find((x) => x.id === id) : undefined;
+    return l ? this.wrap(l) : null;
+  }
+  private wrap(l: Layer): MacroLayer {
+    return new MacroLayer(this.mb, l, this.comp, this.now);
+  }
   get parentLayer(): MacroLayer | null {
-    const p = this.layer.parentId ? this.comp.layers.find((l) => l.id === this.layer.parentId) : undefined;
-    return p ? new MacroLayer(this.mb, p, this.comp, this.now) : null;
+    return this.find(this.layer.parentId);
+  }
+  /** Follow another layer without moving on screen now. */
+  override parent(target: LayerHandle | string | null): this {
+    this.mb.attach(this, target, this.now());
+    return this;
+  }
+
+  /** The group this layer is in. */
+  get groupLayer(): MacroLayer | null {
+    return this.find(this.layer.groupId);
+  }
+  /** Layers in this group, top first. */
+  get members(): MacroLayer[] {
+    return groupMembers(this.comp, this.layer.id).map((l) => this.wrap(l));
+  }
+  /** Move into a group, or out of any with null. The layer stays where it is on screen. */
+  joinGroup(target: LayerHandle | string | null): this {
+    const g = target === null ? null : this.mb.resolveLayer(target, 'group').layer;
+    if (g && g.type !== 'group') throw new ScriptError(`${g.name} is not a group`);
+    moveToGroup(this.comp, [this.layer.id], g?.id ?? null, this.now());
+    return this;
+  }
+  /** Dissolve this group; its transform passes to the members, which are returned. */
+  ungroup(): MacroLayer[] {
+    const r = ungroupLayers(this.comp, this.layer.id, this.now());
+    if (!r) throw new ScriptError(`${this.layer.name} is not a group`);
+    return r.members.flatMap((id) => this.find(id) ?? []);
   }
 
   /** Value at a composition time (default: the playhead). */
@@ -137,6 +174,9 @@ class MacroLayer extends LayerHandle {
   }
 
   private setOne(key: string, v: unknown, time: number): void {
+    if (key === 'parent') return void this.parent(v as MacroLayer | string | null);
+    if (key === 'group') return void this.joinGroup(v as MacroLayer | string | null);
+    if (CONTROL_KEYS.has(key)) return this.mb.applyProps(this, { [key]: v }, false);
     const t = this.mb.target(this, key);
     const prop = getPropForEdit(this.layer, t.path, () => ({ value: 0 }));
     if (!prop) throw new ScriptError(`Cannot set "${key}"`);
@@ -187,15 +227,11 @@ class MacroLayer extends LayerHandle {
   }
 
   duplicate(): MacroLayer {
-    const copy = cloneLayer(this.layer);
-    copy.name = `${this.layer.name} copy`;
-    copy.script = null;
-    this.comp.layers.splice(this.comp.layers.indexOf(this.layer), 0, copy);
-    return new MacroLayer(this.mb, copy, this.comp, this.now);
+    return this.wrap(duplicateLayers(this.comp, [this.layer.id])[0]);
   }
 
   remove(): void {
-    deleteLayers(this.comp, new Set([this.layer.id]));
+    deleteLayers(this.comp, [this.layer.id], this.now());
   }
 
   /** Move to a 1-based layer index (1 = top). */
@@ -273,6 +309,13 @@ class MacroComp {
     this.comp.layers.unshift(layer);
     normalizeGroups(this.comp);
     return this.wrap(layer);
+  }
+  /** Put layers into a new group. Nothing moves; the group turns and scales around their middle. */
+  group(name: string, layers: LayerHandle[] = []): MacroLayer {
+    if (!Array.isArray(layers) || !layers.every((l) => l instanceof LayerHandle)) throw new ScriptError('comp.group(name, layers): layers must be an array of layers');
+    const g = groupLayers(this.comp, layers.map((l) => l.id), { name: String(name) }, this.ctx.time);
+    if (g) return this.wrap(g);
+    return this.add('group', { name: String(name) });
   }
   marker(time: number, label = '', opts: { color?: string; duration?: number } = {}): void {
     this.comp.markers.push({ id: `mk_${Date.now().toString(36)}_${this.comp.markers.length}`, time: num(time, 'marker time'), label: String(label), color: opts.color, duration: opts.duration });

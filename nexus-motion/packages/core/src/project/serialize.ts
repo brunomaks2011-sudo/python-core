@@ -7,7 +7,7 @@
  */
 import { createComposition, createTransform } from '../model/factory';
 import { uid, nowIso } from '../model/ids';
-import { normalizeGroups } from './ops';
+import { normalizeGroups } from './hierarchy';
 import { getLayerType } from '../registry/layerTypes';
 import { PROJECT_FORMAT, PROJECT_VERSION, type AIProjectConfig, type AnimProp, type Composition, type Layer, type Project } from '../model/types';
 
@@ -73,7 +73,7 @@ function repairLayer(l: Record<string, unknown>, comp: Composition): Layer {
   layer.blendMode ??= 'normal';
   layer.effects = Array.isArray(layer.effects) ? layer.effects : [];
   layer.masks = Array.isArray(layer.masks) ? layer.masks : [];
-  const tDefaults = createTransform(comp);
+  const tDefaults = createTransform(layer.type, comp);
   layer.transform = isObj(layer.transform) ? layer.transform : {};
   for (const [k, def] of Object.entries(tDefaults)) layer.transform[k] = repairAnim(layer.transform[k], def.value);
   if (layer.separatePosition) {

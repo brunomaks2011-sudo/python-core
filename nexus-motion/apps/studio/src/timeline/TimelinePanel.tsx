@@ -5,7 +5,7 @@
  * graph editor for animation curves.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Eye, EyeOff, Lock, Unlock, Search, Plus, Magnet, LineChart, Ghost, Sparkles as AnimIcon } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Lock, Unlock, Search, Plus, Magnet, LineChart, Ghost, SlidersHorizontal, Sparkles as AnimIcon } from 'lucide-react';
 import {
   findComposition,
   getProp,
@@ -27,8 +27,9 @@ import { importFiles } from '../services/assets';
 import { openMenu, cmd, SEP } from '../components/Menu';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { LAYER_ICONS } from '../components/icons';
+import { ParentSelect } from '../components/ParentSelect';
 import { ValueEditor, displayValue, propEditHandler } from '../components/PropEditor';
-import { buildRows, ROW_H, rowKeyTimes, timeToX, xToTime, type Row, type TimeScale } from './model';
+import { buildRows, layerDropAt, ownProps, ROW_H, rowKeyTimes, timeToX, xToTime, type LayerDrop, type Row, type TimeScale } from './model';
 import { drawRuler, drawTracks } from './draw';
 import { GraphEditor } from './GraphEditor';
 import { keyMenu, layerMenu } from './menus';
@@ -53,7 +54,7 @@ type TrackDrag =
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; additive: boolean }
   | { kind: 'workarea'; mode: 'start' | 'end' | 'move'; startX: number; wa: [number, number] }
   | { kind: 'marker'; id: string; startX: number; t0: number }
-  | { kind: 'reorder'; ids: string[]; startY: number; target: number | null };
+  | { kind: 'reorder'; ids: string[]; startX: number; startY: number; drop: LayerDrop | null };
 
 function Timeline({ comp }: { comp: Composition }) {
   const tl = useEditor((s) => s.timeline);
@@ -71,7 +72,7 @@ function Timeline({ comp }: { comp: Composition }) {
   const drag = useRef<TrackDrag | null>(null);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [snapX, setSnapX] = useState<number | null>(null);
-  const [reorderLine, setReorderLine] = useState<number | null>(null);
+  const [drop, setDrop] = useState<LayerDrop | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [, setPeaksTick] = useState(0);
 
@@ -509,36 +510,25 @@ function Timeline({ comp }: { comp: Composition }) {
   const startReorder = (e: React.PointerEvent, layer: Layer) => {
     if (e.button !== 0) return;
     const ids = selLayers.has(layer.id) ? selection.layers : [layer.id];
-    drag.current = { kind: 'reorder', ids, startY: e.clientY, target: null };
+    drag.current = { kind: 'reorder', ids, startX: e.clientX, startY: e.clientY, drop: null };
     const host = e.currentTarget.closest('.tl-left') as HTMLElement;
+    const depth = rows.find((r) => r.kind === 'layer' && r.layer.id === layer.id)?.depth ?? 0;
     const move = (ev: PointerEvent) => {
       const d = drag.current;
       if (!d || d.kind !== 'reorder') return;
-      if (Math.abs(ev.clientY - d.startY) < 5 && d.target == null) return;
-      const r = host.getBoundingClientRect();
-      const y = ev.clientY - r.top + scrollY;
-      // only layer rows are drop targets
-      let target = comp.layers.length;
-      let lineY = rows.length * ROW_H;
-      for (let i = 0; i < rows.length; i++) {
-        const rw = rows[i];
-        if (rw.kind !== 'layer') continue;
-        if (y < i * ROW_H + ROW_H / 2) {
-          target = rw.index;
-          lineY = i * ROW_H;
-          break;
-        }
-      }
-      d.target = target;
-      setReorderLine(lineY - scrollY);
+      if (Math.abs(ev.clientY - d.startY) < 5 && Math.abs(ev.clientX - d.startX) < 12 && !d.drop) return;
+      const y = ev.clientY - host.getBoundingClientRect().top + scrollY;
+      // the level follows how far the pointer went sideways
+      d.drop = layerDropAt(comp, rows, ids, y, depth + Math.round((ev.clientX - d.startX) / 24), !filter);
+      setDrop(d.drop);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       const d = drag.current;
       drag.current = null;
-      setReorderLine(null);
-      if (d?.kind === 'reorder' && d.target != null) A.moveLayers(d.ids, d.target);
+      setDrop(null);
+      if (d?.kind === 'reorder' && d.drop) A.moveLayers(d.ids, d.drop.index, d.drop.groupId);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -623,7 +613,7 @@ function Timeline({ comp }: { comp: Composition }) {
           {visible.map((row, i) => (
             <LeftRow key={row.key} row={row} top={(first + i) * ROW_H - scrollY} comp={comp} selected={selLayers.has(row.layer.id)} renaming={renaming === row.key} setRenaming={setRenaming} onReorderStart={startReorder} />
           ))}
-          {reorderLine != null ? <div style={{ position: 'absolute', left: 0, right: 0, top: reorderLine - 1, height: 2, background: 'var(--accent)', zIndex: 5 }} /> : null}
+          {drop ? <div className={`tl-drop${drop.into ? ' into' : ''}`} style={{ top: drop.y - scrollY, left: drop.depth * 12, height: drop.into ? ROW_H : 2 }} /> : null}
           {!rows.length ? <div className="tl-empty">{filter ? 'No matching layers' : 'Empty composition — add layers from Layer ▸ New, the Project panel, or a scene script.'}</div> : null}
           <div
             style={{ position: 'absolute', right: -3, top: 0, bottom: 0, width: 6, cursor: 'col-resize', zIndex: 4 }}
@@ -726,22 +716,8 @@ function LeftRow({ row, top, comp, selected, renaming, setRenaming, onReorderSta
             </>
           )}
         </span>
-        <select
-          className="mini"
-          value={L.parentId ?? ''}
-          title="Parent"
-          onChange={(e) => A.setParent([L.id], e.target.value || null)}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <option value="">None</option>
-          {comp.layers
-            .filter((o) => o.id !== L.id)
-            .map((o) => (
-              <option key={o.id} value={o.id}>
-                {comp.layers.indexOf(o) + 1}. {o.name}
-              </option>
-            ))}
-        </select>
+        {L.type === 'group' ? <OwnPropsButton id={L.id} /> : null}
+        <ParentSelect comp={comp} layer={L} ids={[L.id]} className="mini" />
       </div>
     );
   }
@@ -766,6 +742,17 @@ function LeftRow({ row, top, comp, selected, renaming, setRenaming, onReorderSta
     );
   }
   return <PropRowLeft row={row} top={top} indent={indent} />;
+}
+
+/** Show the position, scale, effects… of a group itself, above its members. */
+function OwnPropsButton({ id }: { id: string }) {
+  const key = ownProps(id);
+  const on = useEditor((s) => !!s.timeline.groups[key]);
+  return (
+    <button className={`icon-btn sm${on ? ' on' : ''}`} title="Show the group's own properties" data-testid="group-props" onClick={() => useEditor.setState((s) => ({ timeline: { ...s.timeline, groups: { ...s.timeline.groups, [key]: !on } } }))}>
+      <SlidersHorizontal style={{ opacity: on ? 1 : 0.5 }} />
+    </button>
+  );
 }
 
 function PropRowLeft({ row, top, indent }: { row: Extract<Row, { kind: 'prop' }>; top: number; indent: number }) {

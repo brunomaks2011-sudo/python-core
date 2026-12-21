@@ -1017,6 +1017,20 @@ button.list-item {
   background: var(--bg-1);
   overflow: hidden;
 }
+.tl-drop {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  margin-top: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.tl-drop.into {
+  margin-top: 0;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 .tl-row {
   position: absolute;
   left: 0;

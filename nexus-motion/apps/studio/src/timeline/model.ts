@@ -1,5 +1,5 @@
 /** Timeline row model: which rows are visible, and mapping between time and pixels. */
-import { isAnimated, hasExpression, listLayerProps, type AnimProp, type Composition, type Layer, type PropEntry, type PropValue, type PropertyDescriptor } from '@nexus/core';
+import { isAnimated, hasExpression, listLayerProps, withMembers, type AnimProp, type Composition, type Layer, type PropEntry, type PropValue, type PropertyDescriptor } from '@nexus/core';
 
 export const ROW_H = 24;
 
@@ -15,6 +15,9 @@ export interface RowOptions {
   animatedOnly: boolean;
   filter: string;
 }
+
+/** Twirling a group open shows its members; this key in `groups` tells whether its own properties show too. */
+export const ownProps = (groupId: string) => `${groupId}|own`;
 
 function visibleEntries(layer: Layer): PropEntry[] {
   const values: Record<string, PropValue> = {};
@@ -58,7 +61,7 @@ export function buildRows(comp: Composition, o: RowOptions): Row[] {
     if (!filter && collapsedAncestor(layer)) return;
     const depth = filter ? 0 : depthOf(layer);
     rows.push({ kind: 'layer', key: layer.id, layer, depth, index });
-    const open = layer.type !== 'group' && (!!o.expanded[layer.id] || o.animatedOnly);
+    const open = o.animatedOnly || (layer.type === 'group' ? !!o.groups[ownProps(layer.id)] : !!o.expanded[layer.id]);
     if (!open) return;
     let entries = visibleEntries(layer);
     if (o.animatedOnly) entries = entries.filter((e) => isAnimated(e.prop) || hasExpression(e.prop));
@@ -77,6 +80,45 @@ export function buildRows(comp: Composition, o: RowOptions): Row[] {
     }
   });
   return rows;
+}
+
+export interface LayerDrop {
+  /** Stack index to insert at. */
+  index: number;
+  /** Group that takes the layers in, null for the top level; undefined leaves them in their group. */
+  groupId?: string | null;
+  /** Marker: px from the top of the list, and its indentation level. */
+  y: number;
+  depth: number;
+  /** The pointer is on a group rather than between two layers. */
+  into: boolean;
+}
+
+/**
+ * Where dragged layers land. Between two rows the level is free within what the
+ * neighbours allow, so `wanted` (the level the pointer asks for) decides whether a layer
+ * dropped below the last member of a group still belongs to it.
+ */
+export function layerDropAt(comp: Composition, rows: Row[], ids: string[], y: number, wanted: number, regroup = true): LayerDrop {
+  const moving = withMembers(comp, ids);
+  const stay = rows.flatMap((row, i) => (row.kind === 'layer' && !moving.has(row.layer.id) ? [{ row, y: i * ROW_H }] : []));
+  const over = stay.find((r) => r.row.layer.type === 'group' && y > r.y + ROW_H * 0.25 && y < r.y + ROW_H * 0.75);
+  if (over && regroup) return { index: over.row.index + 1, groupId: over.row.layer.id, y: over.y, depth: over.row.depth, into: true };
+  const k = stay.findIndex((r) => y < r.y + ROW_H / 2);
+  const next = k < 0 ? undefined : stay[k];
+  const prev = k < 0 ? stay.at(-1) : stay[k - 1];
+  const place = { index: next ? next.row.index : comp.layers.length, y: next ? next.y : rows.length * ROW_H, into: false };
+  if (!regroup) return { ...place, depth: 0 };
+  const shows = (g: Layer) => rows.some((r) => r.kind === 'layer' && r.layer.groupId === g.id) || !comp.layers.some((l) => l.groupId === g.id);
+  const min = next?.row.depth ?? 0;
+  const max = prev ? prev.row.depth + (prev.row.layer.type === 'group' && shows(prev.row.layer) ? 1 : 0) : 0;
+  const depth = Math.max(min, Math.min(max, wanted));
+  if (next && depth === next.row.depth) return { ...place, depth, groupId: next.row.layer.groupId ?? null };
+  if (!prev || depth === 0) return { ...place, depth, groupId: null };
+  if (depth > prev.row.depth) return { ...place, depth, groupId: prev.row.layer.id };
+  let l: Layer | undefined = prev.row.layer;
+  for (let d = prev.row.depth; d > depth; d--) l = comp.layers.find((x) => x.id === l?.groupId);
+  return { ...place, depth, groupId: l?.groupId ?? null };
 }
 
 export interface TimeScale {

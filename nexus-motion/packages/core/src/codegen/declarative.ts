@@ -10,7 +10,7 @@
  */
 import { easingToString, parseEasing } from '../animation/easing';
 import { cloneValue, valuesEqual } from '../animation/interpolate';
-import { createComposition, createEffect, createLayer, createMask, createObject3D } from '../model/factory';
+import { createComposition, createEffect, createLayer, createMask, createObject3D, propDefaults, transformDefaults } from '../model/factory';
 import { uid } from '../model/ids';
 import { getEffectDescriptor } from '../registry/effects';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
@@ -18,7 +18,7 @@ import { object3DDescriptors } from '../registry/objects3d';
 import type { PropertyDescriptor } from '../registry/descriptors';
 import { isPathValue, type PathValue } from '../math/path';
 import type { AnimProp, Composition, Effect, Keyframe, Layer, LayerType, Marker, Mask, Object3D, Object3DKind, PropValue } from '../model/types';
-import { normalizeGroups } from '../project/ops';
+import { normalizeGroups } from '../project/hierarchy';
 
 /* ====================================================================== generation */
 
@@ -126,11 +126,9 @@ function layerLit(l: Layer, comp: Composition, ind: string): string {
   if (l.separatePosition) push('separatePosition', 'true');
   if (l.source?.assetId) push('asset', JSON.stringify(l.source.assetId));
   if (l.source?.compositionId) push('composition', JSON.stringify(l.source.compositionId));
-  const tdef: Record<string, PropValue> = { position: [comp.width / 2, comp.height / 2] };
-  const tr = propsBlock(l.transform, TRANSFORM_PROPS, tdef, i2);
+  const tr = propsBlock(l.transform, TRANSFORM_PROPS, transformDefaults(l.type, comp), i2);
   if (tr) push('transform', tr);
-  const compSized: Record<string, PropValue> = l.type === 'solid' || l.type === 'shader' || l.type === 'scene3d' ? { size: [comp.width, comp.height] } : {};
-  const pr = propsBlock(l.props, layerPropDescriptors(l), compSized, i2);
+  const pr = propsBlock(l.props, layerPropDescriptors(l), propDefaults(l.type, comp), i2);
   if (pr) push('props', pr);
   if (l.effects.length) push('effects', `[\n${l.effects.map((e) => `${i2}  ${effectLit(e, i2 + '  ')},`).join('\n')}\n${i2}]`);
   if (l.masks.length) push('masks', `[${l.masks.map(maskLit).join(', ')}]`);

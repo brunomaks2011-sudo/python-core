@@ -8,10 +8,9 @@ import { cloneValue, valuesEqual } from '../animation/interpolate';
 import { evaluateProp } from '../animation/keyframes';
 import { parseEasing } from '../animation/easing';
 import { uid } from '../model/ids';
-import { createComposition, createLayer } from '../model/factory';
-import { getPropForEdit, getPropType, findLayer, layerIndex } from '../model/query';
+import { getPropForEdit, getPropType, findLayer } from '../model/query';
 import { parseShaderParams } from '../shaders/annotations';
-import type { AnimProp, Composition, Easing, Keyframe, Layer, Project, PropValue } from '../model/types';
+import type { AnimProp, Composition, Easing, Keyframe, Layer, PropValue } from '../model/types';
 
 const EPS = 1e-6;
 
@@ -149,13 +148,18 @@ export function clearSpatialTangents(prop: AnimProp): void {
 
 /* ---------------------------------------------------------------- layers */
 
+/** Record that the user changed `path` on a script-generated layer. */
+export function markScriptOverride(layer: Layer, path: string): void {
+  if (layer.script && !layer.script.overrides.includes(path)) layer.script.overrides.push(path);
+}
+
 /** Set a layer property by path at comp time, honoring keyframes. */
 export function setLayerProp(layer: Layer, path: string, value: PropValue, compTime: number, opts: { forceKey?: boolean } = {}): void {
   const prop = getPropForEdit(layer, path, () => ({ value: cloneValue(value) }));
   if (!prop) return;
   const lt = (compTime - layer.startTime) / (layer.stretch || 1);
   setPropValue(prop, value, lt, opts);
-  if (layer.script && !layer.script.overrides.includes(path)) layer.script.overrides.push(path);
+  markScriptOverride(layer, path);
 }
 
 /**
@@ -241,97 +245,6 @@ export function cloneLayer(layer: Layer, opts: { keepScript?: boolean } = {}): L
   });
   if (!opts.keepScript) copy.script = null;
   return copy;
-}
-
-/** Move layers (by id) to a new stack index, keeping group members contiguous below their group. */
-export function reorderLayers(comp: Composition, ids: string[], targetIndex: number): void {
-  const moving = comp.layers.filter((l) => ids.includes(l.id));
-  const rest = comp.layers.filter((l) => !ids.includes(l.id));
-  const before = comp.layers.slice(0, targetIndex).filter((l) => !ids.includes(l.id)).length;
-  rest.splice(before, 0, ...moving);
-  comp.layers = rest;
-  normalizeGroups(comp);
-}
-
-/** Ensure group members directly follow their group (depth-first), fixing invalid references. */
-export function normalizeGroups(comp: Composition): void {
-  const byId = new Map(comp.layers.map((l) => [l.id, l]));
-  for (const l of comp.layers) {
-    if (l.groupId) {
-      const g = byId.get(l.groupId);
-      if (!g || g.type !== 'group' || g.id === l.id) l.groupId = null;
-    }
-    if (l.parentId && (!byId.has(l.parentId) || l.parentId === l.id)) l.parentId = null;
-    if (l.matte && (!byId.has(l.matte.layerId) || l.matte.layerId === l.id)) l.matte = null;
-  }
-  // break group cycles
-  for (const l of comp.layers) {
-    const seen = new Set<string>([l.id]);
-    let g = l.groupId ? byId.get(l.groupId) : undefined;
-    while (g) {
-      if (seen.has(g.id)) {
-        l.groupId = null;
-        break;
-      }
-      seen.add(g.id);
-      g = g.groupId ? byId.get(g.groupId) : undefined;
-    }
-  }
-  const out: Layer[] = [];
-  const placed = new Set<string>();
-  const place = (l: Layer) => {
-    if (placed.has(l.id)) return;
-    placed.add(l.id);
-    out.push(l);
-    if (l.type === 'group') for (const m of comp.layers) if (m.groupId === l.id) place(m);
-  };
-  for (const l of comp.layers) if (!l.groupId) place(l);
-  for (const l of comp.layers) place(l);
-  comp.layers = out;
-}
-
-/** Split a layer at comp time into two layers (like Ctrl+Shift+D). Returns the new layer. */
-export function splitLayer(comp: Composition, layerId: string, compTime: number): Layer | null {
-  const idx = layerIndex(comp, layerId);
-  const layer = comp.layers[idx];
-  if (!layer || compTime <= layer.inPoint || compTime >= layer.outPoint) return null;
-  const second = cloneLayer(layer);
-  second.name = `${layer.name} (2)`;
-  second.inPoint = compTime;
-  layer.outPoint = compTime;
-  comp.layers.splice(idx, 0, second);
-  return second;
-}
-
-/** Collapse a set of layers into a new composition and replace them with a precomp layer. */
-export function precompose(project: Project, comp: Composition, layerIds: string[], name = 'Precomp'): Composition {
-  const nested = createComposition({ name, width: comp.width, height: comp.height, fps: comp.fps, duration: comp.duration, background: comp.background });
-  nested.transparent = true;
-  const moving = comp.layers.filter((l) => layerIds.includes(l.id));
-  nested.layers = moving.map((l) => l);
-  const firstIdx = comp.layers.findIndex((l) => layerIds.includes(l.id));
-  comp.layers = comp.layers.filter((l) => !layerIds.includes(l.id));
-  const pre = createLayer('precomp', comp, { name, source: { compositionId: nested.id } });
-  comp.layers.splice(Math.max(0, firstIdx), 0, pre);
-  // references from remaining layers to moved layers can no longer resolve
-  normalizeGroups(comp);
-  normalizeGroups(nested);
-  project.compositions.push(nested);
-  return nested;
-}
-
-export function deleteLayers(comp: Composition, ids: Set<string>): void {
-  // deleting a group deletes its members too
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const l of comp.layers) if (l.groupId && ids.has(l.groupId) && !ids.has(l.id)) {
-      ids.add(l.id);
-      changed = true;
-    }
-  }
-  comp.layers = comp.layers.filter((l) => !ids.has(l.id));
-  normalizeGroups(comp);
 }
 
 /** Shift a layer in time (start, in, out together). */

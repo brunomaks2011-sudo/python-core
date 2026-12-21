@@ -10,6 +10,7 @@
  * worker and in unit tests.
  */
 import {
+  canParent,
   createEffect,
   createLayer,
   createMask,
@@ -34,10 +35,13 @@ import {
   parseSvgPath,
   polygonPath,
   rectPath,
+  reparentLayers,
+  setGroupPivot,
   setKeyframe,
   setSeparatePosition,
   starPath,
   TRANSFORM_PROPS,
+  translatePath,
   effectRegistry,
   type AnimProp,
   type Composition,
@@ -122,7 +126,8 @@ const TYPE_ALIASES: Record<string, LayerType> = {
   camera: 'camera',
 };
 
-const CONTROL_KEYS = new Set(['key', 'name', 'parent', 'group', 'start', 'inPoint', 'end', 'outPoint', 'duration', 'startTime', 'offset', 'stretch', 'speed', 'blendMode', 'blend', 'motionBlur', 'visible', 'label', 'asset', 'composition', 'comp', 'matte', 'notes', 'shy']);
+/** @internal Keys that configure the layer itself instead of one of its properties. */
+export const CONTROL_KEYS = new Set(['key', 'name', 'parent', 'group', 'start', 'inPoint', 'end', 'outPoint', 'duration', 'startTime', 'offset', 'stretch', 'speed', 'blendMode', 'blend', 'motionBlur', 'visible', 'label', 'asset', 'composition', 'comp', 'matte', 'notes', 'shy']);
 const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold']);
 const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
 
@@ -160,6 +165,44 @@ export class LayerHandle {
   }
   get end(): number {
     return this.layer.outPoint;
+  }
+
+  /* Shorthands for get() and set() */
+  get x(): number {
+    return this.get('x') as number;
+  }
+  set x(v: number) {
+    this.set({ x: v });
+  }
+  get y(): number {
+    return this.get('y') as number;
+  }
+  set y(v: number) {
+    this.set({ y: v });
+  }
+  get z(): number {
+    return this.get('z') as number;
+  }
+  set z(v: number) {
+    this.set({ z: v });
+  }
+  get rotation(): number {
+    return this.get('rotation') as number;
+  }
+  set rotation(v: number) {
+    this.set({ rotation: v });
+  }
+  get scale(): [number, number] {
+    return this.get('scale') as [number, number];
+  }
+  set scale(v: number | [number, number]) {
+    this.set({ scale: v });
+  }
+  get opacity(): number {
+    return this.get('opacity') as number;
+  }
+  set opacity(v: number) {
+    this.set({ opacity: v });
   }
 
   /** Set static values (replaces any animation of those properties). */
@@ -217,8 +260,9 @@ export class LayerHandle {
     return this;
   }
 
+  /** Follow another layer from now on, staying in the same place. null lets go of it. */
   parent(target: LayerHandle | string | null): this {
-    this.layer.parentId = target === null ? null : this.b.resolveLayer(target, 'parent').id;
+    this.b.attach(this, target, this.layer.inPoint);
     return this;
   }
 
@@ -345,7 +389,7 @@ export class SceneBuilder {
 
   /* ---------------------------------------------------------------- creation */
 
-  create(kind: string, props: Record<string, unknown> = {}): LayerHandle {
+  create(kind: string, props: Record<string, unknown> = {}, pivot?: [number, number]): LayerHandle {
     if (typeof kind !== 'string') throw new ScriptError('scene.create(type, props): type must be a string such as "circle" or "text"');
     if (this.handles.length >= this.limits.maxLayers) throw new ScriptError(`Too many layers (limit ${this.limits.maxLayers})`);
     props = props && typeof props === 'object' ? props : {};
@@ -371,20 +415,46 @@ export class SceneBuilder {
     const n = (this.keys.get(baseKey) ?? 0) + 1;
     this.keys.set(baseKey, n);
     layer.script = { scriptId: this.ctx.scriptId, key: n === 1 ? baseKey : `${baseKey}#${n}`, overrides: [] };
+    if (type === 'group' && pivot) setGroupPivot(layer, pivot);
     const h = new LayerHandle(this, layer);
     this.handles.push(h);
     this.applyProps(h, props, true);
+    this.placeByDefault(h, props);
     return h;
+  }
+
+  /** Where a new layer goes along the axes the script did not give. */
+  private placeByDefault(h: LayerHandle, props: Record<string, unknown>): void {
+    const { layer } = h;
+    if (props.position !== undefined || layer.separatePosition) return;
+    const parent = layer.parentId ? (this.handles.find((x) => x.id === layer.parentId)?.layer ?? this.comp.layers.find((l) => l.id === layer.parentId)) : undefined;
+    // on its parent; a group whose anchor was chosen stays at rest there
+    const at = parent && parent.type !== 'group' ? [0, 0] : layer.type === 'group' ? (layer.transform.anchor.value as number[]) : null;
+    if (!at) return;
+    const cur = layer.transform.position.value as number[];
+    layer.transform.position = { value: [props.x === undefined ? at[0] : cur[0], props.y === undefined ? at[1] : cur[1]] };
+  }
+
+  /** Parent a layer that already has its place: the place stays, x and y become relative to the parent. */
+  attach(h: LayerHandle, target: LayerHandle | string | null, time: number): void {
+    const parent = target === null ? null : this.resolveLayer(target, 'parent');
+    const layers = new Set([...this.handles.map((x) => x.layer), ...this.comp.layers, h.layer]);
+    const comp: Composition = { ...this.comp, layers: [...layers] };
+    if (parent && !canParent(comp, h.id, parent.id)) throw new ScriptError(`${h.name} cannot follow ${parent.name}, because ${parent.name === h.name ? 'a layer cannot follow itself' : `${parent.name} already follows ${h.name}`}`);
+    reparentLayers(comp, h.layer, { parentId: parent?.id ?? null }, Math.max(0, time));
   }
 
   group(nameOrProps: string | Record<string, unknown>, children: LayerHandle[] = [], props: Record<string, unknown> = {}): LayerHandle {
     const p = typeof nameOrProps === 'string' ? { ...props, name: nameOrProps } : { ...nameOrProps };
-    const g = this.create('group', p);
     if (!Array.isArray(children)) throw new ScriptError('scene.group(name, children): children must be an array of layers');
-    for (const c of children) {
-      if (!isHandle(c)) throw new ScriptError('scene.group(): children must be layers returned by scene.create()');
-      c.layer.groupId = g.id;
-    }
+    for (const c of children) if (!isHandle(c)) throw new ScriptError('scene.group(): children must be layers returned by scene.create()');
+    // Members keep composition coordinates; the group sits, turns and scales around their middle.
+    // Positions as created count, so that layers which fly in are measured where they end up.
+    const free = children.filter((c) => !c.layer.parentId);
+    const pts = (free.length ? free : children).map(({ layer: l }) => (l.separatePosition ? [Number(l.transform.positionX.value), Number(l.transform.positionY.value)] : (l.transform.position.value as number[])));
+    const mid = (i: 0 | 1) => (Math.min(...pts.map((v) => v[i])) + Math.max(...pts.map((v) => v[i]))) / 2;
+    const g = this.create('group', p, pts.length ? [mid(0), mid(1)] : undefined);
+    for (const c of children) c.layer.groupId = g.id;
     return g;
   }
 
@@ -557,8 +627,10 @@ export class SceneBuilder {
     if (creating && props.outPoint === undefined && props.end === undefined && props.duration === undefined) layer.outPoint = Math.max(layer.inPoint + 1 / comp.fps, comp.duration);
 
     const timed = props.outPoint !== undefined || props.end !== undefined || props.duration !== undefined;
-    const hasX = 'x' in props;
-    const hasY = 'y' in props;
+    // first, because x and y given along with it are relative to the parent
+    if (!creating && props.parent !== undefined) h.parent(props.parent as LayerHandle | string | null);
+    const hasX = props.x !== undefined;
+    const hasY = props.y !== undefined;
     if ((hasX || hasY) && !layer.separatePosition) {
       const cur = (layer.transform.position.value as number[]) ?? [comp.width / 2, comp.height / 2];
       layer.transform.position = { value: [hasX ? num(props.x, 'x') : cur[0], hasY ? num(props.y, 'y') : cur[1]] };
@@ -571,7 +643,7 @@ export class SceneBuilder {
         continue;
       }
       if (CONTROL_KEYS.has(k)) {
-        this.applyControl(h, k, v, timed);
+        this.applyControl(h, k, v, timed, creating);
         continue;
       }
       switch (k) {
@@ -656,14 +728,14 @@ export class SceneBuilder {
     }
   }
 
-  private applyControl(h: LayerHandle, k: string, v: unknown, timed: boolean): void {
+  private applyControl(h: LayerHandle, k: string, v: unknown, timed: boolean, creating: boolean): void {
     const layer = h.layer;
     switch (k) {
       case 'name':
         layer.name = String(v);
         break;
       case 'parent':
-        layer.parentId = v === null ? null : this.resolveLayer(v, 'parent').id;
+        if (creating) layer.parentId = v === null ? null : this.resolveLayer(v, 'parent').id;
         break;
       case 'group':
         layer.groupId = v === null ? null : this.resolveLayer(v, 'group').id;
@@ -794,16 +866,25 @@ export class SceneBuilder {
 
   addMask(h: LayerHandle, spec: Record<string, unknown>): void {
     spec = spec ?? {};
+    const desc = getLayerType(h.layer.type);
+    if (desc && !desc.masks) throw new ScriptError(`${h.layer.type} layers cannot have masks`);
     let path: PathValue;
-    const cx = Number(spec.x ?? 0);
-    const cy = Number(spec.y ?? 0);
+    // layer space: centred on the layer, composition coordinates for a group
+    const mid = h.layer.type === 'group' ? (h.layer.transform.anchor.value as number[]) : [0, 0];
+    const cx = Number(spec.x ?? mid[0]);
+    const cy = Number(spec.y ?? mid[1]);
     if (isPathValue(spec.path)) path = spec.path;
     else if (Array.isArray(spec.rect)) path = rectPath(Number(spec.rect[0]), Number(spec.rect[1]), Number(spec.radius ?? 0), cx, cy);
     else if (Array.isArray(spec.ellipse)) path = ellipsePath(Number(spec.ellipse[0]), Number(spec.ellipse[1]), cx, cy);
     else if (typeof spec.circle === 'number') path = ellipsePath(spec.circle * 2, spec.circle * 2, cx, cy);
-    else if (typeof spec.d === 'string') path = parseSvgPath(spec.d)[0] ?? rectPath(100, 100);
-    else if (Array.isArray(spec.points)) path = pointsPath(spec.points, true);
+    else if (typeof spec.d === 'string') {
+      const [outline] = parseSvgPath(spec.d);
+      if (!outline) throw new ScriptError('mask(): could not parse the SVG path data in d');
+      path = outline;
+    } else if (Array.isArray(spec.points)) path = pointsPath(spec.points, true);
     else throw new ScriptError('mask(): give rect: [w, h], ellipse: [w, h], circle: r, points: [[x, y]...], d: "M..." or path');
+    const drawn = !Array.isArray(spec.rect) && !Array.isArray(spec.ellipse) && typeof spec.circle !== 'number';
+    if (drawn && (spec.x !== undefined || spec.y !== undefined)) path = translatePath(path, Number(spec.x ?? 0), Number(spec.y ?? 0));
     const mode = (spec.mode as string) ?? 'add';
     if (!['add', 'subtract', 'intersect', 'none'].includes(mode)) throw new ScriptError(`mask(): unknown mode "${mode}"`);
     h.layer.masks.push(createMask({ name: typeof spec.name === 'string' ? spec.name : `Mask ${h.layer.masks.length + 1}`, mode: mode as 'add', inverted: !!spec.inverted, path, feather: Number(spec.feather ?? 0) }));

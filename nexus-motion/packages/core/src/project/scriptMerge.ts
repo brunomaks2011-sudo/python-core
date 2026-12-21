@@ -10,7 +10,8 @@
  */
 import type { AnimProp, Composition, Layer, Project } from '../model/types';
 import { getProp, getPropForEdit } from '../model/query';
-import { normalizeGroups, setSeparatePosition } from './ops';
+import { normalizeGroups } from './hierarchy';
+import { markScriptOverride, setSeparatePosition } from './ops';
 
 /** Layer-level fields a user can override on script layers (`layer.<field>` paths). */
 export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source'] as const;
@@ -20,11 +21,6 @@ export type LayerOverrideField = (typeof LAYER_OVERRIDE_FIELDS)[number];
 const UI_FIELDS = ['visible', 'solo', 'locked', 'shy', 'muted', 'label', 'collapsed', 'notes'] as const;
 
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-
-/** Record that the user changed `path` on a script-generated layer. */
-export function markScriptOverride(layer: Layer, path: string): void {
-  if (layer.script && !layer.script.overrides.includes(path)) layer.script.overrides.push(path);
-}
 
 /** Forget overrides (e.g. "Reset to script" in the inspector). Without paths, clears all. */
 export function clearScriptOverrides(layer: Layer, paths?: string[]): void {
