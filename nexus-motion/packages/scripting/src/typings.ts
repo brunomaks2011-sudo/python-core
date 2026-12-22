@@ -4,7 +4,7 @@
  * types, layer properties and easing names are generated from the live registries, so
  * plugin effects show up automatically.
  */
-import { BLEND_MODES, effectRegistry, fontRegistry, layerTypeRegistry, listEasingNames, OBJECT3D_KINDS, object3DDescriptors, TRANSFORM_PROPS, type PropertyDescriptor } from '@nexus/core';
+import { BLEND_MODES, effectRegistry, fontRegistry, generatorRegistry, layerTypeRegistry, listEasingNames, OBJECT3D_KINDS, object3DDescriptors, TRANSFORM_PROPS, type PropertyDescriptor } from '@nexus/core';
 
 const q = (s: string) => JSON.stringify(s);
 const union = (xs: readonly string[]) => (xs.length ? xs.map(q).join(' | ') : 'string');
@@ -79,8 +79,9 @@ type EasingLike = ${union(listEasingNames())} | \`cubic-bezier(\${string})\` | \
 
 function effectTypes(): string {
   const effects = effectRegistry.all();
-  const ifaces = effects.map((e) => propsInterface(`EffectParams_${e.type}`, e.params));
-  const map = `interface EffectParamsMap {\n${effects.map((e) => `  /** ${e.name} (${e.category})${e.description ? ' — ' + e.description.replace(/\*\//g, '') : ''} */\n  ${q(e.type)}: EffectParams_${e.type};`).join('\n')}\n}`;
+  const name = (type: string) => `EffectParams_${type.replace(/\W/g, '_')}`;
+  const ifaces = effects.map((e) => propsInterface(name(e.type), e.params));
+  const map = `interface EffectParamsMap {\n${effects.map((e) => `  /** ${e.name} (${e.category})${e.description ? ' — ' + e.description.replace(/\*\//g, '') : ''} */\n  ${q(e.type)}: ${name(e.type)};`).join('\n')}\n}`;
   return `${ifaces.join('\n')}\n${map}\ntype EffectType = keyof EffectParamsMap;`;
 }
 
@@ -92,6 +93,14 @@ function layerTypes(): string {
     return propsInterface(`LayerProps_${t.type}`, [...transform, ...t.props], sized ? '\n  width?: number;\n  height?: number;' : '');
   });
   return ifaces.join('\n');
+}
+
+/** What plugins let scene.create() make. */
+function generatorTypes(): string {
+  const all = generatorRegistry.all();
+  const ifaces = all.map((g, i) => propsInterface(`GeneratorProps_${i}`, g.params));
+  const lines = all.map((g, i) => `  /** ${g.name}${g.description ? ` — ${g.description.replace(/\*\//g, '')}` : ''} */\n  ${q(g.type)}: GeneratorProps_${i};`);
+  return `${ifaces.join('\n')}\ninterface GeneratorPropsMap {\n${lines.join('\n')}\n}`;
 }
 
 function objectTypes(): string {
@@ -119,13 +128,39 @@ export const SCRIPT_CHECK_OPTIONS = {
 /** Diagnostics that make no sense in the sandbox: top-level return and await, imports of project modules. */
 export const SCRIPT_CHECK_IGNORED = [1108, 1375, 1378, 2307, 7016, 2792, 1208];
 
-/** Declarations for scene scripts. */
-export function sceneTypings(): string {
-  return `${COMMON}
+const CONTROLS = `
+/** A value that can be changed outside the code. Its type decides how: a slider, a switch, a color… */
+interface ControlSpec {
+  /** Value until it is changed. */
+  value?: unknown;
+  type?: "number" | "angle" | "percent" | "boolean" | "color" | "string" | "text" | "vec2" | "vec3" | "choice" | "font" | "asset";
+  label?: string;
+  description?: string;
+  /** Heading that it is listed under. */
+  group?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** What there is to choose from: ["soft", "hard"] or { soft: "Soft light" }. */
+  options?: ReadonlyArray<string | readonly [string, string] | { value: string; label?: string }> | Readonly<Record<string, string>>;
+  /** Kinds of files, for "asset": image, video, audio, font, model. */
+  kinds?: readonly string[];
+}
+type ControlSpecs = Readonly<Record<string, number | boolean | string | readonly number[] | ControlSpec>>;
+type Widen<T> = T extends number ? number : T extends boolean ? boolean : T extends string ? string : T extends readonly number[] ? number[] : any;
+type ControlValue<S> = S extends readonly number[] ? number[] : S extends { value: infer V } ? Widen<V> : S extends { options: unknown } ? string : S extends object ? any : Widen<S>;
+type ControlValues<S> = { readonly [K in keyof S]: ControlValue<S[K]> };
+`;
+
+/** Declarations that scene scripts, macros and plugins share. */
+function scriptTypes(): string {
+  return `${COMMON}${CONTROLS}
 ${easingType()}
 ${effectTypes()}
 ${layerTypes()}
 ${objectTypes()}
+${generatorTypes()}
 type BlendMode = ${union(BLEND_MODES)};
 
 interface CommonCreateProps {
@@ -193,7 +228,8 @@ interface ShapeProps extends PaintProps {
 type With<A, B> = Omit<A, keyof B> & B;
 type ShapeCreateProps = With<LayerProps_shape, CommonCreateProps & ShapeProps>;
 
-interface CreatePropsMap {
+type Generated = { [K in keyof GeneratorPropsMap]: With<CommonCreateProps, GeneratorPropsMap[K]> };
+interface CreatePropsMap extends Generated {
   circle: ShapeCreateProps;
   ellipse: ShapeCreateProps;
   oval: ShapeCreateProps;
@@ -313,7 +349,7 @@ declare class ObjectHandle {
 
 interface AssetInfo { readonly id: string; readonly name: string; readonly kind: string; readonly width?: number; readonly height?: number; readonly duration?: number }
 
-declare const scene: {
+interface Scene {
   /** width, height, fps, duration and center follow setSize(), setFps() and setDuration(). */
   readonly width: number;
   readonly height: number;
@@ -342,7 +378,7 @@ declare const scene: {
   asset(name: string): AssetInfo;
   assets(): AssetInfo[];
   compositions(): Array<{ id: string; name: string; width: number; height: number; duration: number; fps: number }>;
-};
+}
 
 /** Animate one or many layers/effects/objects. Returns the time span. */
 declare function animate(target: LayerHandle | EffectHandle | ObjectHandle | Array<LayerHandle | EffectHandle | ObjectHandle>, options: AnimateOptions): Tween;
@@ -383,16 +419,28 @@ declare function deg(radians: number): number;
 declare function rad(degrees: number): number;
 declare const PI: number;
 declare const TAU: number;
-/** Load a project script of kind "module" by name. ES import syntax works too. */
+/** Load a project script of kind "module" by name, or a plugin with "plugin:<id>". ES import syntax works too. */
 declare function require(name: string): any;
 declare const module: { exports: any };
 declare const exports: any;
 `;
 }
 
-/** Declarations for macros (scripts that edit the open project). */
-export function macroTypings(): string {
-  return `${sceneTypings().replace(/declare const scene:[\s\S]*?\n};\n/, '')}
+/** Declarations for scene scripts. */
+export function sceneTypings(): string {
+  return `${scriptTypes()}
+declare const scene: Scene;
+/**
+ * Values that can be changed in the inspector without touching the code:
+ * const { count, color } = controls({ count: { value: 12, min: 1, max: 60 }, color: "#00E5FF" });
+ * With the name of a plugin's generator, the values that it takes.
+ */
+declare function controls<K extends keyof GeneratorPropsMap>(generator: K): GeneratorPropsMap[K];
+declare function controls<const S extends ControlSpecs>(spec: S): ControlValues<S>;
+`;
+}
+
+const MACRO = `
 declare class MacroLayer extends LayerHandle {
   name: string;
   readonly index: number;
@@ -448,13 +496,19 @@ declare class MacroComp {
   group(name: string, layers?: LayerHandle[]): MacroLayer;
   marker(time: number, label?: string, opts?: { color?: string; duration?: number }): void;
 }
-declare const project: {
+interface MacroProject {
   name: string;
   readonly compositions: MacroComp[];
   comp(nameOrId: string): MacroComp | null;
   readonly assets: AssetInfo[];
   createComposition(opts?: { name?: string; width?: number; height?: number; fps?: number; duration?: number; background?: string }): MacroComp;
-};
+}
+`;
+
+/** Declarations for macros (scripts that edit the open project). */
+export function macroTypings(): string {
+  return `${scriptTypes()}${MACRO}
+declare const project: MacroProject;
 /** The active composition. */
 declare const comp: MacroComp | null;
 /** Selected layers in the active composition. */
@@ -464,8 +518,84 @@ declare const time: number;
 `;
 }
 
-/** Declarations for property expressions. */
-export function expressionTypings(): string {
+/** Declarations for plugins. */
+export function pluginTypings(): string {
+  return `${scriptTypes()}${MACRO}
+/** The scene of a generator: positions count from its middle, time from where it starts. */
+type GeneratorScene = Omit<Scene, "background" | "setDuration" | "setFps" | "setSize" | "transparent" | "marker" | "camera">;
+
+interface PluginEffect {
+  name?: string;
+  /** Heading in Effects & Presets: Blur, Color, Distort, Stylize, … or one of your own. */
+  category?: string;
+  description?: string;
+  keywords?: readonly string[];
+  /**
+   * GLSL with \`vec4 effect(vec2 uv)\`. sampleTexture(uv) reads the layer; uTime, uResolution, uProgress and
+   * uPixelScale are there. Uniforms become parameters: \`uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5\`
+   */
+  glsl?: string;
+  /** Several shaders instead, each working on what the one before it made. */
+  passes?: readonly string[];
+  /** Room around the layer in pixels, or the name of the parameter that gives it. */
+  padding?: number | string;
+}
+interface PluginGenerator<P> {
+  name?: string;
+  description?: string;
+  params?: P;
+  /** Make layers around 0, 0. They come in a group that is used like any layer. */
+  create(scene: GeneratorScene, params: ControlValues<P>): void;
+}
+interface CommandContext<P> {
+  readonly project: MacroProject;
+  /** The active composition. */
+  readonly comp: MacroComp;
+  /** Selected layers. */
+  readonly selection: MacroLayer[];
+  /** Playhead time in seconds. */
+  readonly time: number;
+  readonly params: ControlValues<P>;
+  /** The file that was chosen, for commands with \`file\`. */
+  readonly file: { readonly name: string; readonly text: string; readonly bytes: Uint8Array } | null;
+  /** Make a file. The user decides where it goes. Objects are written as JSON. */
+  save(name: string, data: string | Uint8Array | object): void;
+}
+interface PluginCommand<P> {
+  name?: string;
+  description?: string;
+  params?: P;
+  needs?: "selection" | "composition";
+  /** Ask for a file with one of these extensions. */
+  file?: string | readonly string[];
+  /** All changes are one step to undo. A text that is returned is shown to the user. */
+  run(context: CommandContext<P>): unknown;
+}
+type EasingFunction = (t: number) => number;
+type ParamsByName = Record<string, ControlSpecs>;
+interface PluginDefinition<G extends ParamsByName, C extends ParamsByName, P extends ParamsByName> {
+  /** Lower-case letters and digits separated by dots or hyphens, such as "studio.light-leaks". */
+  id: string;
+  name: string;
+  version?: string;
+  author?: string;
+  description?: string;
+  effects?: Record<string, PluginEffect | string>;
+  /** Things to make with scene.create("<id>/<name>", { … }). */
+  generators?: { [K in keyof G]: PluginGenerator<G[K]> };
+  commands?: { [K in keyof C]: PluginCommand<C[K]> };
+  /** Commands that are listed with the animation presets. */
+  presets?: { [K in keyof P]: PluginCommand<P[K]> & { category?: string } };
+  easings?: Record<string, EasingFunction | { name?: string; ease: EasingFunction }>;
+  /** Functions that every expression can call. */
+  expressions?: Record<string, (...args: any[]) => unknown>;
+}
+declare function definePlugin<const G extends ParamsByName, const C extends ParamsByName, const P extends ParamsByName>(plugin: PluginDefinition<G, C, P>): PluginDefinition<G, C, P>;
+`;
+}
+
+/** Declarations for property expressions, with the functions that plugins add. */
+export function expressionTypings(functions: readonly string[] = []): string {
   return `${COMMON}
 type Num = number | number[];
 interface Key { readonly time: number; readonly value: any; readonly index: number }
@@ -610,6 +740,7 @@ declare function timeToTimecode(t?: number, base?: number): string;
 declare function hslToRgb(hsla: number[]): number[];
 declare function rgbToHsl(rgba: number[]): number[];
 declare function hexToRgb(hex: string): number[];
+${functions.map((f) => `declare function ${f}(...args: any[]): any;`).join('\n')}
 `;
 }
 

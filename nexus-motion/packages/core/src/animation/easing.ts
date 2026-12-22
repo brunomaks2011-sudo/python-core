@@ -189,11 +189,29 @@ export function easingToBezier(easing: Easing | undefined): [number, number, num
   return NAMED_AS_BEZIER[name] ?? BEZIER_PRESETS[name] ?? null;
 }
 
-const custom = new Map<string, EasingFn>();
+/** Curves that plugins add, by name. */
+const added = new Map<string, number[]>();
 
-/** Register a named easing (plugins / scripts). */
-export function registerEasing(name: string, fn: EasingFn): void {
-  custom.set(name, fn);
+/**
+ * Add an easing by name, as samples of its curve from start to end. parseEasing() turns the
+ * name into the samples, so projects that use the curve do not depend on who added it.
+ */
+export function registerEasing(name: string, values: number[]): () => void {
+  added.set(name, values);
+  return () => {
+    if (added.get(name) === values) added.delete(name);
+  };
+}
+
+export const EASING_SAMPLES = 65;
+
+/** The curve of an easing function. */
+export function sampleEasing(fn: EasingFn): number[] {
+  return Array.from({ length: EASING_SAMPLES }, (_, i) => {
+    const t = i / (EASING_SAMPLES - 1);
+    const v = Number(fn(t));
+    return Number.isFinite(v) ? Math.round(v * 1e5) / 1e5 : t;
+  });
 }
 
 export function listEasingNames(): string[] {
@@ -203,14 +221,13 @@ export function listEasingNames(): string[] {
     ...Object.keys(BASE).filter((k) => k !== 'linear'),
     ...Object.keys(BEZIER_PRESETS),
     ...Object.keys(SPRING_PRESETS),
-    ...custom.keys(),
+    ...added.keys(),
   ];
 }
 
 export function getNamedEasing(name: string): EasingFn | null {
   const resolved = ALIASES[name] ?? name;
   if (BASE[resolved]) return BASE[resolved];
-  if (custom.has(resolved)) return custom.get(resolved)!;
   const bz = BEZIER_PRESETS[resolved];
   if (bz) return (t) => solveCubicBezierEasing(bz[0], bz[1], bz[2], bz[3], t);
   const sp = SPRING_PRESETS[resolved];
@@ -330,13 +347,7 @@ export function evaluateEasing(e: Easing | undefined, t: number): number {
 export function parseEasing(input: unknown): Easing {
   if (input == null || input === '') return { type: 'linear' };
   if (typeof input === 'function') {
-    const fn = input as EasingFn;
-    const values: number[] = [];
-    for (let i = 0; i <= 64; i++) {
-      const v = Number(fn(i / 64));
-      values.push(Number.isFinite(v) ? Math.round(v * 1e5) / 1e5 : i / 64);
-    }
-    return { type: 'sampled', values };
+    return { type: 'sampled', values: sampleEasing(input as EasingFn) };
   }
   if (Array.isArray(input) && input.length === 4) {
     const [x1, y1, x2, y2] = input.map(Number);
@@ -370,6 +381,8 @@ export function parseEasing(input: unknown): Easing {
     return { type: 'spring', ...p, velocity: 0 };
   }
   if (getNamedEasing(s)) return { type: 'named', name: s };
+  const curve = added.get(s);
+  if (curve) return { type: 'sampled', values: [...curve] };
   return { type: 'linear' };
 }
 

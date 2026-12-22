@@ -13,6 +13,7 @@
 import type { Composition, ExpressionResolver, Project, PropValue } from '@nexus/core';
 import { expressionSites, exprKey } from '../sandbox/expressions';
 import type { EvaluateResult } from '../protocol';
+import type { ActivePlugin } from '../plugins';
 import { WorkerChannel, type WorkerFactory } from './channel';
 import { projectForSandbox } from './runtime';
 
@@ -49,6 +50,8 @@ export class ExpressionService {
   private compsWithExpr = new Set<string>();
   private channel: WorkerChannel | null = null;
   private uploaded = -1;
+  private plugins: ActivePlugin[] = [];
+  private sentPlugins: ActivePlugin[] | null = null;
   private cache = new Map<string, Record<string, PropValue>>();
   private queue = new Map<string, FrameReq>();
   private inflight: Promise<void> | null = null;
@@ -89,10 +92,7 @@ export class ExpressionService {
   setProject(project: Project): void {
     if (project === this.project) return;
     this.project = project;
-    this.version++;
-    this.cache.clear();
-    this.queue.clear();
-    this.failures.clear();
+    this.forget();
     const next = new Set<string>();
     const liveKeys = new Set<string>();
     for (const c of project.compositions) {
@@ -117,6 +117,24 @@ export class ExpressionService {
       this.channel = null;
       this.uploaded = -1;
     }
+  }
+
+  /** Plugins that are switched on; expressions can call the functions they add. */
+  setPlugins(plugins: ActivePlugin[]): void {
+    const next = plugins.filter((p) => p.manifest.functions.length);
+    if (next.length === this.plugins.length && next.every((p, i) => p === this.plugins[i])) return;
+    this.plugins = next;
+    this.skip.clear();
+    this.forget();
+    this.opts.onUpdate?.();
+  }
+
+  /** What was evaluated so far no longer holds. */
+  private forget(): void {
+    this.version++;
+    this.cache.clear();
+    this.queue.clear();
+    this.failures.clear();
   }
 
   /** Re-enable expressions disabled after a timeout (e.g. after the user edited them). */
@@ -186,6 +204,7 @@ export class ExpressionService {
     if (!this.channel || !this.channel.alive) {
       this.channel = new WorkerChannel(this.opts.createWorker);
       this.uploaded = -1;
+      this.sentPlugins = null;
     }
     return this.channel;
   }
@@ -193,8 +212,10 @@ export class ExpressionService {
   private async upload(ch: WorkerChannel, version: number): Promise<boolean> {
     if (this.uploaded === version) return true;
     await ch.ready;
-    const res = await ch.request<'setProject'>({ type: 'setProject', project: projectForSandbox(this.project!), version }, { timeoutMs: 15_000 });
+    const { plugins } = this;
+    const res = await ch.request<'setProject'>({ type: 'setProject', project: projectForSandbox(this.project!), version, plugins: plugins === this.sentPlugins ? undefined : plugins }, { timeoutMs: 15_000 });
     if (!res.ok) return false;
+    this.sentPlugins = plugins;
     this.uploaded = version;
     return true;
   }

@@ -30,7 +30,8 @@ export function setCompileIntrinsics(fn: FunctionConstructor, asyncFn: FunctionC
   AsyncCtor = asyncFn;
 }
 
-const safeName = (name: string) => name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'script';
+/** A script's name the way it appears in stack traces. */
+export const safeName = (name: string) => name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'script';
 const DYNAMIC_IMPORT = /\bimport\s*\(/;
 
 export function transpile(code: string, language: Script['language'] = 'javascript', name = 'script'): string {
@@ -94,10 +95,18 @@ export function diagnose(e: unknown, scripts: Map<string, string> = new Map(), f
   return { message, line: line && line > 0 ? line : undefined, column, script, stack: stack.split('\n').slice(0, 8).join('\n') };
 }
 
+/** Plugins as modules: import { ring } from "plugin:studio.hud". */
+export interface PluginModules {
+  exports(id: string): unknown;
+  /** Their names by the names in stack traces. */
+  readonly names: ReadonlyMap<string, string>;
+}
+
 export interface ModuleHost {
   scripts: Script[];
   /** Names and values of the globals every script sees. */
   globals: Record<string, unknown>;
+  plugins?: PluginModules;
 }
 
 /**
@@ -107,10 +116,12 @@ export interface ModuleHost {
  */
 export function createRequire(host: ModuleHost): { require: (name: string) => unknown; names: Map<string, string> } {
   const cache = new Map<string, { exports: unknown; loaded: boolean }>();
-  const names = new Map<string, string>();
+  const names = new Map<string, string>(host.plugins?.names);
   const modules = host.scripts.filter((s) => s.kind === 'module');
   const normalize = (n: string) => n.replace(/^\.\//, '').replace(/\.(m?[jt]s)$/, '').toLowerCase();
   const require = (name: string): unknown => {
+    const plugin = /^plugin:(.+)$/.exec(String(name))?.[1];
+    if (plugin && host.plugins) return host.plugins.exports(plugin);
     const key = normalize(String(name));
     const script = modules.find((s) => normalize(s.name) === key);
     if (!script) {
@@ -137,8 +148,8 @@ export function createRequire(host: ModuleHost): { require: (name: string) => un
  * Compile and run a script body with the given globals. Top-level await is allowed.
  * Returns whatever the script returns (or its module.exports.default).
  */
-export async function runScript(opts: { code: string; language: Script['language']; name: string; scripts: Script[]; globals: Record<string, unknown> }): Promise<unknown> {
-  const { require, names } = createRequire({ scripts: opts.scripts, globals: opts.globals });
+export async function runScript(opts: ModuleHost & { code: string; language: Script['language']; name: string }): Promise<unknown> {
+  const { require, names } = createRequire(opts);
   names.set(safeName(opts.name), opts.name);
   const js = transpile(opts.code, opts.language, opts.name);
   const params = ['require', 'module', 'exports', ...Object.keys(opts.globals)];

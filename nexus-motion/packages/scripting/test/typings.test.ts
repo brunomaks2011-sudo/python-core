@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS, declarativeTypings, expressionTypings, macroTypings, sceneTypings } from '../src/typings';
+import { registerPluginTypes, readManifest } from '../src/plugins';
+import { SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS, declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings } from '../src/typings';
 
 /** Check scripts together, like tabs that are open in the code editor. */
 function check(typings: string, scripts: Record<string, string>): string[] {
@@ -84,5 +85,75 @@ describe('typings of the code editor', () => {
     });
     expect(found).toHaveLength(5);
     expect(found.join('\n')).toMatch(/animate.*\n.*create/s);
+  }, 60_000);
+
+  const PLUGIN = `
+    const palette = ["#f00", "#0f0"];
+    export default definePlugin({
+      id: "typed.kit",
+      name: "Typed kit",
+      effects: { soft: { glsl: "vec4 effect(vec2 uv) { return sampleTexture(uv); }" }, plain: "…" },
+      generators: {
+        ring: {
+          name: "Ring",
+          params: { count: { value: 6, min: 1 }, color: "#fff", look: { options: ["a", "b"] }, offset: [0, 10] },
+          create(scene, { count, color, look, offset }) {
+            for (let i = 0; i < count; i++) scene.create("circle", { radius: count * 2, color: palette[i % 2] ?? color.toUpperCase(), name: look, position: offset });
+            scene.group("All", scene.layers, { y: scene.duration });
+          },
+        },
+        dot: { create(scene) { animate(scene.create("circle"), { x: 10 }); } },
+      },
+      commands: {
+        move: { name: "Move", needs: "selection", params: { by: 0.5 }, run({ selection, params, time, comp }) {
+          selection.forEach((l, i) => (l.startTime = time + i * params.by));
+          comp.layers[0].set("x", params.by.toFixed(1));
+          return "done";
+        } },
+        load: { file: ["srt"], async run({ file, save, comp }) { save("a.txt", file.text); comp.add("text", { text: file.name }); } },
+      },
+      presets: { pop: { category: "Entrance", run({ selection }) { animate(selection, { scale: 1, from: { scale: 0 } }); } } },
+      easings: { hop: (t) => t * t, skip: { name: "Skip", ease: (t) => t } },
+      expressions: { orbit: (radius, seconds) => [radius, seconds] },
+    });
+  `;
+
+  it('know what plugins are made of', () => {
+    expect(check(pluginTypings(), { 'p.js': PLUGIN, 'q.ts': PLUGIN })).toEqual([]);
+    const found = check(pluginTypings(), {
+      'p.js': `definePlugin({ id: "a.b", name: "x", generators: { ring: { params: { count: 6 }, create(scene, params) {
+        params.cout;
+        scene.background("#000");
+      } } }, commands: { go: { run({ selection }) {
+        selection.length.foo;
+      } } } });`,
+    });
+    expect(found.map((f) => f.split(' ')[0])).toEqual(['/p.js:2', '/p.js:3', '/p.js:5']);
+  }, 60_000);
+
+  it('offer what plugins and controls add', () => {
+    const undo = registerPluginTypes(readManifest({
+      id: 'typed.kit',
+      name: 'Kit',
+      effects: { soft: { glsl: 'uniform float uAmount; // @param\nvec4 effect(vec2 uv) { return sampleTexture(uv); }' } },
+      generators: { ring: { params: { count: 6, color: '#fff' } } },
+    }));
+    try {
+      expect(
+        check(sceneTypings(), {
+          'a.js': `
+            const ring = scene.create("typed.kit/ring", { count: 4, color: "#f00", x: 100, opacity: 0.5 });
+            ring.effect("typed.kit/soft", { uAmount: 2 });
+            scene.create("typed.kit/ring", controls("typed.kit/ring"));
+            const { size, title, tint, look, glow } = controls({ size: { value: 10, min: 0 }, title: "Hi", tint: { type: "color", value: "#fff" }, look: { options: { a: "A", b: "B" } }, glow: false });
+            scene.create("text", { text: title.toUpperCase() + look.length, fontSize: size.toFixed(2), color: tint, visible: glow });
+          `,
+        }),
+      ).toEqual([expect.stringContaining("'string' is not assignable to type 'number'")]);
+      expect(check(sceneTypings(), { 'a.js': 'scene.create("typed.kit/ring", { count: "4" });' })).toHaveLength(1);
+      expect(check(expressionTypings(['orbit']), { 'e.js': 'orbit(100, 4)' })).toEqual([]);
+    } finally {
+      undo();
+    }
   }, 60_000);
 });

@@ -17,6 +17,9 @@ import {
   type Project,
   type Script,
 } from '@nexus/core';
+import { changedControls } from '../controls';
+import { PLUGIN_CODE_LIMIT, readManifest, type ActivePlugin, type PluginManifest, type PluginSource } from '../plugins';
+import type { CommandCall, PluginFile } from '../protocol';
 import type { ScriptDiagnostic } from '../sandbox/compile';
 import type { SceneOutput } from '../sandbox/sceneApi';
 import { WorkerChannel, type RunLog, type RunResult, type WorkerFactory } from './channel';
@@ -33,13 +36,29 @@ export interface RunOptions {
   signal?: AbortSignal;
 }
 
-/** Data sent to workers: asset thumbnails and AI history are not needed there. */
+/** Where a macro or command runs. */
+export interface EditContext {
+  compId: string | null;
+  selection: string[];
+  time: number;
+}
+
+/** What a plugin's command did. */
+export interface CommandOutput {
+  project: Project;
+  files: PluginFile[];
+  /** Said to the user. */
+  message?: string;
+}
+
+/** Data sent to workers: thumbnails, AI history and carried plugins are not needed there. */
 export function projectForSandbox(project: Project): Project {
   return {
     ...project,
     assets: project.assets.map(({ thumbnail: _t, ai: _ai, ...a }) => a),
     ai: { routing: {}, history: [] },
     renderQueue: [],
+    plugins: {},
   };
 }
 
@@ -59,7 +78,29 @@ export function sanitizeSceneOutput(output: SceneOutput, comp: Composition, scri
   const byId = new Map(repaired.layers.map((l) => [l.id, l]));
   const out = layers.map((l) => byId.get(l.id)!).filter(Boolean);
   const patch = output?.comp && typeof output.comp === 'object' ? output.comp : {};
-  return { layers: out, comp: patch, warnings: Array.isArray(output?.warnings) ? output.warnings.map(String).slice(0, 200) : [] };
+  return {
+    layers: out,
+    comp: patch,
+    warnings: Array.isArray(output?.warnings) ? output.warnings.map(String).slice(0, 200) : [],
+    controls: Array.isArray(output?.controls) ? output.controls : [],
+  };
+}
+
+/** A project that was edited in the sandbox: checked, and with what the sandbox never saw. */
+function takeBack(project: Project, data: Project): Project {
+  const edited = migrateProject(data);
+  const assets = new Map(project.assets.map((a) => [a.id, a]));
+  edited.assets = edited.assets.map((a) => ({ ...a, thumbnail: assets.get(a.id)?.thumbnail, ai: assets.get(a.id)?.ai ?? a.ai }));
+  edited.ai = project.ai;
+  edited.renderQueue = project.renderQueue;
+  edited.plugins = project.plugins;
+  // edits to script-generated layers have to survive the next run of their script
+  const scripted = project.compositions.filter((c) => c.layers.some((l) => l.script));
+  if (scripted.length) {
+    const before = migrateProject({ format: PROJECT_FORMAT, version: PROJECT_VERSION, compositions: JSON.parse(JSON.stringify(scripted)) });
+    recordScriptOverrides(before, edited);
+  }
+  return edited;
 }
 
 export class ScriptRuntime {
@@ -67,9 +108,15 @@ export class ScriptRuntime {
   private util: WorkerChannel | null = null;
   private readonly timeoutMs: number;
   private disposed = false;
+  private plugins: ActivePlugin[] = [];
 
   constructor(private readonly opts: ScriptRuntimeOptions) {
     this.timeoutMs = opts.timeoutMs ?? 10_000;
+  }
+
+  /** Plugins that scripts, macros and commands can use from now on. */
+  setPlugins(plugins: ActivePlugin[]): void {
+    this.plugins = plugins;
   }
 
   /** Start a worker in the background so the next run does not wait for startup. */
@@ -108,7 +155,7 @@ export class ScriptRuntime {
     if (!comp) return { ok: false, error: { message: 'This scene script is not attached to a composition' }, logs: [], durationMs: 0 };
     const res = await this.once((w) =>
       w.request<'scene'>(
-        { type: 'scene', project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed },
+        { type: 'scene', project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed, plugins: this.plugins, controls: changedControls(script.controls) },
         { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
       ),
     );
@@ -124,32 +171,49 @@ export class ScriptRuntime {
   async runMacro(
     project: Project,
     code: string,
-    ctx: { compId: string | null; selection: string[]; time: number; language?: Script['language']; name?: string },
+    ctx: EditContext & { language?: Script['language']; name?: string },
     opts: RunOptions = {},
   ): Promise<RunResult<Project>> {
     const res = await this.once((w) =>
       w.request<'macro'>(
-        { type: 'macro', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, code, language: ctx.language ?? 'javascript', name: ctx.name ?? 'macro' },
+        { type: 'macro', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, code, language: ctx.language ?? 'javascript', name: ctx.name ?? 'macro', plugins: this.plugins },
         { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
       ),
     );
     if (!res.ok) return res;
     try {
-      const edited = migrateProject(res.value.project);
-      // keep host-only data the sandbox never saw
-      const thumbs = new Map(project.assets.map((a) => [a.id, a]));
-      edited.assets = edited.assets.map((a) => ({ ...a, thumbnail: thumbs.get(a.id)?.thumbnail, ai: thumbs.get(a.id)?.ai ?? a.ai }));
-      edited.ai = project.ai;
-      edited.renderQueue = project.renderQueue;
-      // edits to script-generated layers have to survive the next run of their script
-      const scripted = project.compositions.filter((c) => c.layers.some((l) => l.script));
-      if (scripted.length) {
-        const before = migrateProject({ format: PROJECT_FORMAT, version: PROJECT_VERSION, compositions: JSON.parse(JSON.stringify(scripted)) });
-        recordScriptOverrides(before, edited);
-      }
-      return { ...res, value: edited };
+      return { ...res, value: takeBack(project, res.value.project) };
     } catch (e) {
       return { ok: false, error: { message: `Macro produced an invalid project: ${(e as Error).message}` }, logs: res.logs, durationMs: res.durationMs };
+    }
+  }
+
+  /** Run a command or preset of a plugin on the project. */
+  async runCommand(project: Project, call: CommandCall, ctx: EditContext, opts: RunOptions = {}): Promise<RunResult<CommandOutput>> {
+    const res = await this.once((w) =>
+      w.request<'command'>(
+        { type: 'command', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, plugins: this.plugins, call },
+        { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
+      ),
+    );
+    if (!res.ok) return res;
+    try {
+      const files = res.value.files.map((f) => ({ name: String(f.name), bytes: new Uint8Array(f.bytes) }));
+      return { ...res, value: { project: takeBack(project, res.value.project), files, message: res.value.message } };
+    } catch (e) {
+      return { ok: false, error: { message: `The command left an invalid project behind: ${(e as Error).message}` }, logs: res.logs, durationMs: res.durationMs };
+    }
+  }
+
+  /** Run a plugin's module in the sandbox once to find out what it adds. */
+  async readPlugin(source: PluginSource, name: string, opts: RunOptions = {}): Promise<RunResult<PluginManifest>> {
+    if (source.code.length > PLUGIN_CODE_LIMIT) return { ok: false, error: { message: `The plugin is larger than ${PLUGIN_CODE_LIMIT / 1e6} MB` }, logs: [], durationMs: 0 };
+    const res = await this.once((w) => w.request<'plugin'>({ type: 'plugin', name, code: source.code, language: source.language }, { timeoutMs: opts.timeoutMs ?? 5000, onLog: opts.onLog, signal: opts.signal }));
+    if (!res.ok) return res;
+    try {
+      return { ...res, value: readManifest(res.value) };
+    } catch (e) {
+      return { ok: false, error: { message: (e as Error).message, script: name }, logs: res.logs, durationMs: res.durationMs };
     }
   }
 

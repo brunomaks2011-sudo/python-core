@@ -80,6 +80,7 @@ import type { Draft } from 'immer';
 import { engineHost } from '../services/engineHost';
 import { doc } from './doc';
 import { editor, useEditor } from './editor';
+import { pluginStarter } from './pluginStarter';
 
 type D = Draft<Project>;
 
@@ -992,7 +993,7 @@ export function removeObject3D(layerId: string, objectId: string): void {
 
 /* ================================================================== scripts */
 
-const SCRIPT_TEMPLATES: Record<ScriptKind, string> = {
+const SCRIPT_TEMPLATES: Record<Exclude<ScriptKind, 'plugin'>, string> = {
   scene: DEFAULT_SCENE_SCRIPT,
   module: `// Module script: export reusable helpers and import them from scene scripts with
 //   import { orbit } from "./${'Helpers'}";
@@ -1013,11 +1014,11 @@ console.log(\`Animated \${selection.length} layer(s) in at \${time.toFixed(2)}s\
 export function newScript(kind: ScriptKind = 'scene', init: Partial<Script> = {}, opts: { merge?: string } = {}): string {
   const compId = useEditor.getState().compId;
   const n = doc.project.scripts.filter((s) => s.kind === kind).length + 1;
-  const name = init.name ?? (kind === 'scene' ? `Scene ${n}` : kind === 'module' ? (n === 1 ? 'Helpers' : `Helpers${n}`) : `Macro ${n}`);
+  const name = init.name ?? (kind === 'scene' ? `Scene ${n}` : kind === 'module' ? (n === 1 ? 'Helpers' : `Helpers${n}`) : kind === 'macro' ? `Macro ${n}` : n === 1 ? 'My Plugin' : `My Plugin ${n}`);
   const script = createScript({
     kind,
     name,
-    code: init.code ?? SCRIPT_TEMPLATES[kind],
+    code: init.code ?? (kind === 'plugin' ? pluginStarter(n === 1 ? 'my.plugin' : `my.plugin-${n}`, name) : SCRIPT_TEMPLATES[kind]),
     compositionId: kind === 'scene' ? (init.compositionId ?? compId) : null,
     live: kind === 'scene' ? (init.live ?? true) : false,
     language: init.language ?? 'javascript',

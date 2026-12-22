@@ -19,6 +19,8 @@
  */
 import {
   CompositionEvaluator,
+  createLayer,
+  createProject,
   easingFunction,
   evaluateLooped,
   evaluateProp,
@@ -287,6 +289,24 @@ export class ExpressionEngine {
   private evaluators = new Map<string, CompositionEvaluator>();
   private batchErrors: Record<string, string> = {};
   private skip = new Set<string>();
+  private functions: Record<string, unknown> = {};
+
+  /** What every expression has. */
+  static names(): string[] {
+    const project = createProject();
+    const comp = project.compositions[0];
+    const layer = createLayer('null', comp);
+    comp.layers.push(layer);
+    const engine = new ExpressionEngine();
+    engine.setProject(project);
+    return Object.keys(engine.scope(comp, layer, 'transform.opacity', layer.transform.opacity, 'number', 0, false));
+  }
+
+  /** Functions that plugins add. They cannot take the place of what every expression has. */
+  setFunctions(functions: Record<string, unknown>): void {
+    this.functions = functions;
+    this.memo.clear();
+  }
 
   setProject(project: Project): void {
     this.project = project;
@@ -576,7 +596,7 @@ export class ExpressionEngine {
       name: () => layer.name,
     };
     const scope: Record<string, unknown> = Object.create(null);
-    Object.assign(scope, vars);
+    Object.assign(scope, this.functions, vars);
     for (const [k, get] of Object.entries(lazy)) {
       let cached: unknown;
       let done = false;

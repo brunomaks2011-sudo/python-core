@@ -10,11 +10,11 @@ import 'monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution'
 import 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
-import { declarativeTypings, expressionTypings, macroTypings, sceneTypings, SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS } from '@nexus/scripting';
+import { declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings, SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS } from '@nexus/scripting';
 
 export { monaco };
 
-export type TypingsKind = 'scene' | 'module' | 'macro' | 'declarative' | 'expression' | 'none';
+export type TypingsKind = 'scene' | 'module' | 'macro' | 'plugin' | 'declarative' | 'expression' | 'none';
 
 let ready = false;
 let currentTypings: TypingsKind | null = null;
@@ -105,6 +105,8 @@ export function applyTypings(kind: TypingsKind): void {
       ? sceneTypings()
       : kind === 'macro'
         ? macroTypings()
+        : kind === 'plugin'
+        ? pluginTypings()
         : kind === 'declarative'
           ? declarativeTypings()
           : kind === 'expression'

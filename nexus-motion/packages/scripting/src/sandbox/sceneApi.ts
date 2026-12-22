@@ -15,36 +15,31 @@ import {
   createLayer,
   createMask,
   createObject3D,
-  createRandom,
   ellipsePath,
   evaluateProp,
   getEffectDescriptor,
   getLayerType,
   getPropForEdit,
   getPropType,
-  hsl,
   isBlendMode,
   isPathValue,
   layerPropDescriptors,
-  lerpColor,
-  listEasingNames,
-  noise3,
   object3DDescriptors,
   OBJECT3D_KINDS,
   parseEasing,
   parseSvgPath,
-  polygonPath,
   rectPath,
   reparentLayers,
   setGroupPivot,
   setKeyframe,
   setSeparatePosition,
-  starPath,
   TRANSFORM_PROPS,
   translatePath,
   effectRegistry,
   type AnimProp,
+  type Asset,
   type Composition,
+  type GeneratorDescriptor,
   type Effect,
   type Layer,
   type LayerType,
@@ -58,7 +53,10 @@ import {
   type PropertyDescriptor,
   type ValueType,
 } from '@nexus/core';
-import { chooseOption, coerce, describe, plain, ScriptError } from './values';
+import { controlValue, controlValues, describeControls } from '../controls';
+import { createHelpers, pointsPath } from './helpers';
+import type { Generator, PluginSet } from './plugins';
+import { chooseOption, coerce, describe, LAYER_OPTIONS, plain, ScriptError } from './values';
 
 export type LogLevel = 'log' | 'info' | 'warn' | 'error';
 
@@ -69,6 +67,9 @@ export interface SceneContext {
   seed?: number;
   log: (level: LogLevel, args: unknown[]) => void;
   limits?: Partial<SceneLimits>;
+  plugins?: PluginSet;
+  /** Values of controls() that were changed outside the code. */
+  controls?: Record<string, PropValue>;
 }
 
 export interface SceneLimits {
@@ -91,6 +92,8 @@ export interface SceneOutput {
   layers: Layer[];
   comp: CompPatch;
   warnings: string[];
+  /** What the script lets the user change without touching the code. */
+  controls: PropertyDescriptor[];
 }
 
 const SHAPE_ALIASES: Record<string, string> = {
@@ -127,8 +130,6 @@ const TYPE_ALIASES: Record<string, LayerType> = {
   camera: 'camera',
 };
 
-/** @internal Keys that configure the layer itself instead of one of its properties. */
-export const CONTROL_KEYS = new Set(['key', 'name', 'parent', 'group', 'start', 'inPoint', 'end', 'outPoint', 'duration', 'startTime', 'offset', 'stretch', 'speed', 'blendMode', 'blend', 'motionBlur', 'visible', 'label', 'asset', 'composition', 'comp', 'matte', 'notes', 'shy']);
 const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold']);
 const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
 
@@ -410,12 +411,14 @@ export class SceneBuilder {
   private readonly limits: SceneLimits;
   /** The composition with the settings this script has made so far. */
   readonly comp: Composition;
-  readonly rng: () => number;
+  readonly controls: PropertyDescriptor[] = [];
+  /** The generator whose layers are being made; positions count from its middle. */
+  private inside: { prefix: string; depth: number; counters: Map<string, number> } | null = null;
+  private readonly generated = new Map<Layer, GeneratorDescriptor>();
 
   constructor(readonly ctx: SceneContext) {
     this.comp = { ...ctx.comp };
     this.limits = { maxLayers: 2000, maxKeyframes: 200_000, ...ctx.limits };
-    this.rng = createRandom(ctx.seed ?? ctx.scriptId);
   }
 
   warn(msg: string): void {
@@ -451,18 +454,22 @@ export class SceneBuilder {
       shape = SHAPE_ALIASES[kind] || null;
     } else if (kind in TYPE_ALIASES) type = TYPE_ALIASES[kind];
     else {
-      const known = [...Object.keys(SHAPE_ALIASES), ...Object.keys(TYPE_ALIASES)].join(', ');
+      const generator = this.ctx.plugins?.generator(kind);
+      if (generator) return this.generate(generator, props);
+      const [plugin, rest] = kind.split('/');
+      if (rest) throw new ScriptError(`Unknown layer type "${kind}". Is the plugin "${plugin}" installed and switched on?`);
+      const known = [...Object.keys(SHAPE_ALIASES), ...Object.keys(TYPE_ALIASES), ...(this.ctx.plugins?.generatorTypes ?? [])].join(', ');
       throw new ScriptError(`Unknown layer type "${kind}". Use one of: ${known}`);
     }
-    const counter = (this.typeCounters.get(kind) ?? 0) + 1;
-    this.typeCounters.set(kind, counter);
+    if (type === 'camera' && this.inside) throw new ScriptError('A generator cannot add a camera: it would change the whole composition');
+    const counter = this.count(kind);
     const defaultName = `${kind[0].toUpperCase()}${kind.slice(1)} ${counter}`;
     const layer = createLayer(type, this.comp, { name: typeof props.name === 'string' ? props.name : defaultName });
     if (shape) layer.props.shape = { value: shape };
     if (kind === 'line') layer.props.fillEnabled = { value: false };
     if (kind === 'line') layer.props.strokeEnabled = { value: true };
     if (kind === 'square' && props.size === undefined && props.width === undefined) layer.props.size = { value: [200, 200] };
-    const baseKey = typeof props.key === 'string' && props.key ? props.key : layer.name;
+    const baseKey = (this.inside?.prefix ?? '') + (typeof props.key === 'string' && props.key ? props.key : layer.name);
     const n = (this.keys.get(baseKey) ?? 0) + 1;
     this.keys.set(baseKey, n);
     layer.script = { scriptId: this.ctx.scriptId, key: n === 1 ? baseKey : `${baseKey}#${n}`, overrides: [] };
@@ -474,13 +481,122 @@ export class SceneBuilder {
     return h;
   }
 
+  private count(kind: string): number {
+    const counters = this.inside?.counters ?? this.typeCounters;
+    const n = (counters.get(kind) ?? 0) + 1;
+    counters.set(kind, n);
+    return n;
+  }
+
+  /** Let a plugin make layers and put them into a group, which takes the place of a single layer. */
+  private generate(generator: Generator, props: Record<string, unknown>): LayerHandle {
+    const { name: label, params } = generator.descriptor;
+    const depth = (this.inside?.depth ?? 0) + 1;
+    if (depth > 8) throw new ScriptError(`${label}: generators are nested too deeply`);
+    const mine = new Set(params.map((d) => d.key));
+    const own = Object.fromEntries(Object.entries(props).filter(([k]) => !mine.has(k)));
+    const values = controlValues(params, props, label);
+    // in the middle of the picture unless it says otherwise, like any layer
+    const middle = own.position === undefined && own.parent === undefined && !this.inside ? { x: this.comp.width / 2, y: this.comp.height / 2 } : {};
+    const first = this.handles.length;
+    const group = this.create('group', { ...middle, name: `${label} ${this.count(generator.descriptor.type)}`, ...own }, [0, 0]);
+    this.generated.set(group.layer, generator.descriptor);
+    const outer = this.inside;
+    this.inside = { prefix: `${group.layer.script!.key}/`, depth, counters: new Map() };
+    try {
+      generator.create(this.localScene(group, first + 1), values, `${this.ctx.seed ?? this.ctx.scriptId}:${group.layer.script!.key}`);
+    } finally {
+      this.inside = outer;
+    }
+    const made = this.handles.splice(first + 1);
+    this.handles.splice(first, 1, ...made, group);
+    if (!made.length) this.warn(`${group.name} has no layers`);
+    // its time 0 is where the group starts, and it plays at the group's speed
+    const { inPoint, outPoint, stretch } = group.layer;
+    const zero = own.startTime === undefined && own.offset === undefined ? inPoint : group.layer.startTime;
+    const open = this.untilEnd.has(group.layer);
+    for (const { layer } of made) {
+      layer.groupId ??= group.id;
+      layer.startTime = zero + layer.startTime * stretch;
+      layer.inPoint = zero + layer.inPoint * stretch;
+      layer.outPoint = this.untilEnd.has(layer) ? Math.max(outPoint, layer.inPoint + 1 / this.comp.fps) : zero + layer.outPoint * stretch;
+      layer.stretch *= stretch;
+      if (!open) this.untilEnd.delete(layer);
+    }
+    group.layer.startTime = 0;
+    group.layer.stretch = 1;
+    return group;
+  }
+
+  /** The `scene` of a generator: it makes layers around 0, 0 and leaves the composition alone. */
+  private localScene(group: LayerHandle, first: number): Record<string, unknown> {
+    const { comp } = this;
+    const duration = (group.end - group.start) / group.layer.stretch;
+    const refuse = (what: string) => () => {
+      throw new ScriptError(`scene.${what}() is for scene scripts. A generator only makes layers`);
+    };
+    const mine = () => this.handles.slice(first);
+    return Object.freeze({
+      width: comp.width,
+      height: comp.height,
+      fps: comp.fps,
+      duration,
+      frameDuration: 1 / comp.fps,
+      center: Object.freeze([0, 0]),
+      name: comp.name,
+      ...this.making(),
+      camera: refuse('camera'),
+      get layers() {
+        return mine();
+      },
+      find: (name: string) => mine().find((h) => h.name === name) ?? null,
+      ...Object.fromEntries(['background', 'setDuration', 'setFps', 'setSize', 'transparent', 'marker'].map((k) => [k, refuse(k)])),
+    });
+  }
+
+  /** @internal The part of `scene` that makes layers and looks things up. */
+  making() {
+    const { project } = this.ctx;
+    return {
+      create: (type: string, props?: Record<string, unknown>) => this.create(type, props ?? {}),
+      group: (name: string | Record<string, unknown>, children?: LayerHandle[], props?: Record<string, unknown>) => this.group(name, children ?? [], props ?? {}),
+      camera: (props?: Record<string, unknown>) => this.create('camera', props ?? {}),
+      asset: (name: string) => assetInfo(this.resolveAsset(name, ['image', 'video', 'audio', 'font', 'model', 'other'])),
+      assets: () => project.assets.map(assetInfo),
+      compositions: () => project.compositions.map((c) => Object.freeze({ id: c.id, name: c.name, width: c.width, height: c.height, duration: c.duration, fps: c.fps })),
+    };
+  }
+
+  /** controls(): declare values that can be changed outside the code, and get them. */
+  declareControls(spec: unknown): Readonly<Record<string, PropValue>> {
+    const generator = typeof spec === 'string' ? this.ctx.plugins?.generator(spec) : undefined;
+    if (typeof spec === 'string' && !generator) throw new ScriptError(`controls(): there is no generator "${spec}"`);
+    const list = generator?.descriptor.params ?? describeControls(spec, 'controls()');
+    for (const d of list) if (this.controls.some((c) => c.key === d.key)) throw new ScriptError(`controls(): "${d.key}" is declared twice`);
+    this.controls.push(...list);
+    const changed = this.ctx.controls ?? {};
+    return Object.freeze(
+      Object.fromEntries(
+        list.map((d) => {
+          try {
+            return [d.key, changed[d.key] === undefined ? d.default : controlValue(d, changed[d.key], d.key)];
+          } catch {
+            // the code made it something else since it was changed
+            return [d.key, d.default];
+          }
+        }),
+      ),
+    );
+  }
+
   /** Where a new layer goes along the axes the script did not give. */
   private placeByDefault(h: LayerHandle, props: Record<string, unknown>): void {
     const { layer } = h;
     if (props.position !== undefined || layer.separatePosition) return;
     const parent = layer.parentId ? (this.handles.find((x) => x.id === layer.parentId)?.layer ?? this.comp.layers.find((l) => l.id === layer.parentId)) : undefined;
     // on its parent; a group whose anchor was chosen stays at rest there
-    const at = parent && parent.type !== 'group' ? [0, 0] : layer.type === 'group' ? (layer.transform.anchor.value as number[]) : null;
+    const inMiddle = (parent && parent.type !== 'group') || (this.inside && layer.type !== 'group' && layer.type !== 'camera');
+    const at = inMiddle ? [0, 0] : layer.type === 'group' ? (layer.transform.anchor.value as number[]) : null;
     if (!at) return;
     const cur = layer.transform.position.value as number[];
     layer.transform.position = { value: [props.x === undefined ? at[0] : cur[0], props.y === undefined ? at[1] : cur[1]] };
@@ -566,6 +682,8 @@ export class SceneBuilder {
     }
     const d = layerPropDescriptors(layer).find((p) => p.key === key);
     if (d) return { path: `props.${key}`, type: d.type, options: d.options };
+    const generator = this.generated.get(layer);
+    if (generator?.params.some((p) => p.key === key)) throw new ScriptError(`${generator.name}: "${key}" is given when it is made and cannot change after that. Set or animate x, y, scale, rotation and opacity instead`);
     const known = ['x', 'y', 'scale', 'rotation', 'opacity', 'anchor', ...layerPropDescriptors(layer).map((p) => p.key)];
     throw new ScriptError(`"${key}" is not a property of ${layer.type} layer "${layer.name}". Known: ${known.slice(0, 40).join(', ')}`);
   }
@@ -694,7 +812,7 @@ export class SceneBuilder {
         if (layer.separatePosition) this.setStatic(h, this.target(h, k), v);
         continue;
       }
-      if (CONTROL_KEYS.has(k)) {
+      if (LAYER_OPTIONS.has(k)) {
         this.applyControl(h, k, v, timed, creating);
         continue;
       }
@@ -893,6 +1011,8 @@ export class SceneBuilder {
   addEffect(h: LayerHandle, type: string, params: Record<string, unknown>): EffectHandle {
     if (!getEffectDescriptor(type)) {
       const all = effectRegistry.all().map((d) => d.type);
+      const [plugin, rest] = String(type).split('/');
+      if (rest && !all.some((t) => t.startsWith(`${plugin}/`))) throw new ScriptError(`Unknown effect "${type}". Is the plugin "${plugin}" installed and switched on?`);
       const near = all.filter((t) => t.toLowerCase().includes(String(type).toLowerCase().slice(0, 4)));
       throw new ScriptError(`Unknown effect "${type}".${near.length ? ` Did you mean ${near.slice(0, 4).join(', ')}?` : ''} Effects: ${all.join(', ')}`);
     }
@@ -1104,18 +1224,11 @@ export class SceneBuilder {
     }
     const comp: CompPatch = { ...this.patch };
     if (this.markers.length) comp.markers = this.markers;
-    return { layers, comp, warnings: this.warnings };
+    return { layers, comp, warnings: this.warnings, controls: this.controls };
   }
 }
 
-function pointsPath(points: unknown[], closed: boolean): PathValue {
-  const vertices = points.map((pt, i) => {
-    if (!Array.isArray(pt) || pt.length < 2) throw new ScriptError(`points[${i}] must be [x, y] (optionally [x, y, inX, inY, outX, outY])`);
-    const [x, y, ix = 0, iy = 0, ox = 0, oy = 0] = pt.map(Number);
-    return { p: [x, y] as [number, number], i: [ix, iy] as [number, number], o: [ox, oy] as [number, number] };
-  });
-  return { closed, vertices };
-}
+const assetInfo = (a: Asset) => Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration });
 
 /* ------------------------------------------------------------------------------ globals */
 
@@ -1184,9 +1297,7 @@ export function createSceneApi(ctx: SceneContext): SceneApi {
       return [comp.width / 2, comp.height / 2] as const;
     },
     name: comp.name,
-    create: (type: string, props?: Record<string, unknown>) => b.create(type, props ?? {}),
-    group: (name: string | Record<string, unknown>, children?: LayerHandle[], props?: Record<string, unknown>) => b.group(name, children ?? [], props ?? {}),
-    camera: (props?: Record<string, unknown>) => b.create('camera', props ?? {}),
+    ...b.making(),
     background: (c: unknown) => b.setBackground(c),
     setDuration: (s: unknown) => b.setDuration(s),
     setFps: (f: unknown) => b.setFps(f),
@@ -1197,55 +1308,15 @@ export function createSceneApi(ctx: SceneContext): SceneApi {
     get layers() {
       return [...b.handles];
     },
-    asset: (name: string) => {
-      const a = b.resolveAsset(name, ['image', 'video', 'audio', 'font', 'model', 'other']);
-      return Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration });
-    },
-    assets: () => ctx.project.assets.map((a) => Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration })),
-    compositions: () => ctx.project.compositions.map((c) => Object.freeze({ id: c.id, name: c.name, width: c.width, height: c.height, duration: c.duration, fps: c.fps })),
   });
 
-  let rng = b.rng;
-  const random = (a?: number, c?: number) => {
-    const r = rng();
-    if (a === undefined) return r;
-    if (c === undefined) return r * a;
-    return a + r * (c - a);
-  };
+  const animation = animationGlobals(b);
+  ctx.plugins?.bind(animation);
   const globals: Record<string, unknown> = {
     scene,
-    ...animationGlobals(b),
-    stagger: (i: number, step: number, base = 0) => base + i * step,
-    random,
-    randomInt: (a: number, c: number) => Math.floor(random(a, c + 1)),
-    pick: <T>(arr: T[]) => (Array.isArray(arr) && arr.length ? arr[Math.floor(rng() * arr.length)] : undefined),
-    seed: (s: number | string) => {
-      rng = createRandom(s);
-    },
-    noise: (x: number, y = 0, z = 0) => noise3(Number(x), Number(y), Number(z)),
-    lerp: (a: number, c: number, t: number) => a + (c - a) * t,
-    clamp: (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)),
-    map: (v: number, a1: number, a2: number, b1: number, b2: number) => b1 + ((v - a1) / (a2 - a1 || 1)) * (b2 - b1),
-    range: (a: number, c?: number, step = 1) => {
-      const [lo, hi] = c === undefined ? [0, a] : [a, c];
-      const n = Math.max(0, Math.min(100_000, Math.ceil((hi - lo) / (step || 1))));
-      return Array.from({ length: n }, (_, i) => lo + i * step);
-    },
-    hsl: (h: number, s: number, l: number, a = 1) => hsl(h, s, l, a),
-    rgb: (r: number, g: number, bb: number, a = 1) => coerce('color', [r, g, bb, a], 'rgb()'),
-    mixColor: (a: string, c: string, t: number) => lerpColor(String(a), String(c), Number(t)),
-    path: (points: unknown[], closed = true) => pointsPath(points, closed),
-    svgPath: (d: string) => parseSvgPath(String(d))[0] ?? null,
-    polygon: (sides: number, radius: number) => polygonPath(sides, radius),
-    starShape: (points: number, outer: number, inner: number) => starPath(points, outer, inner),
-    easings: Object.freeze(listEasingNames()),
-    // Math.random() is seeded too, so a script generates the same layers on every run
-    // (stable keys and positions are what make re-runs merge cleanly)
-    Math: Object.create(Math, { random: { value: createRandom(`${ctx.seed ?? ctx.scriptId}:math`), enumerable: false } }) as Math,
-    deg: (rad: number) => (rad * 180) / Math.PI,
-    rad: (deg: number) => (deg * Math.PI) / 180,
-    PI: Math.PI,
-    TAU: Math.PI * 2,
+    controls: (spec: unknown) => b.declareControls(spec),
+    ...animation,
+    ...createHelpers(ctx.seed ?? ctx.scriptId).helpers,
   };
   return { scene, globals, builder: b };
 }

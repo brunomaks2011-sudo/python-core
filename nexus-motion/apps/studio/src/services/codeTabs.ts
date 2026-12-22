@@ -2,7 +2,7 @@
  * What the tabs of the code panel show: scripts, a composition as declarative code, and
  * shader code stored in a property. Shared by the editor and the AI assistant.
  */
-import { findComposition, findLayer, getProp, getPropDescriptor, uid, type Composition, type Layer, type Project, type Script } from '@nexus/core';
+import { findComposition, findLayer, getProp, getPropDescriptor, uid, type Composition, type Layer, type Project, type Script, type ScriptKind } from '@nexus/core';
 import { compileUserShader } from '@nexus/engine';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
@@ -11,7 +11,7 @@ import { ui, useUI } from '../state/ui';
 import { scripts } from './scripts';
 
 export type TabInfo =
-  | { kind: 'script'; id: string; title: string; script: Script; language: 'javascript' | 'typescript'; typings: 'scene' | 'module' | 'macro' }
+  | { kind: 'script'; id: string; title: string; script: Script; language: 'javascript' | 'typescript'; typings: ScriptKind }
   | { kind: 'comp'; id: string; title: string; comp: Composition; language: 'javascript'; typings: 'declarative' }
   | { kind: 'prop'; id: string; title: string; layer: Layer; path: string; language: 'glsl' | 'javascript'; typings: 'none'; code: string };
 
@@ -73,6 +73,10 @@ export async function checkTabCode(t: TabInfo, code: string, signal?: AbortSigna
 export async function checkScript(script: Script, signal?: AbortSignal): Promise<CodeProblem | null> {
   if (script.kind === 'scene') {
     const r = await scripts.runtime.runScene(doc.project, { ...script, compositionId: script.compositionId ?? editor.comp()?.id }, { signal });
+    return r.ok ? null : r.error;
+  }
+  if (script.kind === 'plugin') {
+    const r = await scripts.runtime.readPlugin(script, script.name, { signal });
     return r.ok ? null : r.error;
   }
   const syntax = await scripts.runtime.check(script.code, script.language, script.name);

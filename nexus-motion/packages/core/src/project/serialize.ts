@@ -9,7 +9,7 @@ import { createComposition, createTransform } from '../model/factory';
 import { uid, nowIso } from '../model/ids';
 import { normalizeGroups } from './hierarchy';
 import { getLayerType } from '../registry/layerTypes';
-import { PROJECT_FORMAT, PROJECT_VERSION, type AIProjectConfig, type AnimProp, type Composition, type Layer, type Project } from '../model/types';
+import { PROJECT_FORMAT, PROJECT_VERSION, type AIProjectConfig, type AnimProp, type Composition, type CarriedPlugin, type Layer, type Project } from '../model/types';
 
 export const PROJECT_EXTENSION = '.nexus';
 export const PROJECT_MIME = 'application/x-nexus-motion+json';
@@ -100,6 +100,16 @@ function repairLayer(l: Record<string, unknown>, comp: Composition): Layer {
   return layer;
 }
 
+function repairPlugins(v: unknown): Record<string, CarriedPlugin> {
+  const out: Record<string, CarriedPlugin> = {};
+  if (!isObj(v)) return out;
+  for (const [id, p] of Object.entries(v)) {
+    if (!isObj(p) || typeof p.code !== 'string') continue;
+    out[id] = { name: String(p.name ?? id), version: String(p.version ?? ''), language: p.language === 'typescript' ? 'typescript' : 'javascript', code: p.code };
+  }
+  return out;
+}
+
 export function migrateProject(data: unknown): Project {
   if (!isObj(data)) throw new ProjectFormatError('Project file is empty or not an object');
   if (data.format !== undefined && data.format !== PROJECT_FORMAT) throw new ProjectFormatError(`Unsupported format "${String(data.format)}"`);
@@ -116,6 +126,8 @@ export function migrateProject(data: unknown): Project {
   p.settings = { defaultWidth: 1920, defaultHeight: 1080, defaultFps: 30, defaultDuration: 10, autosaveMinutes: 2, ...(isObj(p.settings) ? p.settings : {}) };
   p.assets = Array.isArray(p.assets) ? p.assets : [];
   p.scripts = Array.isArray(p.scripts) ? p.scripts : [];
+  for (const s of p.scripts) if (s.controls !== undefined && !Array.isArray(s.controls)) delete s.controls;
+  p.plugins = repairPlugins(p.plugins);
   p.folders = Array.isArray(p.folders) ? p.folders : [];
   p.renderQueue = Array.isArray(p.renderQueue) ? p.renderQueue : [];
   p.ai = repairAI(p.ai);

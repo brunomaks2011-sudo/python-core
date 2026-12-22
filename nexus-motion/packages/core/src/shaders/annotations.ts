@@ -5,6 +5,7 @@
  *   uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5
  *   uniform vec3  uTint;   // @param type=color default=#ff00aa
  *   uniform vec2  uCenter; // @param default=0.5,0.5
+ *   uniform int   uMode;   // @param options="Soft,Hard" default=0
  *
  * This parser is shared by the inspector (to build UI), the engine (to bind
  * uniforms) and the AI effect generator (to validate output).
@@ -18,7 +19,7 @@ export interface ShaderParam extends PropertyDescriptor {
 
 const RESERVED = new Set([
   'uTexture', 'uTime', 'uResolution', 'uInputSize', 'uOutputFrame', 'uInputClamp', 'uInputPixel', 'uOutputTexture',
-  'uFrame', 'uProgress', 'iTime', 'iResolution', 'iFrame', 'iMouse', 'uBackTexture',
+  'uFrame', 'uProgress', 'uPixelScale', 'iTime', 'iResolution', 'iFrame', 'iMouse', 'uBackTexture',
 ]);
 
 function parseAttrs(s: string): Record<string, string> {
@@ -51,7 +52,12 @@ export function parseShaderParams(code: string): ShaderParam[] {
       const parts = v.split(',').map((x) => parseFloat(x));
       return Array.from({ length: n }, (_, k) => (Number.isNaN(parts[k]) || parts[k] === undefined ? d[k] : parts[k]));
     };
-    if (glslType === 'float' || glslType === 'int') {
+    const choices = glslType === 'int' ? (a.options ?? '').split(',').map((x) => x.trim()).filter(Boolean) : [];
+    if (choices.length) {
+      // the shader gets the position in the list
+      const options = choices.map((x) => ({ value: x, label: x }));
+      params.push({ ...base, type: 'enum', default: choices[num(a.default, 0)] ?? choices[0], options });
+    } else if (glslType === 'float' || glslType === 'int') {
       const isAngle = a.type === 'angle' || a.unit === 'deg';
       params.push({
         ...base,

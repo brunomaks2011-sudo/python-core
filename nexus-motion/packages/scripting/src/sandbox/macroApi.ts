@@ -25,8 +25,9 @@ import {
   type PropValue,
   type Project,
 } from '@nexus/core';
-import { animationGlobals, CONTROL_KEYS, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
-import { chooseOption, coerce, describe, ScriptError } from './values';
+import type { PluginSet } from './plugins';
+import { animationGlobals, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
+import { chooseOption, coerce, describe, LAYER_OPTIONS, ScriptError } from './values';
 
 export interface MacroContext {
   /** Private, mutable copy of the project. */
@@ -36,6 +37,7 @@ export interface MacroContext {
   /** Playhead (composition seconds). */
   time: number;
   log: (level: LogLevel, args: unknown[]) => void;
+  plugins?: PluginSet;
 }
 
 const MACRO_SCRIPT_ID = '__macro__';
@@ -176,7 +178,7 @@ class MacroLayer extends LayerHandle {
   private setOne(key: string, v: unknown, time: number): void {
     if (key === 'parent') return void this.parent(v as MacroLayer | string | null);
     if (key === 'group') return void this.joinGroup(v as MacroLayer | string | null);
-    if (CONTROL_KEYS.has(key)) return this.mb.applyProps(this, { [key]: v }, false);
+    if (LAYER_OPTIONS.has(key)) return this.mb.applyProps(this, { [key]: v }, false);
     const t = this.mb.target(this, key);
     const prop = getPropForEdit(this.layer, t.path, () => ({ value: 0 }));
     if (!prop) throw new ScriptError(`Cannot set "${key}"`);
@@ -253,7 +255,7 @@ class MacroComp {
     private readonly ctx: MacroContext,
     readonly comp: Composition,
   ) {
-    this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log });
+    this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log, plugins: ctx.plugins });
   }
   private wrap = (l: Layer) => Object.seal(new MacroLayer(this.b, l, this.comp, () => this.ctx.time));
 
@@ -303,10 +305,11 @@ class MacroComp {
   }
   /** Create a layer on top of the composition (same options as scene.create). */
   add(type: string, props: Record<string, unknown> = {}): MacroLayer {
-    const h = this.b.create(type, props);
-    const layer = h.layer;
-    layer.script = null;
-    this.comp.layers.unshift(layer);
+    const { layer } = this.b.create(type, props);
+    // a generator makes a group and what is in it, which come last to first
+    const made = this.b.handles.splice(0).map((h) => h.layer);
+    for (const l of made) l.script = null;
+    this.comp.layers.unshift(...made.reverse());
     normalizeGroups(this.comp);
     return this.wrap(layer);
   }
@@ -355,12 +358,14 @@ export function createMacroApi(ctx: MacroContext): MacroApi {
     },
   };
   const builder = new SceneBuilder({ project: ctx.project, comp: active?.comp ?? ctx.project.compositions[0], scriptId: MACRO_SCRIPT_ID, log: ctx.log });
+  const animation = animationGlobals(builder);
+  ctx.plugins?.bind(animation);
   const globals: Record<string, unknown> = {
     project,
     comp: active,
     selection,
     time: ctx.time,
-    ...animationGlobals(builder),
+    ...animation,
     describe,
   };
   return { globals };

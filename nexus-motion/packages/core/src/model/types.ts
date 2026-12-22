@@ -14,6 +14,7 @@
  *  - Keyframe times are stored in *layer time* (seconds since layer.startTime,
  *    divided by layer.stretch), so moving a layer moves its keyframes with it.
  */
+import type { PropertyDescriptor } from '../registry/descriptors';
 import type { PathValue } from '../math/path';
 import type { Vec2, Vec3 } from '../math/vec';
 
@@ -315,7 +316,13 @@ export interface Asset {
 
 /* ------------------------------------------------------------------ scripts */
 
-export type ScriptKind = 'scene' | 'module' | 'macro';
+export type ScriptKind = 'scene' | 'module' | 'macro' | 'plugin';
+
+/** A value that a scene script offers for editing outside the code; see controls(). */
+export interface ScriptControl extends Omit<PropertyDescriptor, 'showIf'> {
+  /** Set when it was changed; the script gets this instead of the default. */
+  value?: PropValue;
+}
 
 export interface Script {
   id: ID;
@@ -330,6 +337,16 @@ export interface Script {
   createdAt: string;
   modifiedAt: string;
   origin?: 'user' | 'ai' | 'template';
+  /** What controls() declared the last time the script ran. */
+  controls?: ScriptControl[];
+}
+
+/** A copy of an installed plugin that the project uses, so that it opens everywhere. */
+export interface CarriedPlugin {
+  name: string;
+  version: string;
+  language: Script['language'];
+  code: string;
 }
 
 /* ------------------------------------------------------------------ AI & render settings stored with a project */
@@ -425,6 +442,6 @@ export interface Project {
   activeCompositionId: ID | null;
   ai: AIProjectConfig;
   renderQueue: RenderJobSpec[];
-  /** Arbitrary plugin data, namespaced by plugin id. */
-  plugins?: Record<string, unknown>;
+  /** Installed plugins that the project uses, by id. */
+  plugins?: Record<string, CarriedPlugin>;
 }

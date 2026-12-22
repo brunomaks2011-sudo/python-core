@@ -65,6 +65,21 @@ export interface EffectDescriptor {
   dynamicParams?: (effect: Effect) => PropertyDescriptor[];
   /** Search keywords for the effects browser and the AI. */
   keywords?: string[];
+  /** Id of the plugin that adds it. */
+  plugin?: string;
+}
+
+/**
+ * Something scene.create() can make from code: a plugin's generator. It builds ordinary
+ * layers from its parameters and puts them into a group.
+ */
+export interface GeneratorDescriptor {
+  /** "<plugin id>/<name>" */
+  type: string;
+  name: string;
+  description?: string;
+  plugin: string;
+  params: PropertyDescriptor[];
 }
 
 export class Registry<T extends { [k: string]: unknown }> {
@@ -72,10 +87,13 @@ export class Registry<T extends { [k: string]: unknown }> {
   private listeners = new Set<() => void>();
   constructor(private readonly keyOf: (item: T) => string) {}
   register(item: T): () => void {
-    this.items.set(this.keyOf(item), item);
+    const key = this.keyOf(item);
+    this.items.set(key, item);
     this.emit();
     return () => {
-      this.items.delete(this.keyOf(item));
+      // something newer may have taken its place
+      if (this.items.get(key) !== item) return;
+      this.items.delete(key);
       this.emit();
     };
   }
@@ -99,6 +117,7 @@ export class Registry<T extends { [k: string]: unknown }> {
 
 export const layerTypeRegistry = new Registry<LayerTypeDescriptor & { [k: string]: unknown }>((d) => d.type);
 export const effectRegistry = new Registry<EffectDescriptor & { [k: string]: unknown }>((d) => d.type);
+export const generatorRegistry = new Registry<GeneratorDescriptor & { [k: string]: unknown }>((d) => d.type);
 
 /** Helpers to declare descriptors tersely. */
 export const P = {

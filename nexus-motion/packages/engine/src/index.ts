@@ -30,7 +30,7 @@ export {
   type FfmpegSession,
 } from './export/Exporter';
 export { EFFECT_IMPLS, registerEffectImpl, type EffectFrame, type EffectImpl, type EffectInstance } from './effects/builtin';
-export { compileUserShader, createCustomEffect, createLayerShader } from './effects/custom';
+export { compileUserShader, createCustomEffect, createLayerShader, shaderEffect, type ShaderEffectSpec } from './effects/custom';
 export { validateFragment, type GlslDiagnostic } from './gl/filters';
 export { simulateParticles, particleParams, type ParticleParams } from './particles/simulate';
 export { shapePath } from './layers/shape';
