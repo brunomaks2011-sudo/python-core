@@ -94,8 +94,8 @@ const dialogs = {
     const full = `${r.filePath}.${extension}`;
     return !(await exists(full)) || (await ask({ message: `Replace “${basename(full)}”?`, detail: 'A file with this name already exists.', ok: 'Replace' })) ? full : null;
   },
-  openProject: () => pickPath({ title: 'Open project', properties: ['openFile'], filters: [{ name: FILTERS.nexus, extensions: PROJECT_EXTENSIONS.map((e) => e.slice(1)) }] }),
-  folder: ({ title, button, path }: { title: string; button: string; path?: string }) => pickPath({ title, buttonLabel: button, defaultPath: path, properties: ['openDirectory', 'createDirectory'] }),
+  openProject: (path: string) => pickPath({ title: 'Open project', defaultPath: path, properties: ['openFile'], filters: [{ name: FILTERS.nexus, extensions: PROJECT_EXTENSIONS.map((e) => e.slice(1)) }] }),
+  folder: ({ title, button, path }: { title: string; button: string; path: string }) => pickPath({ title, buttonLabel: button, defaultPath: path, properties: ['openDirectory', 'createDirectory'] }),
 };
 
 const projects = new ProjectFiles({ dataDir: app.getPath('userData'), documents: app.getPath('documents'), access, dialogs, opened: (path) => app.addRecentDocument(path) });
@@ -120,9 +120,13 @@ const secrets = new Secrets({
   envHost: envServer,
   login: async () => !!(await login()),
   store: {
-    available: () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
-    encrypt: (s) => safeStorage.encryptString(s),
-    decrypt: (d) => safeStorage.decryptString(d),
+    // without a keyring, Linux would "encrypt" with a password that everyone knows
+    available: async () => (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())) && safeStorage.isAsyncEncryptionAvailable(),
+    encrypt: (s) => safeStorage.encryptStringAsync(s),
+    decrypt: async (d) => {
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(d);
+      return { text: result, renew: shouldReEncrypt };
+    },
   },
 });
 let ai: AIHost;

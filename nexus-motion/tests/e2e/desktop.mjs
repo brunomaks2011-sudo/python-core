@@ -5,9 +5,9 @@
  *   npm run e2e:desktop                      build what is out of date, run everything
  *   npm run e2e:desktop -- --filter=render   some tests
  *   npm run e2e:desktop -- --shots           screenshots in tests/e2e/output
- *   npm run e2e:desktop -- --app=<program>   test a packaged app
  *
- * On Linux without a display it starts a virtual one (xvfb-run).
+ * On Linux without a display it starts a virtual one (xvfb-run). Packaged apps are checked
+ * by packaged.mjs.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDesktop } from '../../apps/desktop/build.mjs';
 import { App } from './lib.mjs';
-import { args, buildStudio, playwright, root, runSpecs } from './runner.mjs';
+import { buildStudio, playwright, root, runSpecs } from './runner.mjs';
 
 if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
   const r = spawnSync('xvfb-run', ['-a', '-s', '-screen 0 1700x1050x24', process.execPath, fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' });
@@ -28,9 +28,9 @@ if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND
 
 const { _electron } = playwright();
 const appDir = path.join(root, 'apps/desktop');
-const program = args.app ? { executablePath: path.resolve(String(args.app)), args: [] } : { executablePath: createRequire(path.join(appDir, 'package.json'))('electron'), args: [appDir] };
+const executablePath = createRequire(path.join(appDir, 'package.json'))('electron');
 // the sandbox of Chromium does not work for root, which is common in containers
-if (process.getuid?.() === 0) program.args.unshift('--no-sandbox');
+const flags = process.getuid?.() === 0 ? ['--no-sandbox'] : [];
 
 class DesktopApp extends App {
   /** A folder for the files of this test, and one for the data of the app. */
@@ -49,7 +49,7 @@ class DesktopApp extends App {
   /** Start the app; with files like from the file manager. */
   async launch(files = [], { ready = true } = {}) {
     const env = { ...process.env, NEXUS_DATA_DIR: this.data, NEXUS_SOFTWARE_GL: '1', ...this.env };
-    this.electron = await _electron.launch({ executablePath: program.executablePath, args: [...program.args, ...files], env, timeout: 30000 });
+    this.electron = await _electron.launch({ executablePath, args: [...flags, appDir, ...files], env, timeout: 30000 });
     this.output = '';
     this.electron.process().stderr.on('data', (d) => (this.output += d));
     const page = await this.electron.firstWindow();
@@ -112,6 +112,6 @@ class DesktopApp extends App {
   }
 }
 
-if (!args.app) await Promise.all([buildStudio(), buildDesktop()]);
+await Promise.all([buildStudio(), buildDesktop()]);
 const ok = await runSpecs({ folder: 'desktop-specs', workers: 2, create: async ({ shots }) => new DesktopApp(null, { shots }) });
 process.exit(ok ? 0 : 1);

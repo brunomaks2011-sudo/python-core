@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "NEXUS MOTION — a code-first motion graphics, animation and compositing studio.",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -27,6 +27,6 @@
     "vitest": "^3.2.4"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   }
 }

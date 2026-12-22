@@ -1,7 +1,10 @@
 # Installers for the desktop app: `npm run package` in the repository root.
 appId: studio.nexusmotion.app
 productName: NEXUS MOTION
-copyright: MIT License
+extraMetadata:
+  name: nexus-motion
+  desktopName: nexus-motion.desktop
+  homepage: https://github.com/brunomaks2011-sudo/python-core
 directories:
   output: release
   buildResources: build
@@ -13,6 +16,8 @@ files:
   - '!node_modules'
 asar: true
 npmRebuild: false
+# only builds files: never uploads them, whatever tokens the environment has
+publish: null
 fileAssociations:
   - ext: nexus
     name: NEXUS MOTION project
@@ -38,9 +43,16 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 linux:
+  executableName: nexus-motion
+  syncDesktopName: true
+  # shown by package managers; put your address here before you give packages to others
+  maintainer: NEXUS MOTION <maintainer@example.com>
   category: Graphics
   target: [AppImage, deb]
   synopsis: Code- and AI-driven motion graphics studio
+# by default the menu entry would switch Chromium's sandbox off
+appImage:
+  executableArgs: []
 deb:
   # only suggested: FFmpeg adds ProRes and H.264 encoding
   recommends: [ffmpeg]

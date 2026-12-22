@@ -28,7 +28,7 @@ afterAll(() => {
 
 beforeEach(async () => {
   seen = [];
-  const secrets = new Secrets({ file: new JsonFile(join(await tempDir(), 'k.json'), () => ({})) as SecretFile, store: { available: () => false, encrypt: () => Buffer.alloc(0), decrypt: () => '' }, env: { ANTHROPIC_API_KEY: '' }, envHost: null });
+  const secrets = new Secrets({ file: new JsonFile(join(await tempDir(), 'k.json'), () => ({})) as SecretFile, store: { available: async () => false, encrypt: async () => Buffer.alloc(0), decrypt: async () => ({ text: '', renew: false }) }, env: { ANTHROPIC_API_KEY: '' }, envHost: null });
   await secrets.set('NEXUS_COMPATIBLE_API_KEY', 'the-key');
   await secrets.setCompatibleHost(host);
   ai = new AIHost({ secrets, login: async () => null, fetch: (url, init) => fetch(url, init) });

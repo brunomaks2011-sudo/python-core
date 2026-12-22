@@ -7,11 +7,12 @@ import { tempDir } from './helpers';
 
 /** Stands for the key store of the system; "encrypts" by reversing. */
 const store = (available = true): KeyStore => ({
-  available: () => available,
-  encrypt: (s) => Buffer.from([...s].reverse().join('')),
-  decrypt: (d) => {
+  available: async () => available,
+  encrypt: async (s) => Buffer.from([...s].reverse().join('')),
+  decrypt: async (d) => {
     if (!d.length) throw new Error('unreadable');
-    return [...d.toString()].reverse().join('');
+    const text = d.toString().replace(/^old:/, '');
+    return { text: [...text].reverse().join(''), renew: d.toString().startsWith('old:') };
   },
 });
 
@@ -46,6 +47,17 @@ describe('keys', () => {
     await f.update(() => ({ OPENAI_API_KEY: { data: '' } }));
     await f.flush();
     expect(await start().get('openai')).toBeNull();
+  });
+
+  it('are encrypted again when the system has a new master key', async () => {
+    const f = new JsonFile(path, () => ({})) as SecretFile;
+    await f.update(() => ({ OPENAI_API_KEY: { data: Buffer.from('old:321-ks').toString('base64') } }));
+    await f.flush();
+    const file = new JsonFile(path, () => ({})) as SecretFile;
+    const s = new Secrets({ file, store: store(), env: {}, envHost: null });
+    expect(await s.get('openai')).toEqual({ key: 'sk-123', source: 'keychain' });
+    await file.flush();
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ OPENAI_API_KEY: { data: Buffer.from('321-ks').toString('base64') } });
   });
 
   it('report where they come from, never what they are', async () => {

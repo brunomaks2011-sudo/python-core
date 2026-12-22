@@ -24,8 +24,8 @@ function start(name = 'data') {
     access,
     dialogs: {
       save: async (o) => (asked.push(o.path), answer),
-      openProject: async () => answer,
-      folder: async () => answer,
+      openProject: async (path) => (asked.push(path), answer),
+      folder: async (o) => (asked.push(o.path), answer),
     },
   });
   return { access, files };
@@ -48,6 +48,19 @@ beforeEach(async () => {
 });
 
 describe('saving and opening', () => {
+  it('begins every dialog next to the project used last', async () => {
+    const { files } = start();
+    const other = join(root, 'elsewhere');
+    await mkdir(other);
+    answer = join(other, 'film.nexus');
+    await files.save({ json: projectWith(), path: null, name: 'film' });
+    answer = null;
+    await files.openWithDialog();
+    await files.save({ json: projectWith(), path: null, name: 'next' });
+    await files.collect(projectWith());
+    expect(asked).toEqual([join(docs, 'film.nexus'), other, join(other, 'next.nexus'), other]);
+  });
+
   it('asks once, then saves to the same place', async () => {
     const { files } = start();
     answer = join(docs, 'My: film.nexus');

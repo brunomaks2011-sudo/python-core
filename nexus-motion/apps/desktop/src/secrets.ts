@@ -8,9 +8,10 @@ import type { JsonFile } from './store';
 
 export interface KeyStore {
   /** False when the system has no real protection to offer. */
-  available(): boolean;
-  encrypt(text: string): Buffer;
-  decrypt(data: Buffer): string;
+  available(): Promise<boolean>;
+  encrypt(text: string): Promise<Buffer>;
+  /** `renew`: the system has a new master key, the text should be encrypted again. */
+  decrypt(data: Buffer): Promise<{ text: string; renew: boolean }>;
 }
 
 export type SecretSource = 'env' | 'login' | 'keychain' | 'session';
@@ -58,9 +59,11 @@ export class Secrets {
     const typed = this.session.get(spec.envVar);
     if (typed && this.belongs(spec, typed.host)) return { key: typed.key, source: 'session' };
     const stored = (await this.opts.file.read())[spec.envVar];
-    if (stored && this.belongs(spec, stored.host) && this.opts.store.available()) {
+    if (stored && this.belongs(spec, stored.host) && (await this.opts.store.available())) {
       try {
-        return { key: this.opts.store.decrypt(Buffer.from(stored.data, 'base64')), source: 'keychain' };
+        const { text: key, renew } = await this.opts.store.decrypt(Buffer.from(stored.data, 'base64'));
+        if (renew) await this.write(spec.envVar, key, stored.host);
+        return { key, source: 'keychain' };
       } catch {
         /* the key store was reset: the key has to be entered again */
       }
@@ -85,15 +88,17 @@ export class Secrets {
     const key = value.trim();
     if (!key) return this.delete(name);
     if (/[\r\n\0]/.test(key) || key.length > 4096) throw new Error('This does not look like an API key');
-    const host = spec.provider === 'compatible' ? { host: this.compatibleHost } : {};
-    if (!this.opts.store.available()) {
-      this.session.set(name, { key, ...host });
-      return;
-    }
-    const data = this.opts.store.encrypt(key).toString('base64');
-    await this.opts.file.update((all) => ({ ...all, [name]: { data, ...host } }));
-    await this.opts.file.flush();
-    this.session.delete(name);
+    const host = spec.provider === 'compatible' ? this.compatibleHost : undefined;
+    if (await this.opts.store.available()) {
+      await this.write(name, key, host);
+      await this.opts.file.flush();
+      this.session.delete(name);
+    } else this.session.set(name, { key, host });
+  }
+
+  private async write(name: string, key: string, host: string | null | undefined): Promise<void> {
+    const data = (await this.opts.store.encrypt(key)).toString('base64');
+    await this.opts.file.update((all) => ({ ...all, [name]: { data, host } }));
   }
 
   async delete(name: string): Promise<void> {

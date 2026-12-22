@@ -22,8 +22,9 @@ import { JsonFile, writeAtomic } from './store';
 export interface ProjectDialogs {
   /** Where to save a file; null when cancelled. */
   save(opts: { path: string; extension: string; title: string }): Promise<string | null>;
-  openProject(): Promise<string | null>;
-  folder(opts: { title: string; button: string }): Promise<string | null>;
+  /** `path`: the folder to begin with. */
+  openProject(path: string): Promise<string | null>;
+  folder(opts: { title: string; button: string; path: string }): Promise<string | null>;
 }
 
 export interface RecentProject {
@@ -138,8 +139,14 @@ export class ProjectFiles {
     this.opts.opened?.(entry.path);
   }
 
+  /** Where dialogs begin: next to the project used last. */
+  private async lastFolder(): Promise<string> {
+    const [last] = await this.recent();
+    return last ? dirname(last.path) : this.opts.documents;
+  }
+
   async openWithDialog(): Promise<WireProject | null> {
-    const path = await this.opts.dialogs.openProject();
+    const path = await this.opts.dialogs.openProject(await this.lastFolder());
     if (!path) return null;
     this.opts.access.allowProject(path);
     return this.load(path);
@@ -193,7 +200,7 @@ export class ProjectFiles {
     let path = req.path ? resolve(req.path) : null;
     let name = req.name;
     if (!path || !access.isProject(path)) {
-      const chosen = await dialogs.save({ path: path ?? join(this.opts.documents, `${safeFileName(name)}.nexus`), extension: 'nexus', title: 'Save project' });
+      const chosen = await dialogs.save({ path: path ?? join(await this.lastFolder(), `${safeFileName(name)}.nexus`), extension: 'nexus', title: 'Save project' });
       if (!chosen) return null;
       path = resolve(chosen);
       name = basename(path, extname(path));
@@ -232,7 +239,7 @@ export class ProjectFiles {
   /** Copy the project and all of its media into one new folder. */
   async collect(json: string): Promise<string | null> {
     const data = readData(json);
-    const parent = await this.opts.dialogs.folder({ title: 'Choose where to put the project folder', button: 'Collect here' });
+    const parent = await this.opts.dialogs.folder({ title: 'Choose where to put the project folder', button: 'Collect here', path: await this.lastFolder() });
     if (!parent) return null;
     const name = safeFileName(data.name || 'Untitled');
     const dir = await freeName(join(parent, name), exists, '');
