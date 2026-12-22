@@ -6,15 +6,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Search, Sparkles, Wand2 } from 'lucide-react';
 import { EFFECT_CATEGORIES, effectRegistry, type EffectDescriptor } from '@nexus/core';
+import type { PluginPreset } from '@nexus/scripting';
 import * as A from '../state/actions';
 import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
-import { ANIMATION_PRESETS, applyPreset, type PresetCategory } from '../services/presets';
+import { usePlugins } from '../services/plugins';
+import { allTools, startTool, toolLabel } from '../services/pluginTools';
+import { ANIMATION_PRESETS, applyPreset } from '../services/presets';
 
 function useEffectList(): EffectDescriptor[] {
   const [list, setList] = useState(() => effectRegistry.all() as EffectDescriptor[]);
   useEffect(() => effectRegistry.subscribe(() => setList(effectRegistry.all() as EffectDescriptor[])), []);
   return list;
+}
+
+interface PresetItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  run: () => void;
+}
+
+function runPreset(id: string, name: string): void {
+  const n = applyPreset(id);
+  if (!n) ui.toast(useEditor.getState().selection.layers.length ? `“${name}” does not apply to the selected layers` : 'Select a layer first', 'warn');
+  else ui.status(`Applied ${name} to ${n} layer${n > 1 ? 's' : ''} at the playhead`);
 }
 
 export function EffectsPanel() {
@@ -38,15 +55,19 @@ export function EffectsPanel() {
     return [...m.entries()].filter(([, l]) => l.length);
   }, [effects, f]);
 
+  const pluginVersion = usePlugins((s) => s.version);
   const presets = useMemo(() => {
-    const m = new Map<PresetCategory, typeof ANIMATION_PRESETS>();
-    for (const p of ANIMATION_PRESETS) {
+    const all: PresetItem[] = [
+      ...ANIMATION_PRESETS.map((p) => ({ id: p.id, name: p.name, category: p.category as string, description: p.description, run: () => runPreset(p.id, p.name) })),
+      ...allTools('presets').map((t) => ({ id: `${t.plugin}/${t.key}`, name: toolLabel(t.tool), category: (t.tool as PluginPreset).category, description: t.tool.description ?? `From the plugin ${t.manifest.name}.`, run: () => void startTool(t) })),
+    ];
+    const m = new Map<string, PresetItem[]>();
+    for (const p of all) {
       if (f && !`${p.name} ${p.description} ${p.category}`.toLowerCase().includes(f)) continue;
-      if (!m.has(p.category)) m.set(p.category, []);
-      m.get(p.category)!.push(p);
+      m.set(p.category, [...(m.get(p.category) ?? []), p]);
     }
     return [...m.entries()];
-  }, [f]);
+  }, [f, pluginVersion]);
 
   const applyEffect = (type: string, name: string) => {
     if (!selected.length) {
@@ -54,11 +75,6 @@ export function EffectsPanel() {
       return;
     }
     A.addEffect(type);
-  };
-  const runPreset = (id: string, name: string) => {
-    const n = applyPreset(id);
-    if (!n) ui.toast(selected.length ? `“${name}” does not apply to the selected layers` : 'Select a layer first', 'warn');
-    else ui.status(`Applied ${name} to ${n} layer${n > 1 ? 's' : ''} at the playhead`);
   };
   const isOpen = (k: string) => open[k] ?? !!f;
 
@@ -117,9 +133,9 @@ export function EffectsPanel() {
             </div>
             {isOpen(`p:${cat}`)
               ? list.map((p) => (
-                  <div key={p.id} className="list-item" style={{ paddingLeft: 28 }} onDoubleClick={() => runPreset(p.id, p.name)} title={`${p.description}\nApplied at the playhead to the selected layers.`} data-preset={p.id}>
+                  <div key={p.id} className="list-item" style={{ paddingLeft: 28 }} onDoubleClick={p.run} title={`${p.description}\nApplied at the playhead to the selected layers.`} data-preset={p.id}>
                     <span className="ellipsis grow">{p.name}</span>
-                    <button className="btn small ghost" onClick={() => runPreset(p.id, p.name)}>
+                    <button className="btn small ghost" onClick={p.run}>
                       Apply
                     </button>
                   </div>

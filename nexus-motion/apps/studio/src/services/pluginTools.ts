@@ -53,6 +53,9 @@ export function toolsFor(fileName: string): Tool[] {
   return allTools('commands').filter((t) => t.tool.file?.includes(extension));
 }
 
+/** Id of the command that starts a tool. */
+export const toolCommand = (t: ToolRef) => `plugin.${t.plugin}/${t.kind}/${t.key}`;
+
 /** A tool that asks for something first has "…" after its name, like any other command. */
 export const toolLabel = (t: PluginCommand) => (t.params.length || t.file ? `${t.name}…` : t.name);
 
@@ -147,7 +150,7 @@ const ${variable} = scene.create(${quote(type)}, { ...controls(${quote(type)}), 
 /* ------------------------------------------------------------------ installing */
 
 const PLUGIN_FILES = '.js,.mjs,.ts';
-export const isPluginFile = (name: string) => /\.(m?js|ts)$/i.test(name);
+export const isCodeFile = (name: string) => /\.(m?js|ts)$/i.test(name);
 
 const count = (n: number, one: string, many = `${one}s`) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 

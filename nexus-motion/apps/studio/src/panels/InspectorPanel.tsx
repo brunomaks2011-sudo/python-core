@@ -34,11 +34,15 @@ import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
+import { layout } from '../services/layout';
+import { usePlugins } from '../services/plugins';
+import { effectToPlugin } from '../services/pluginTools';
 import { scripts } from '../services/scripts';
 import { openMenu, SEP, type MenuItem } from '../components/Menu';
 import { LAYER_ICONS, OBJECT_ICON } from '../components/icons';
 import { ColorField, NumberField, Section, Select, TextField, Toggle } from '../components/fields';
 import { PropRow } from '../components/PropEditor';
+import { ControlsSection } from './ControlsSection';
 
 export function InspectorPanel() {
   const project = useDoc((s) => s.project);
@@ -80,7 +84,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
     if (!content.has(e.group)) content.set(e.group, []);
     content.get(e.group)!.push(e);
   }
-  const script = layer.script ? useDoc.getState().project.scripts.find((s) => s.id === layer.script!.scriptId) : null;
+  const script = useDoc((s) => (layer.script ? s.project.scripts.find((x) => x.id === layer.script!.scriptId) : undefined));
 
   return (
     <>
@@ -129,6 +133,8 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
           </div>
         </div>
       ) : null}
+
+      {script ? <ControlsSection script={script} /> : null}
 
       <Section id="insp.layer" title="Layer">
         <div className="form-grid">
@@ -327,7 +333,8 @@ export function effectMenuItems(onPick: (type: string) => void): MenuItem[] {
 }
 
 function EffectsSection({ layer }: { layer: Layer }) {
-  const entries = useMemo(() => listLayerProps(layer), [layer]);
+  const plugins = usePlugins((s) => s.version);
+  const entries = useMemo(() => listLayerProps(layer), [layer, plugins]);
   const selectedEffect = useEditor((s) => s.selection.effect);
   return (
     <Section
@@ -380,6 +387,7 @@ function EffectsSection({ layer }: { layer: Layer }) {
                     { label: 'Duplicate', run: () => A.duplicateEffect(layer.id, fx.id) },
                     { label: 'Reset parameters', run: () => A.resetEffect(layer.id, fx.id) },
                     { label: 'Rename…', run: () => void ui.prompt('Rename effect', 'Name', name).then((n) => n != null && A.updateEffect(layer.id, fx.id, (x) => (x.name = n || undefined), 'Rename effect')) },
+                    ...(fx.type === 'customShader' ? [{ label: 'Save as Plugin…', run: () => void effectToPlugin(fx.name ?? 'My Effect', String(fx.params.code?.value ?? '')) }] : []),
                     SEP,
                     { label: 'Remove', run: () => A.removeEffect(layer.id, fx.id) },
                   ])
@@ -392,6 +400,7 @@ function EffectsSection({ layer }: { layer: Layer }) {
               </button>
             </div>
             <div style={{ padding: '2px 0 4px' }}>
+              {d ? null : <MissingEffect type={fx.type} />}
               {params.map((e) => (
                 <PropRow key={e.path} layer={layer} path={e.path} prop={e.prop} d={e.descriptor} />
               ))}
@@ -400,6 +409,21 @@ function EffectsSection({ layer }: { layer: Layer }) {
         );
       })}
     </Section>
+  );
+}
+
+/** The effect of a plugin that is not here. It stays on the layer with its settings and works again once the plugin is back. */
+function MissingEffect({ type }: { type: string }) {
+  const [plugin] = type.split('/');
+  return (
+    <div className="muted" style={{ padding: '4px 8px', fontSize: 11.5, lineHeight: 1.5 }}>
+      This effect needs the plugin <b>{plugin}</b>, which is not installed or switched off.
+      <div style={{ marginTop: 4 }}>
+        <button className="btn small" onClick={() => layout.show('plugins')}>
+          Open Plugins
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -577,6 +601,11 @@ function CompInspector({ comp }: { comp: Composition }) {
         </div>
         <TextField value={comp.name} onCommit={(v) => v.trim() && set({ name: v.trim() }, 'Rename composition')} />
       </div>
+      {project.scripts
+        .filter((s) => s.kind === 'scene' && s.compositionId === comp.id)
+        .map((s) => (
+          <ControlsSection key={s.id} script={s} />
+        ))}
       <Section id="insp.comp" title="Settings">
         <div className="form-grid">
           <label>Width</label>

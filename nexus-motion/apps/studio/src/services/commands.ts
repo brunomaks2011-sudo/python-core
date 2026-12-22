@@ -2,7 +2,7 @@
  * Command registry. Menus, the command palette, toolbar buttons and keyboard shortcuts all
  * run the same commands, so every action is reachable from everywhere and testable.
  */
-import { CompositionEvaluator, findLayer, getLayerType, layerKeyframeTimes, setLayerProp, type Composition, type LayerType } from '@nexus/core';
+import { CompositionEvaluator, findLayer, generatorRegistry, getLayerType, layerKeyframeTimes, setLayerProp, type Composition, type GeneratorDescriptor, type LayerType } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
@@ -10,9 +10,11 @@ import { ui, useUI } from '../state/ui';
 import { pickAndImport } from './assets';
 import { platform } from '../platform';
 import { engineHost } from './engineHost';
+import { usePlugins } from './plugins';
+import { allTools, insertGenerator, installPluginFiles, newPlugin, startTool, toolCommand, toolLabel, toolReady } from './pluginTools';
 import { projectService } from './project';
 import { scripts } from './scripts';
-import { layout } from './layout';
+import { layout, PANEL_TITLES } from './layout';
 import { detach } from './ai/chat';
 import { openHub, useHub } from './ai/hub';
 import { TEMPLATES, buildTemplate } from './ai/templates';
@@ -32,6 +34,10 @@ const registry = new Map<string, Command>();
 
 export function register(cmds: Command[]): void {
   for (const c of cmds) registry.set(c.id, c);
+}
+
+export function unregister(ids: Iterable<string>): void {
+  for (const id of ids) registry.delete(id);
 }
 
 export function command(id: string): Command | undefined {
@@ -226,6 +232,7 @@ register([
   { id: 'script.newScene', label: 'New Scene Script', category: 'Code', run: () => void A.newScript('scene'), enabled: hasComp },
   { id: 'script.newModule', label: 'New Module', category: 'Code', run: () => void A.newScript('module') },
   { id: 'script.newMacro', label: 'New Macro', category: 'Code', run: () => void A.newScript('macro') },
+  { id: 'script.newPlugin', label: 'New Plugin', category: 'Code', run: newPlugin },
   { id: 'script.run', label: 'Run Current Script', category: 'Code', shortcut: 'Mod+Enter', run: () => runActiveTab() },
 
   // AI
@@ -241,12 +248,16 @@ register([
   { id: 'ai.settings', label: 'AI Services and Keys…', category: 'AI', run: () => ui.open({ id: 'settings', tab: 'ai' }) },
   ...TEMPLATES.map((t) => ({ id: `template.${t.id}`, label: `New from Template: ${t.title}`, category: 'Composition', run: () => buildTemplate(t.id) })),
 
+  // Plugins
+  { id: 'plugins.manage', label: 'Manage Plugins…', category: 'Plugins', run: () => layout.show('plugins') },
+  { id: 'plugins.install', label: 'Install Plugin from File…', category: 'Plugins', run: () => installPluginFiles() },
+
   // Window
   { id: 'window.fullscreen', label: 'Full Screen', category: 'Window', shortcut: 'F11', run: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}), checked: () => !!document.fullscreenElement },
   { id: 'window.reset', label: 'Reset Workspace Layout', category: 'Window', run: () => layout.reset() },
-  ...['project', 'effects', 'viewer', 'timeline', 'inspector', 'code', 'console', 'render', 'ai', 'history'].map((p) => ({
+  ...Object.keys(PANEL_TITLES).map((p) => ({
     id: `window.${p}`,
-    label: `Show ${p === 'ai' ? 'AI Hub' : p === 'render' ? 'Render Queue' : p.charAt(0).toUpperCase() + p.slice(1)}`,
+    label: `Show ${PANEL_TITLES[p]}`,
     category: 'Window',
     run: () => layout.show(p),
   })),
@@ -305,6 +316,22 @@ function runActiveTab() {
   else if (s.kind === 'macro') void scripts.runMacro(s.code, { name: s.name, language: s.language, scriptId: s.id });
   else ui.toast('Modules run when a scene script or macro imports them', 'info');
 }
+
+/* ------------------------------------------------------------------ plugins */
+
+let ofPlugins: Command[] = [];
+
+/** Everything plugins add can be found like the rest: in menus and the command palette. */
+function registerPluginCommands(): void {
+  unregister(ofPlugins.map((c) => c.id));
+  const generators = generatorRegistry.all() as GeneratorDescriptor[];
+  ofPlugins = [
+    ...generators.map<Command>((g) => ({ id: `layer.new.${g.type}`, label: g.name, category: 'Layer ▸ New', run: () => insertGenerator(g.type), enabled: hasComp })),
+    ...[...allTools('commands'), ...allTools('presets')].map<Command>((t) => ({ id: toolCommand(t), label: toolLabel(t.tool), category: t.manifest.name, run: () => startTool(t), enabled: () => toolReady(t.tool) })),
+  ];
+  register(ofPlugins);
+}
+usePlugins.subscribe((s, prev) => s.version !== prev.version && registerPluginCommands());
 
 /* ------------------------------------------------------------------ keyboard */
 

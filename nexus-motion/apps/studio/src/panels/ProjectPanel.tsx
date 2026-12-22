@@ -14,9 +14,10 @@ import { openHub } from '../services/ai/hub';
 import { pickImage } from '../services/ai/media';
 import { importFiles, pickAndImport, replaceMedia } from '../services/assets';
 import { layout } from '../services/layout';
+import { installPlugin, newPlugin } from '../services/pluginTools';
 import { platform } from '../platform';
 import { openMenu, SEP, type MenuItem } from '../components/Menu';
-import { ASSET_ICONS, MacroIcon, ScriptIcon } from '../components/icons';
+import { ASSET_ICONS, SCRIPT_ICONS } from '../components/icons';
 import { Section } from '../components/fields';
 
 const KIND_LABEL: Record<AssetKind, string> = { image: 'Images', video: 'Video', audio: 'Audio', model: '3D Models', font: 'Fonts', other: 'Other' };
@@ -102,6 +103,7 @@ export function ProjectPanel() {
               { label: 'Scene script', run: () => openScript(A.newScript('scene')) },
               { label: 'Module (shared helpers)', run: () => openScript(A.newScript('module')) },
               { label: 'Macro (one-shot edit)', run: () => openScript(A.newScript('macro')) },
+              { label: 'Plugin (tools, effects, layers)', run: newPlugin },
             ])
           }
         >
@@ -217,7 +219,7 @@ function CompItem({ comp, active, selected, onSelect }: { comp: Composition; act
 
 function ScriptItem({ script, active, selected, onSelect }: { script: Script; active: boolean; selected: boolean; onSelect: (id: string, e: React.MouseEvent) => void }) {
   const status = useUIStatus(script.id);
-  const Icon = script.kind === 'macro' ? MacroIcon : ScriptIcon;
+  const Icon = SCRIPT_ICONS[script.kind];
   const menu = (): MenuItem[] => [
     { title: script.name },
     { label: 'Open in Code Editor', run: () => openScript(script.id) },
@@ -225,6 +227,7 @@ function ScriptItem({ script, active, selected, onSelect }: { script: Script; ac
       ? [{ label: 'Run', run: () => void import('../services/scripts').then(({ scripts }) => scripts.runScene(script.id)) }, { label: script.live ? 'Disable Live Run' : 'Enable Live Run', run: () => A.updateScript(script.id, { live: !script.live }) }]
       : []),
     ...(script.kind === 'macro' ? [{ label: 'Run Macro', run: () => void import('../services/scripts').then(({ scripts }) => scripts.runMacro(script.code, { name: script.name, language: script.language, scriptId: script.id })) }] : []),
+    ...(script.kind === 'plugin' ? [{ label: 'Install for All Projects…', run: () => void installPlugin(script, script.name) }] : []),
     { label: 'Rename…', run: () => void ui.prompt('Rename script', 'Name', script.name).then((n) => n && A.updateScript(script.id, { name: n }, { label: 'Rename script' })) },
     SEP,
     {

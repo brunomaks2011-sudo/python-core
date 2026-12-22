@@ -9,7 +9,7 @@
  *  - GLSL properties update the layer/effect shader as you type.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Code2, FileCode2, Play, Plus, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
+import { BookOpen, Code2, Download, FileCode2, Play, Plus, Puzzle, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
 import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { editor as ed, useEditor } from '../state/editor';
@@ -17,6 +17,9 @@ import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { setOptions } from '../services/ai/threads';
 import { shaderProblems, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
+import { layout } from '../services/layout';
+import { plugins, usePlugins } from '../services/plugins';
+import { contents, installPlugin } from '../services/pluginTools';
 import { scripts } from '../services/scripts';
 import { openMenu } from '../components/Menu';
 import { Select } from '../components/fields';
@@ -67,7 +70,7 @@ export function CodePanel() {
       <div className="code-tabs">
         {infos.map((t) => (
           <div key={t.id} className={`code-tab${t.id === active ? ' active' : ''}`} onClick={() => ed.openTab(t.id)} onAuxClick={(e) => e.button === 1 && ed.closeTab(t.id)} title={t.title} data-tab={t.id}>
-            {t.kind === 'comp' ? <FileCode2 size={12} /> : t.kind === 'prop' ? <Code2 size={12} /> : t.script.kind === 'macro' ? <Wand2 size={12} /> : <Code2 size={12} style={{ color: t.script.kind === 'scene' ? 'var(--accent-2)' : undefined }} />}
+            {t.kind === 'comp' ? <FileCode2 size={12} /> : t.kind === 'prop' ? <Code2 size={12} /> : t.script.kind === 'macro' ? <Wand2 size={12} /> : t.script.kind === 'plugin' ? <Puzzle size={12} /> : <Code2 size={12} style={{ color: t.script.kind === 'scene' ? 'var(--accent-2)' : undefined }} />}
             <span className="ellipsis">{t.title}</span>
             <StatusDot id={t.id} />
             <button
@@ -89,6 +92,7 @@ export function CodePanel() {
               { label: 'New Scene Script', run: () => ed.openTab(A.newScript('scene')) },
               { label: 'New Module', run: () => ed.openTab(A.newScript('module')) },
               { label: 'New Macro', run: () => ed.openTab(A.newScript('macro')) },
+              { label: 'New Plugin', run: () => ed.openTab(A.newScript('plugin')) },
               { separator: true },
               { label: 'Active Composition as Code', disabled: !compId, run: () => compId && ed.openTab(`comp-code:${compId}`) },
               ...(project.scripts.length ? [{ separator: true }, ...project.scripts.map((s) => ({ label: `Open ${s.name}`, run: () => ed.openTab(s.id) }))] : []),
@@ -174,6 +178,17 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
           <Play size={12} /> Run macro
         </button>
       ) : null}
+      {info.kind === 'script' && info.script.kind === 'plugin' ? (
+        <button
+          className="btn small primary"
+          disabled={!status?.ok}
+          onClick={() => void installPlugin(info.script, info.script.name)}
+          title="Keep a copy of this plugin on this computer, to have it in every project"
+          data-testid="install-plugin"
+        >
+          <Download size={12} /> Install…
+        </button>
+      ) : null}
       {info.kind === 'script' && info.script.kind === 'module' ? <span className="faint" style={{ fontSize: 11 }}>Module · import it from scene scripts: import {'{ … }'} from './{info.script.name}'</span> : null}
       {info.kind === 'comp' ? (
         <>
@@ -225,6 +240,7 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
 function StatusLine({ info }: { info: TabInfo }) {
   const status = useUI((s) => s.scripts[info.id]);
   const diags = useUI((s) => s.engineDiagnostics);
+  const plugin = usePlugins((s) => s.copies.find((c) => c.scriptId === info.id)?.manifest);
   let text: React.ReactNode = null;
   let cls = '';
   if (info.kind === 'script') {
@@ -232,7 +248,8 @@ function StatusLine({ info }: { info: TabInfo }) {
     else if (status?.error) {
       cls = 'err';
       text = `${status.error.message}${status.error.line ? ` — line ${status.error.line}` : ''}`;
-    } else if (status?.ok) text = `✓ ${status.layers ?? 0} layers · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${status.warnings.length} warning(s)` : ''}`;
+    } else if (info.script.kind === 'plugin') text = plugin ? `✓ ${plugin.id} ${plugin.version} · adds ${contents(plugin)}` : 'Plugins run isolated in a sandbox worker (no network, no file access)';
+    else if (status?.ok) text = `✓ ${status.layers ?? 0} layers · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${status.warnings.length} warning(s)` : ''}`;
     else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
   } else if (info.kind === 'prop') {
     const problem =
@@ -350,6 +367,12 @@ function EditorHost({ info }: { info: TabInfo }) {
     checkSyntax(entry);
   }, [info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // plugins add names that scripts can use
+  const pluginVersion = usePlugins((s) => s.version);
+  useEffect(() => {
+    if (loaded) void import('../code/monaco').then(({ applyTypings }) => applyTypings(infoRef.current.typings));
+  }, [pluginVersion, loaded]);
+
   // external changes (undo, AI edits, visual edits regenerating comp code)
   useEffect(() => {
     const entry = models.get(info.id);
@@ -389,6 +412,7 @@ function EditorHost({ info }: { info: TabInfo }) {
           if (st?.running) scripts.cancel(cur.id);
           else void scripts.runScene(cur.id);
         } else if (cur.script.kind === 'macro') void scripts.runMacro(entry?.model.getValue() ?? cur.script.code, { name: cur.script.name, language: cur.script.language, scriptId: cur.id });
+        else if (cur.script.kind === 'plugin') void plugins.ready().then(() => layout.show('plugins'));
         else ui.toast('Modules run when a scene script or macro imports them', 'info');
       } else if (cur.kind === 'comp' && entry) {
         void scripts.applyCompositionCode(cur.comp.id, entry.model.getValue()).then((ok) => {
@@ -489,6 +513,7 @@ const HELP: Record<string, Array<[string, string]>> = {
     ['layer.effect(type, params)', 'Effects: blur, glow, bloom, chromaticAberration, noise, glitch, customShader…'],
     ['layer.mask({ rect | ellipse | points | d }) · layer.matte(src, mode) · layer.parent(p)', 'Masks, track mattes and parenting'],
     ['layer.object(kind, props)', '3D objects inside scene3d layers (box, sphere, text3d, model, lights…)'],
+    ['controls({ count: 12, color: "#00E5FF" })', 'Values to change in the Properties panel, without touching the code'],
     ['scene.background(c) · scene.setDuration(s) · scene.setFps(n) · scene.marker(t, label)', 'Composition settings from code'],
     ['random() · noise(x, y) · stagger(i, step) · lerp · map · hsl()', 'Deterministic helpers (Math.random is seeded too)'],
   ],
@@ -504,6 +529,16 @@ const HELP: Record<string, Array<[string, string]>> = {
     ['composition({ … layers: [ … ] })', 'The whole composition as one declarative value'],
     ['layer(type, { name, transform, props, effects, masks })', 'One layer; values can be static or { keyframes: [[t, v, easing]] }'],
     ['Apply (Ctrl/Cmd+Enter)', 'Rebuilds the composition; untouched code regenerates from visual edits'],
+  ],
+  plugin: [
+    ['export default definePlugin({ id, name, version, … })', 'One file, one plugin. Its id is part of every name it adds: "my.plugin/burst"'],
+    ['generators: { burst: { name, params, create(scene, params) } }', 'New kinds of layers, for Layer ▸ New and scene.create()'],
+    ['effects: { stripes: { name, category, glsl } }', 'vec4 effect(vec2 uv), with // @param uniforms. passes: [glsl, …] runs several in a row'],
+    ['commands: { cascade: { name, needs, params, file, run(ctx) } }', 'Tools that edit the project like macros do: ctx.comp, ctx.selection, ctx.time, ctx.params, ctx.file'],
+    ['presets: { pop: { name, category, run(ctx) } }', 'Like commands, listed under Animation Presets'],
+    ['easings: { snap: (t) => … }', 'Curves for keyframes: easing: "my.plugin/snap"'],
+    ['expressions: { orbit(radius, speed) { … } }', 'Functions for expressions. They see time, value, frame…'],
+    ['{ value: 12, min: 0, max: 60, label, unit, options, group }', 'A parameter. A plain value works too: count: 12'],
   ],
   module: [['export function …', 'Shared helpers. Scene scripts import them with import { fn } from "./ModuleName"']],
   prop: [

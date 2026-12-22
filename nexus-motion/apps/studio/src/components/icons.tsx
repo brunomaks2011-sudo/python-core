@@ -11,6 +11,7 @@ import {
   Layers,
   Lightbulb,
   Music,
+  Puzzle,
   Shapes,
   Sparkle,
   Sparkles,
@@ -21,7 +22,7 @@ import {
   Wand2,
   type LucideIcon,
 } from 'lucide-react';
-import type { AssetKind, LayerType } from '@nexus/core';
+import type { AssetKind, LayerType, ScriptKind } from '@nexus/core';
 
 export const LAYER_ICONS: Record<LayerType, LucideIcon> = {
   shape: Shapes,
@@ -51,4 +52,4 @@ export const ASSET_ICONS: Record<AssetKind, LucideIcon> = {
 
 export const OBJECT_ICON = (kind: string): LucideIcon => (kind.includes('Light') ? Lightbulb : kind === 'model' ? Box : kind === 'text3d' ? Type : kind === 'particles3d' ? Sparkle : Box);
 
-export { Code2 as ScriptIcon, Wand2 as MacroIcon };
+export const SCRIPT_ICONS: Record<ScriptKind, LucideIcon> = { scene: Code2, module: Code2, macro: Wand2, plugin: Puzzle };

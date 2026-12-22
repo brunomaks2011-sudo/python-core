@@ -11,13 +11,14 @@ import 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution'
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
 import { declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings, SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS } from '@nexus/scripting';
+import { usePlugins } from '../services/plugins';
 
 export { monaco };
 
 export type TypingsKind = 'scene' | 'module' | 'macro' | 'plugin' | 'declarative' | 'expression' | 'none';
 
 let ready = false;
-let currentTypings: TypingsKind | null = null;
+let currentTypings = '';
 
 type TsLanguages = {
   javascriptDefaults: TsDefaults;
@@ -96,22 +97,22 @@ export function setupMonaco(): typeof monaco {
   return monaco;
 }
 
-/** Swap the global declarations to match the kind of code being edited. */
+const TYPINGS: Record<TypingsKind, () => string> = {
+  scene: sceneTypings,
+  module: sceneTypings,
+  macro: macroTypings,
+  plugin: pluginTypings,
+  declarative: declarativeTypings,
+  expression: () => expressionTypings(usePlugins.getState().active.flatMap((p) => p.manifest.functions)),
+  none: () => '',
+};
+
+/** Swap the global declarations to match the kind of code being edited, and the plugins in use. */
 export function applyTypings(kind: TypingsKind): void {
-  if (kind === currentTypings) return;
-  currentTypings = kind;
-  const content =
-    kind === 'scene' || kind === 'module'
-      ? sceneTypings()
-      : kind === 'macro'
-        ? macroTypings()
-        : kind === 'plugin'
-        ? pluginTypings()
-        : kind === 'declarative'
-          ? declarativeTypings()
-          : kind === 'expression'
-            ? expressionTypings()
-            : '';
+  const key = `${kind}:${usePlugins.getState().version}`;
+  if (key === currentTypings) return;
+  currentTypings = key;
+  const content = TYPINGS[kind]();
   const libs = content ? [{ content, filePath: `file:///nexus-${kind}.d.ts` }] : [];
   const t = ts();
   t.javascriptDefaults.setExtraLibs(libs);

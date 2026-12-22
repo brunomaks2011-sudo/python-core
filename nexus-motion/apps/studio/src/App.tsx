@@ -13,6 +13,7 @@ import { useRender } from './services/render';
 import { TEMPLATES } from './services/ai/templates';
 import { platform } from './platform';
 import { MenuHost, openMenu, closeMenu, useMenu, cmd, SEP, type MenuItem } from './components/Menu';
+import { newLayerMenu, pluginMenus } from './components/pluginMenus';
 import { Dialogs } from './components/Dialogs';
 import { Toasts } from './components/Toasts';
 import { CommandPalette } from './components/CommandPalette';
@@ -26,6 +27,7 @@ import { ConsolePanel } from './panels/ConsolePanel';
 import { HistoryPanel } from './panels/HistoryPanel';
 import { RenderQueuePanel } from './panels/RenderQueuePanel';
 import { AIHubPanel } from './panels/AIHubPanel';
+import { PluginsPanel } from './panels/PluginsPanel';
 
 const wrap = (C: FunctionComponent) => {
   const W = (_: IDockviewPanelProps) => <C />;
@@ -36,6 +38,7 @@ const wrap = (C: FunctionComponent) => {
 const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = {
   project: wrap(ProjectPanel),
   effects: wrap(EffectsPanel),
+  plugins: wrap(PluginsPanel),
   viewer: wrap(ViewerPanel),
   timeline: wrap(TimelinePanel),
   inspector: wrap(InspectorPanel),
@@ -117,27 +120,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
     id: 'layer',
     label: 'Layer',
     items: () => [
-      {
-        label: 'New',
-        submenu: [
-          cmd('layer.new.text'),
-          cmd('layer.new.solid'),
-          cmd('layer.new.shape.Rectangle'),
-          cmd('layer.new.shape.Ellipse'),
-          cmd('layer.new.shape.Star'),
-          cmd('layer.new.shape.Polygon'),
-          SEP,
-          cmd('layer.new.null'),
-          cmd('layer.new.adjustment'),
-          cmd('layer.new.camera'),
-          cmd('layer.new.group'),
-          SEP,
-          cmd('layer.new.particles'),
-          cmd('layer.new.shader'),
-          cmd('layer.new.scene3d'),
-          cmd('layer.new.text3d'),
-        ],
-      },
+      { label: 'New', submenu: newLayerMenu() },
       SEP,
       cmd('layer.precompose'),
       cmd('layer.group'),
@@ -202,7 +185,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
   {
     id: 'code',
     label: 'Code',
-    items: () => [cmd('script.newScene'), cmd('script.newModule'), cmd('script.newMacro'), SEP, cmd('script.run'), cmd('comp.code')],
+    items: () => [cmd('script.newScene'), cmd('script.newModule'), cmd('script.newMacro'), cmd('script.newPlugin'), SEP, cmd('script.run'), cmd('comp.code')],
   },
   {
     id: 'ai',
@@ -222,6 +205,14 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       cmd('ai.style'),
       cmd('ai.settings'),
     ],
+  },
+  {
+    id: 'plugins',
+    label: 'Plugins',
+    items: () => {
+      const added = pluginMenus();
+      return [cmd('plugins.manage'), cmd('script.newPlugin'), cmd('plugins.install'), ...(added.length ? [SEP, ...added] : [])];
+    },
   },
   {
     id: 'window',

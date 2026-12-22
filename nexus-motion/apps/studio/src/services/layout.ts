@@ -5,6 +5,7 @@ import { platform } from '../platform';
 export const PANEL_TITLES: Record<string, string> = {
   project: 'Project',
   effects: 'Effects & Presets',
+  plugins: 'Plugins',
   viewer: 'Viewer',
   timeline: 'Timeline',
   inspector: 'Properties',
@@ -82,7 +83,7 @@ export const layout = {
       existing.api.setActive();
       return;
     }
-    const anchor = id === 'timeline' || id === 'console' || id === 'render' || id === 'history' ? 'timeline' : id === 'project' || id === 'effects' ? 'project' : 'inspector';
+    const anchor = id === 'timeline' || id === 'console' || id === 'render' || id === 'history' ? 'timeline' : id === 'project' || id === 'effects' || id === 'plugins' ? 'project' : 'inspector';
     if (api.getPanel(anchor)) add(id, { position: { referencePanel: anchor } });
     else add(id, { position: { direction: 'right' } });
   },

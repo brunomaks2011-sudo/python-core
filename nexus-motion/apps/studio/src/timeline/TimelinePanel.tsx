@@ -25,6 +25,7 @@ import { engineHost } from '../services/engineHost';
 import { run } from '../services/commands';
 import { importFiles } from '../services/assets';
 import { openMenu, cmd, SEP } from '../components/Menu';
+import { newLayerMenu } from '../components/pluginMenus';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { LAYER_ICONS } from '../components/icons';
 import { ParentSelect } from '../components/ParentSelect';
@@ -576,23 +577,7 @@ function Timeline({ comp }: { comp: Composition }) {
           <button
             className="icon-btn"
             title="New layer"
-            onClick={(e) =>
-              openMenu(e.clientX, e.clientY, [
-                cmd('layer.new.text'),
-                cmd('layer.new.solid'),
-                cmd('layer.new.shape.Rectangle'),
-                cmd('layer.new.shape.Ellipse'),
-                cmd('layer.new.shape.Star'),
-                cmd('layer.new.null'),
-                cmd('layer.new.adjustment'),
-                cmd('layer.new.camera'),
-                cmd('layer.new.particles'),
-                cmd('layer.new.shader'),
-                cmd('layer.new.scene3d'),
-                cmd('layer.new.text3d'),
-                cmd('layer.new.group'),
-              ])
-            }
+            onClick={(e) => openMenu(e.clientX, e.clientY, newLayerMenu())}
           >
             <Plus />
           </button>

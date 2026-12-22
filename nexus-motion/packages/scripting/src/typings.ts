@@ -571,6 +571,24 @@ interface PluginCommand<P> {
   /** All changes are one step to undo. A text that is returned is shown to the user. */
   run(context: CommandContext<P>): unknown;
 }
+/** What a function for expressions finds in \`this\`. */
+interface ExpressionScope {
+  /** Composition time in seconds. */
+  readonly time: number;
+  readonly frame: number;
+  readonly fps: number;
+  /** The property's own value, before the expression. */
+  readonly value: any;
+  /** Place of the layer in the composition: 1 = top. */
+  readonly index: number;
+  readonly inPoint: number;
+  readonly outPoint: number;
+  readonly startTime: number;
+  readonly thisLayer: any;
+  readonly thisComp: any;
+  /** Everything else that expressions have: wiggle(), ease(), noise()… */
+  readonly [name: string]: any;
+}
 type EasingFunction = (t: number) => number;
 type ParamsByName = Record<string, ControlSpecs>;
 interface PluginDefinition<G extends ParamsByName, C extends ParamsByName, P extends ParamsByName> {
@@ -587,8 +605,8 @@ interface PluginDefinition<G extends ParamsByName, C extends ParamsByName, P ext
   /** Commands that are listed with the animation presets. */
   presets?: { [K in keyof P]: PluginCommand<P[K]> & { category?: string } };
   easings?: Record<string, EasingFunction | { name?: string; ease: EasingFunction }>;
-  /** Functions that every expression can call. */
-  expressions?: Record<string, (...args: any[]) => unknown>;
+  /** Functions that every expression can call. In them, \`this\` is what the expression sees: this.time, this.value, this.index… */
+  expressions?: Record<string, (this: ExpressionScope, ...args: any[]) => unknown>;
 }
 declare function definePlugin<const G extends ParamsByName, const C extends ParamsByName, const P extends ParamsByName>(plugin: PluginDefinition<G, C, P>): PluginDefinition<G, C, P>;
 `;

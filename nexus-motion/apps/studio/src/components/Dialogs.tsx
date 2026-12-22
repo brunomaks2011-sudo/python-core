@@ -17,6 +17,7 @@ import { allCommands, formatShortcut } from '../services/commands';
 import { addJob, defaultSettings, outputName, probeCapabilities, renderQueue, useRender, type JobSettings } from '../services/render';
 import { AISettings } from './AISettings';
 import { DiffDialog } from './DiffDialog';
+import { PluginToolDialog } from './PluginToolDialog';
 import { ColorField, NumberField, Select, Toggle } from './fields';
 
 export function Dialogs() {
@@ -56,6 +57,8 @@ function DialogSwitch({ d }: { d: DialogId }) {
       return <SettingsDialog tab="shortcuts" id="shortcuts" />;
     case 'diff':
       return <DiffDialog d={d} />;
+    case 'plugin-tool':
+      return <PluginToolDialog d={d} />;
   }
 }
 

@@ -2,10 +2,15 @@
 import { createAsset, type Asset, type AssetKind } from '@nexus/core';
 import { videoFacts } from '@nexus/engine';
 import { platform } from '../platform';
+import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { ui } from '../state/ui';
+import { allTools, installPluginFiles, isCodeFile, startTool, toolsFor } from './pluginTools';
 
-export const IMPORT_ACCEPT = 'image/*,video/*,audio/*,.glb,.gltf,.ttf,.otf,.woff,.woff2,.nexus';
+const ACCEPTED = 'image/*,video/*,audio/*,.glb,.gltf,.ttf,.otf,.woff,.woff2,.nexus,.js,.mjs,.ts';
+
+/** What can be imported, including the files that tools of plugins open. */
+export const importAccept = () => [ACCEPTED, ...new Set(allTools('commands').flatMap((t) => (t.tool.file ?? []).map((x) => `.${x}`)))].join(',');
 
 export function kindOf(name: string, mime: string): AssetKind {
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
@@ -109,6 +114,26 @@ async function readMedia(file: File, kind: AssetKind): Promise<Partial<Asset> & 
   return { uri: stored.uri, mime: file.type || undefined, bytes: stored.bytes, ...meta };
 }
 
+/** Code: a plugin to install, or a script for this project. */
+async function openCode(file: File): Promise<boolean> {
+  if (!isCodeFile(file.name)) return false;
+  const code = await file.text();
+  if (/\bdefinePlugin\s*\(/.test(code)) {
+    await installPluginFiles([file]);
+    return true;
+  }
+  const kind = /\bscene\s*\./.test(code) ? 'scene' : /^\s*export\s/m.test(code) ? 'module' : 'macro';
+  A.newScript(kind, { name: file.name.replace(/\.[^.]+$/, ''), code, language: /\.ts$/i.test(file.name) ? 'typescript' : 'javascript' }, { label: `Import ${file.name}` });
+  return true;
+}
+
+/** Files that a plugin opens, such as subtitles or data. */
+async function openWithTool(file: File): Promise<boolean> {
+  const [tool] = toolsFor(file.name);
+  if (tool) await startTool(tool, file);
+  return !!tool;
+}
+
 /** Import files into the project. Returns the new asset ids. A .nexus file is opened instead. */
 export async function importFiles(files: File[]): Promise<string[]> {
   const projectFile = files.find((f) => /\.nexus$/i.test(f.name));
@@ -122,7 +147,7 @@ export async function importFiles(files: File[]): Promise<string[]> {
     try {
       const kind = kindOf(file.name, file.type);
       if (kind === 'other') {
-        ui.toast(`${file.name}: unsupported file type`, 'warn');
+        if (!(await openCode(file)) && !(await openWithTool(file))) ui.toast(`${file.name}: unsupported file type`, 'warn');
         continue;
       }
       assets.push(createAsset({ name: file.name, kind, origin: 'import', ...(await readMedia(file, kind)) }));
@@ -148,7 +173,7 @@ const ACCEPT: Partial<Record<AssetKind, string>> = { image: 'image/*', video: 'v
 export async function replaceMedia(id: string): Promise<boolean> {
   const asset = doc.project.assets.find((a) => a.id === id);
   if (!asset) return false;
-  const [file] = await platform.pickFiles(ACCEPT[asset.kind] ?? IMPORT_ACCEPT, false);
+  const [file] = await platform.pickFiles(ACCEPT[asset.kind] ?? importAccept(), false);
   if (!file) return false;
   if (kindOf(file.name, file.type) !== asset.kind) {
     ui.toast(`${file.name} cannot replace ${asset.name}`, 'warn', { detail: `Choose another ${asset.kind} file.` });
@@ -186,6 +211,6 @@ export async function addGeneratedAsset(name: string, data: Blob, mime: string, 
 }
 
 export async function pickAndImport(): Promise<string[]> {
-  const files = await platform.pickFiles(IMPORT_ACCEPT, true);
+  const files = await platform.pickFiles(importAccept(), true);
   return files.length ? importFiles(files) : [];
 }

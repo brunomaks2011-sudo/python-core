@@ -5,11 +5,12 @@ import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { cmd, SEP, type MenuItem } from '../components/Menu';
+import { pluginEasings } from '../components/pluginMenus';
 import { detach } from '../services/ai/chat';
 import { openHub } from '../services/ai/hub';
 
 export function keyMenu(keys: string[]): MenuItem[] {
-  const named = listEasingNames().filter((n) => n !== 'linear' && n !== 'hold' && !BEZIER_PRESETS[n] && !SPRING_PRESETS[n]);
+  const named = listEasingNames().filter((n) => n !== 'linear' && n !== 'hold' && !n.includes('/') && !BEZIER_PRESETS[n] && !SPRING_PRESETS[n]);
   return [
     { title: `${keys.length} keyframe${keys.length > 1 ? 's' : ''}` },
     cmd('key.easyEase'),
@@ -20,6 +21,7 @@ export function keyMenu(keys: string[]): MenuItem[] {
     { label: 'Bezier presets', submenu: Object.keys(BEZIER_PRESETS).map((n) => ({ label: n, run: () => A.setKeysEasing(keys, n) })) },
     { label: 'Easing curves', submenu: named.map((n) => ({ label: n, run: () => A.setKeysEasing(keys, n) })) },
     { label: 'Springs', submenu: Object.keys(SPRING_PRESETS).map((n) => ({ label: n, run: () => A.setKeysEasing(keys, n) })) },
+    ...pluginEasings((n) => A.setKeysEasing(keys, n)),
     { label: 'Steps (8)', run: () => A.setKeysEasing(keys, 'steps(8)') },
     SEP,
     { label: 'Copy', shortcut: 'Mod+C', run: () => ui.status(`Copied ${A.copyKeys(keys)} keyframes`) },

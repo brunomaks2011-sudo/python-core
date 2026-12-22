@@ -319,7 +319,11 @@ describe('effects, easings and expression functions', () => {
       id: "test.looks", name: "Looks",
       effects: { duo: { name: "Duo", category: "Stylize", passes: [pass("uFirst"), pass("uSecond")], padding: "uFirst" } },
       easings: { hop: { name: "Hop", ease: (t) => (t < 0.5 ? 0 : 1) } },
-      expressions: { orbit: (radius, seconds, time) => [Math.cos((time / seconds) * TAU) * radius, 0], fail: () => { throw new Error("no orbit"); } },
+      expressions: {
+        orbit: (radius, seconds, time) => [Math.cos((time / seconds) * TAU) * radius, 0],
+        double(extra = 0) { return this.value * 2 + this.time + extra; },
+        fail: () => { throw new Error("no orbit"); },
+      },
     });
   `;
 
@@ -343,12 +347,18 @@ describe('effects, easings and expression functions', () => {
     const layer = createLayer('solid', comp);
     layer.transform.position = { value: [0, 0], expression: 'orbit(100, 4, time)' };
     layer.transform.rotation = { value: 5, expression: 'fail()' };
+    // they see what the expression sees
+    layer.transform.opacity = { value: 0.2, expression: 'const twice = double(0.1); twice' };
+    layer.transform.skew = { value: 3, expression: 'double()' };
     comp.layers.push(layer);
     const engine = new ExpressionEngine();
     engine.setFunctions(plugins.functions());
     engine.setProject(project);
     const { values, errors } = engine.evaluateComp(comp.id, 0);
-    expect(Object.values(values)).toEqual([[100, 0]]);
+    const of = (path: string) => Object.entries(values).find(([k]) => k.endsWith(path))?.[1];
+    expect(of('position')).toEqual([100, 0]);
+    expect(of('opacity')).toBeCloseTo(0.5);
+    expect(of('skew')).toBe(6);
     expect(Object.values(errors)).toEqual([expect.stringContaining('no orbit')]);
   });
 });
