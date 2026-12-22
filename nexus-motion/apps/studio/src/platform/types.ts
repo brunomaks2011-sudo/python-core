@@ -9,7 +9,7 @@
  *                and are injected by the main process, never exposed to the renderer.
  */
 import type { Asset, Project } from '@nexus/core';
-import type { FfmpegBridge } from '@nexus/engine';
+import type { ExportFile, FfmpegBridge } from '@nexus/engine';
 
 export interface StoredProjectInfo {
   id: string;
@@ -46,6 +46,19 @@ export interface SecretStatus {
   source: 'env' | 'login' | 'keychain' | 'session' | null;
 }
 
+export interface OpenedProject {
+  project: Project;
+  id: string;
+  path?: string;
+  /** Names of media files that were not found. */
+  missing?: string[];
+}
+
+export interface OutputItem {
+  name: string;
+  extension: string;
+}
+
 export interface SaveResult {
   id: string;
   path?: string;
@@ -61,18 +74,18 @@ export interface Platform {
 
   /* projects */
   recentProjects(): Promise<StoredProjectInfo[]>;
-  loadProject(id: string): Promise<{ project: Project; id: string; path?: string } | null>;
+  loadProject(id: string): Promise<OpenedProject | null>;
   /**
    * Persist a project. `saveAs` asks for a new location (desktop) or stores a new copy
    * under `name` (web).
    */
   saveProject(project: Project, opts: { id?: string | null; path?: string | null; saveAs?: boolean; name?: string; thumbnail?: string }): Promise<SaveResult | null>;
   /** Pick a project file (.nexus) to open. */
-  openProjectFile(): Promise<{ project: Project; id: string; path?: string } | null>;
+  openProjectFile(): Promise<OpenedProject | null>;
   /** Open a project file that was dropped on the window or picked with the media importer. */
-  readProjectFile(file: File): Promise<{ project: Project; id: string; path?: string }>;
+  readProjectFile(file: File): Promise<OpenedProject>;
   deleteProject(id: string): Promise<void>;
-  /** Download / write the project as a standalone .nexus file. */
+  /** Web: download the project with its media in one file. Desktop: copy both into a new folder. */
   exportProjectFile(project: Project): Promise<string | null>;
 
   /* crash recovery + versions */
@@ -96,9 +109,14 @@ export interface Platform {
   /* export */
   /** Save rendered output; returns where it went (file path or download name). */
   saveOutput(data: Uint8Array | Blob, suggestedName: string, mime: string, opts?: { path?: string | null }): Promise<string | null>;
-  /** Choose an output location up front (desktop). */
-  chooseOutputPath?(suggestedName: string, extension: string): Promise<string | null>;
-  /** Write a file inside a folder chosen with chooseOutputPath (image sequences). */
+  /**
+   * Desktop: where renders go; an empty extension means a folder of frames. Asks once for
+   * all that have no destination yet. Null when cancelled.
+   */
+  chooseOutputs?(items: OutputItem[]): Promise<string[] | null>;
+  /** Desktop: write a chosen file while it is encoded. */
+  openOutput?(path: string): Promise<ExportFile>;
+  /** Desktop: write a frame into a chosen folder. */
   writeOutputFile?(folder: string, name: string, data: Uint8Array): Promise<void>;
   reveal?(path: string): Promise<void>;
   ffmpeg: FfmpegBridge | null;
@@ -128,6 +146,12 @@ export interface Platform {
   /** Ask before closing with unsaved changes (desktop window close). */
   onBeforeClose?(handler: () => boolean | Promise<boolean>): void;
   setTitle?(title: string): void;
+  /** Progress of a render (0..1, null when idle), and a message when something is finished. */
+  setProgress?(value: number | null, message?: string): void;
+
+  /** Desktop: a project file that was opened from the system, at startup and later. */
+  startupProject?(): Promise<string | null>;
+  onOpenRequest?(handler: (id: string) => void): void;
 }
 
 /** Bridge exposed by apps/desktop/src/preload.ts as window.nexus. */

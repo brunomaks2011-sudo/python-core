@@ -72,6 +72,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       cmd('file.snapshot'),
       SEP,
       cmd('file.settings'),
+      ...(platform.kind === 'desktop' ? [SEP, cmd('file.quit')] : []),
     ],
   },
   {
@@ -225,7 +226,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
   {
     id: 'window',
     label: 'Window',
-    items: () => [...Object.keys(PANEL_TITLES).map((p) => cmd(`window.${p}`, PANEL_TITLES[p])), SEP, cmd('window.reset')],
+    items: () => [...Object.keys(PANEL_TITLES).map((p) => cmd(`window.${p}`, PANEL_TITLES[p])), SEP, cmd('window.fullscreen'), cmd('window.reset')],
   },
   {
     id: 'help',

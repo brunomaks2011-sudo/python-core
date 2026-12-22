@@ -14,8 +14,10 @@ import {
   MovOutputFormat,
   Output,
   Quality,
+  StreamTarget,
   WebMOutputFormat,
   type AudioCodec,
+  type StreamTargetChunk,
   type VideoCodec,
 } from 'mediabunny';
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
@@ -83,8 +85,16 @@ export interface ExportResult {
   height: number;
   fps: number;
   warnings: string[];
-  /** Path reported by the FFmpeg bridge when it wrote the file itself. */
+  /** Where the file is, when it was written while it was encoded. */
   path?: string;
+  bytes?: number;
+}
+
+/** A file that is written while it is encoded. Parts can come out of order. */
+export interface ExportFile {
+  write(data: Uint8Array, position: number): Promise<void>;
+  close(): Promise<{ path?: string; bytes: number }>;
+  abort(): Promise<void>;
 }
 
 /** Native FFmpeg encoder offered by the desktop shell (see apps/desktop). */
@@ -98,12 +108,14 @@ export interface FfmpegJob {
   quality: ExportQuality;
   /** 16-bit WAV soundtrack, if any. */
   audio?: Uint8Array | null;
+  /** Desktop: the file to write. */
+  output?: string;
 }
 
 export interface FfmpegSession {
   /** Raw RGBA frame, `width*height*4` bytes, straight (non-premultiplied) alpha. */
   write(rgba: Uint8Array): Promise<void>;
-  finish(): Promise<{ data?: Uint8Array; path?: string }>;
+  finish(): Promise<{ data?: Uint8Array; path?: string; bytes?: number }>;
   abort(): Promise<void>;
 }
 
@@ -118,6 +130,8 @@ export interface ExportHooks {
   /** Bake expressions for a batch of root times before they are rendered. */
   prepareExpressions?(times: number[]): Promise<ExpressionResolver | undefined>;
   ffmpeg?: FfmpegBridge | null;
+  /** Write the video to a file as it is encoded (desktop). When absent it is built in memory. */
+  openFile?(): Promise<ExportFile>;
   /** Write sequence frames directly (desktop). When absent, frames are zipped in memory. */
   writeFile?(name: string, data: Uint8Array): Promise<void>;
 }
@@ -130,6 +144,8 @@ export interface ExporterOptions {
 
 const MAX_SIZE = 8192;
 const EXPRESSION_BATCH = 240;
+/** Encoded data is handed on in parts of this size. */
+const STREAM_CHUNK = 4 * 1024 * 1024;
 
 export const FORMAT_INFO: Record<ExportFormat, { label: string; extension: string; mime: string; video: boolean; audio: boolean; alpha: boolean }> = {
   mp4: { label: 'MP4 (H.264 / HEVC / AV1)', extension: 'mp4', mime: 'video/mp4', video: true, audio: true, alpha: false },
@@ -389,7 +405,7 @@ export class Exporter {
       case 'mp4':
       case 'webm':
       case 'mov':
-        return this.mediaSink(engine, s, plan, soundtrack, warnings);
+        return this.mediaSink(engine, s, plan, soundtrack, hooks, warnings);
       case 'gif':
         return this.gifSink(engine, s, plan, warnings);
       case 'png-sequence':
@@ -400,9 +416,11 @@ export class Exporter {
     }
   }
 
-  private async mediaSink(engine: Engine, s: ExportSettings, plan: ReturnType<typeof planExport>, soundtrack: AudioBuffer | null, warnings: string[]): Promise<FrameSink> {
+  private async mediaSink(engine: Engine, s: ExportSettings, plan: ReturnType<typeof planExport>, soundtrack: AudioBuffer | null, hooks: ExportHooks, warnings: string[]): Promise<FrameSink> {
     if (typeof VideoEncoder === 'undefined') throw new Error('This runtime has no WebCodecs video encoder. Use the desktop app (FFmpeg) or export an image sequence.');
-    const format = s.format === 'webm' ? new WebMOutputFormat() : s.format === 'mov' ? new MovOutputFormat() : new Mp4OutputFormat();
+    // both ways put the index first, so that players can start before the file is complete
+    const fastStart = hooks.openFile ? 'reserve' : 'in-memory';
+    const format = s.format === 'webm' ? new WebMOutputFormat() : s.format === 'mov' ? new MovOutputFormat({ fastStart }) : new Mp4OutputFormat({ fastStart });
     const quality = qualityOf(s);
     const alpha = s.format === 'webm' && !!s.transparent;
     const candidates: VideoCodec[] = s.format === 'webm' ? (alpha ? ['vp9', 'vp8', 'av1'] : ['vp9', 'av1', 'vp8']) : ['avc', 'hevc', 'av1', 'vp9'];
@@ -411,7 +429,12 @@ export class Exporter {
     if (s.codec && s.codec !== 'auto' && s.codec !== codec) warnings.push(`Codec ${s.codec} is not available here; used ${codec}.`);
     else if (s.format !== 'webm' && codec !== 'avc' && (!s.codec || s.codec === 'auto')) warnings.push(`H.264 encoding is unavailable in this runtime; the file uses ${codec.toUpperCase()}.`);
 
-    const output = new Output({ format, target: new BufferTarget() });
+    const file = await hooks.openFile?.();
+    const memory = file ? null : new BufferTarget();
+    const output = new Output({
+      format,
+      target: file ? new StreamTarget(new WritableStream<StreamTargetChunk>({ write: (c) => file.write(c.data, c.position) }), { chunked: true, chunkSize: STREAM_CHUNK }) : memory!,
+    });
     const video = new CanvasSource(engine.canvas, {
       codec,
       quality,
@@ -419,7 +442,7 @@ export class Exporter {
       alpha: alpha ? 'keep' : 'discard',
       latencyMode: 'quality',
     });
-    output.addVideoTrack(video, { frameRate: plan.fps });
+    output.addVideoTrack(video, { frameRate: plan.fps, maximumPacketCount: plan.total });
     let audioSource: AudioBufferSource | null = null;
     let audioCodec: AudioCodec | null = null;
     if (soundtrack) {
@@ -431,7 +454,8 @@ export class Exporter {
       ).catch(() => null);
       if (audioCodec) {
         audioSource = new AudioBufferSource({ codec: audioCodec, quality: new Quality('high') });
-        output.addAudioTrack(audioSource);
+        // the shortest usual packet has 960 samples; the rest is reserve
+        output.addAudioTrack(audioSource, { maximumPacketCount: Math.ceil((soundtrack.length / 960) * 1.35) + 32 });
       } else warnings.push('No audio encoder is available for this container; exported without sound.');
     }
     await output.start();
@@ -444,17 +468,23 @@ export class Exporter {
       frame: (i) => video.add(i * dt, dt),
       finish: async () => {
         await output.finalize();
-        const buf = output.target.buffer;
-        if (!buf) throw new Error('Encoder produced no data');
+        const written = await file?.close();
+        const buf = memory?.buffer;
+        if (!written && !buf) throw new Error('Encoder produced no data');
         return {
-          data: new Uint8Array(buf),
+          data: buf ? new Uint8Array(buf) : undefined,
+          path: written?.path,
+          bytes: written?.bytes,
           mime: await output.getMimeType().catch(() => FORMAT_INFO[s.format].mime),
           extension: FORMAT_INFO[s.format].extension,
           videoCodec: codec,
           audioCodec: audioCodec ?? undefined,
         };
       },
-      abort: () => output.cancel(),
+      abort: async () => {
+        await output.cancel().catch(() => {});
+        await file?.abort();
+      },
     };
   }
 
@@ -543,7 +573,7 @@ export class Exporter {
       },
       finish: async () => {
         const r = await session.finish();
-        return { data: r.data, path: r.path, mime: FORMAT_INFO[s.format].mime, extension: FORMAT_INFO[s.format].extension, videoCodec: codec, audioCodec: soundtrack ? 'aac' : undefined };
+        return { data: r.data, path: r.path, bytes: r.bytes, mime: FORMAT_INFO[s.format].mime, extension: FORMAT_INFO[s.format].extension, videoCodec: codec, audioCodec: soundtrack ? 'aac' : undefined };
       },
       abort: () => session.abort(),
     };

@@ -3,7 +3,7 @@
  * compositions and per-frame expressions, all executed in an isolated sandbox worker.
  *
  * Host side (UI thread):  ScriptRuntime, ExpressionService, typings for the editor.
- * Sandbox side (worker):  src/sandbox/worker.ts (entry), scene/macro/expression APIs.
+ * Sandbox side (worker):  src/sandbox/sandboxWorker.ts (entry), scene/macro/expression APIs.
  */
 export { ScriptRuntime, sanitizeSceneOutput, projectForSandbox, type ScriptRuntimeOptions, type RunOptions } from './host/runtime';
 export { ExpressionService, type AsyncExpressionResolver, type ExpressionServiceOptions } from './host/expressionService';

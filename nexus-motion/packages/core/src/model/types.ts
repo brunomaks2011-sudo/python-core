@@ -290,6 +290,7 @@ export interface Asset {
   /**
    * Where the bytes live:
    *  - file:///abs/path   (desktop, referenced in place)
+   *  - ./media/clip.mp4    (in saved projects: next to the project file)
    *  - idb://<id>          (web build, stored in IndexedDB)
    *  - data:...            (small embedded assets)
    *  - https://...         (remote)

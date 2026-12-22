@@ -69,7 +69,7 @@ const set = useConnect.setState;
 export async function initConnections(): Promise<void> {
   const [prefs, saved] = await Promise.all([platform.getSetting<Partial<AIPrefs>>('ai.prefs'), platform.getSetting<{ baseUrl?: string; model?: string }>('ai.compatible')]);
   set((s) => ({ prefs: { ...s.prefs, ...prefs, routing: prefs?.routing ?? {}, effort: prefs?.effort ?? {} } }));
-  await applyEndpoint({ baseUrl: saved?.baseUrl ?? '', model: saved?.model ?? '' });
+  await applyEndpoint({ baseUrl: saved?.baseUrl ?? '', model: saved?.model ?? '' }).catch(() => {});
   await refreshKeys();
 }
 
@@ -85,9 +85,16 @@ async function applyEndpoint(v: { baseUrl: string; model: string }) {
 export async function saveCompatible(v: { baseUrl: string; model: string }): Promise<string | null> {
   const baseUrl = v.baseUrl.trim();
   if (baseUrl && !hostOf(baseUrl)) return 'Use an https:// address, or http:// for a server on this computer or your local network.';
+  try {
+    await applyEndpoint({ baseUrl, model: v.model.trim() });
+  } catch (err) {
+    set({ compatible: { baseUrl: '', model: v.model.trim(), fromEnv: false } });
+    return (err as Error).message;
+  }
   await platform.setSetting('ai.compatible', { baseUrl, model: v.model.trim() });
-  await applyEndpoint({ baseUrl, model: v.model.trim() });
   set((s) => ({ models: { ...s.models, compatible: undefined } }));
+  // on the desktop a key belongs to the server it was entered for
+  await refreshKeys();
   return null;
 }
 

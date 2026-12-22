@@ -25,14 +25,17 @@ async function boot() {
   createRoot(document.getElementById('root')!).render(<App />);
   engineHost.init().catch((err) => ui.toast('The GPU renderer could not start', 'error', { detail: `${(err as Error)?.message ?? err}. NEXUS MOTION needs WebGL2.`, ms: 15000 }));
   scripts.prewarm();
+  const startup = (await platform.startupProject?.()) ?? null;
   const recovered = await projectService.checkRecovery();
-  if (!recovered) {
+  const opened = !!startup && (await projectService.open(startup));
+  if (!recovered && !opened) {
     await projectService.newProject({ example: true, skipConfirm: true });
     const launched = await platform.getSetting<boolean>('app.launched');
     if (launched && (await platform.recentProjects()).length) ui.open({ id: 'welcome' });
     await platform.setSetting('app.launched', true);
   }
   projectService.startAutosave();
+  platform.onOpenRequest?.((id) => void projectService.open(id));
   void initConnections()
     .then(restoreJobs)
     .catch((err) => ui.log('warn', `AI services: ${(err as Error).message}`, 'ai'));

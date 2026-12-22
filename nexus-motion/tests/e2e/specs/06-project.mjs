@@ -113,7 +113,7 @@ export default {
       await app.studio((s) => s.run('file.exportProject'));
       const file = await (await download).path();
       const json = JSON.parse(read(file).toString('utf8'));
-      assert.equal(json.format ?? json.type ?? 'nexus-motion', json.format ?? json.type ?? 'nexus-motion');
+      assert.equal(json.format, 'nexus-motion');
       assert.ok(json.assets[0].uri.startsWith('data:image/png'), 'media is embedded');
       assert.doesNotMatch(read(file).toString('utf8'), /api[_-]?key|sk-ant/i, 'no credentials in project files');
 
@@ -124,9 +124,7 @@ export default {
       }));
       const chooser = app.page.waitForEvent('filechooser');
       await app.studio((s) => void s.projects.openFile());
-      const confirm = app.page.locator('[data-testid=confirm-ok]');
-      await confirm.waitFor();
-      await confirm.click();
+      await app.page.locator('[data-testid=dialog-unsaved] button', { hasText: 'Don’t Save' }).click();
       await (await chooser).setFiles({ name: 'film.nexus', mimeType: 'application/json', buffer: read(file) });
       await app.waitFor((s) => s.editor.comp().layers[0]?.type === 'image' && s.docState().past.length === 0, null, 'the opened project');
       assert.deepEqual((await app.sample([[320, 180]]))[0], [255, 128, 0, 255]);

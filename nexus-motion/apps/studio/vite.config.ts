@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createAIMiddleware } from '../../packages/ai/src/node/server';
+import { isSandboxFile, SANDBOX_POLICY, WEB_POLICY } from './policy';
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -23,40 +24,30 @@ function aiServer(): Plugin {
   };
 }
 
-/**
- * Content-Security-Policy for production builds (the dev server needs inline scripts for
- * hot reload). Scripts only from the app itself; 'unsafe-eval' is required by the script
- * sandbox worker and by Monaco. The page may connect to any https address because AI
- * services and the user's own endpoint are chosen at run time; the desktop app replaces
- * this policy with a stricter one and sends AI requests through its main process.
- */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-eval' blob:",
-  "worker-src 'self' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: nexus-asset: https:",
-  "media-src 'self' data: blob: nexus-asset: https:",
-  "font-src 'self' data: blob: nexus-asset:",
-  "connect-src 'self' data: blob: nexus-asset: https: http://localhost:* http://127.0.0.1:*",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "frame-src 'none'",
-  "form-action 'none'",
-].join('; ');
-
+/** The policies of policy.ts for production builds; hot reload needs inline scripts. */
 function csp(): Plugin {
   return {
     name: 'nexus-csp',
     apply: 'build',
-    transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
+    transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${WEB_POLICY}" />`),
+  };
+}
+
+function sandboxPolicy(): Plugin {
+  return {
+    name: 'nexus-sandbox-policy',
+    configurePreviewServer: (server) =>
+      void server.middlewares.use((req, res, next) => {
+        if (isSandboxFile(new URL(req.url ?? '/', 'http://x').pathname)) res.setHeader('content-security-policy', SANDBOX_POLICY);
+        next();
+      }),
   };
 }
 
 export default defineConfig({
   root: r('.'),
   base: './',
-  plugins: [react(), csp(), aiServer()],
+  plugins: [react(), csp(), sandboxPolicy(), aiServer()],
   resolve: {
     alias: [{ find: /^@nexus\/(core|engine|scripting|ai)$/, replacement: r('../../packages/$1/src/index.ts') }],
   },
@@ -68,6 +59,7 @@ export default defineConfig({
     target: 'es2022',
     emptyOutDir: true,
     chunkSizeWarningLimit: 12000,
+    reportCompressedSize: false,
     sourcemap: false,
   },
   server: { port: 5173, strictPort: false },

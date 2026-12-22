@@ -1,0 +1,46 @@
+# Installers for the desktop app: `npm run package` in the repository root.
+appId: studio.nexusmotion.app
+productName: NEXUS MOTION
+copyright: MIT License
+directories:
+  output: release
+  buildResources: build
+# the bundles contain every dependency
+files:
+  - dist/**
+  - from: ../studio/dist
+    to: studio
+  - '!node_modules'
+asar: true
+npmRebuild: false
+fileAssociations:
+  - ext: nexus
+    name: NEXUS MOTION project
+    description: NEXUS MOTION project
+    mimeType: application/x-nexus-motion
+    role: Editor
+# switches of Electron that this app has no use for, but malware would
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableCookieEncryption: true
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+mac:
+  category: public.app-category.graphics-design
+  target: [dmg, zip]
+  hardenedRuntime: true
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  category: Graphics
+  target: [AppImage, deb]
+  synopsis: Code- and AI-driven motion graphics studio
+deb:
+  # only suggested: FFmpeg adds ProRes and H.264 encoding
+  recommends: [ffmpeg]

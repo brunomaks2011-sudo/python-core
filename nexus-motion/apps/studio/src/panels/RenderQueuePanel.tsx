@@ -7,7 +7,7 @@ import { useDoc } from '../state/doc';
 import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { platform } from '../platform';
-import { cancelRender, probeCapabilities, removeJob, renderJob, renderQueue, resetJob, updateJob, useRender, type JobSettings } from '../services/render';
+import { cancelRender, chooseOutput, probeCapabilities, removeJob, renderJob, renderQueue, resetJob, updateJob, useRender, type JobSettings } from '../services/render';
 import { formatBytes } from './ProjectPanel';
 
 function fmtTime(s: number) {
@@ -93,7 +93,12 @@ export function RenderQueuePanel() {
                 <span className="faint" style={{ fontSize: 11 }}>
                   Output
                 </span>
-                <input className="input grow" value={j.output} onChange={(e) => updateJob(j.id, { output: e.target.value })} onKeyDown={(e) => e.stopPropagation()} style={{ height: 22 }} />
+                <input className="input grow" value={j.output} title={j.output} onChange={(e) => updateJob(j.id, { output: e.target.value })} onKeyDown={(e) => e.stopPropagation()} style={{ height: 22, minWidth: 0 }} />
+                {platform.chooseOutputs ? (
+                  <button className="icon-btn sm" title="Choose where to save" disabled={st.status === 'rendering'} onClick={() => void chooseOutput(j.id)}>
+                    <FolderOpen />
+                  </button>
+                ) : null}
               </div>
               {st.status === 'rendering' || st.status === 'done' ? (
                 <>

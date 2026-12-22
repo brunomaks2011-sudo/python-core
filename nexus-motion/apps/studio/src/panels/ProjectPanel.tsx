@@ -12,7 +12,7 @@ import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { pickImage } from '../services/ai/media';
-import { importFiles, pickAndImport } from '../services/assets';
+import { importFiles, pickAndImport, replaceMedia } from '../services/assets';
 import { layout } from '../services/layout';
 import { platform } from '../platform';
 import { openMenu, SEP, type MenuItem } from '../components/Menu';
@@ -282,6 +282,7 @@ function AssetItem({ asset, selected, onSelect }: { asset: Asset; selected: bool
     ...(asset.kind === 'image' ? [{ label: 'Make a Video from It with AI…', run: () => void pickImage('video', 'start', asset).then(() => openHub('video')) }] : []),
     { label: 'New Composition from Asset', disabled: !(asset.kind === 'image' || asset.kind === 'video'), run: () => compFromAsset(asset) },
     { label: 'Rename…', run: () => void ui.prompt('Rename asset', 'Name', asset.name).then((n) => n && A.renameAsset(asset.id, n)) },
+    { label: 'Replace File…', run: () => void replaceMedia(asset.id) },
     ...(platform.reveal && asset.uri.startsWith('file://') ? [{ label: 'Reveal in Folder', run: () => void platform.reveal!(asset.uri) }] : []),
     SEP,
     { label: 'Delete', run: () => void ui.confirm('Delete asset?', `"${asset.name}" — layers using it will show as missing.`, { confirmLabel: 'Delete', danger: true }).then((ok) => ok && A.deleteAssets([asset.id])) },

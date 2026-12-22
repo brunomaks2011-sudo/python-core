@@ -11,6 +11,7 @@ export type DialogId =
   | { id: 'versions' }
   | { id: 'confirm'; title: string; message: string; confirmLabel?: string; danger?: boolean; resolve: (ok: boolean) => void }
   | { id: 'prompt'; title: string; label: string; value: string; resolve: (v: string | null) => void }
+  | { id: 'unsaved'; name: string; resolve: (v: 'save' | 'discard' | 'cancel') => void }
   | { id: 'recovery'; savedAt: string; resolve: (ok: boolean) => void }
   /** Compare code before accepting it; `apply` gets the (possibly edited) new version. */
   | { id: 'diff'; title: string; before: string; after: string; language: string; apply: (code: string) => void }
@@ -81,6 +82,14 @@ let toastId = 1;
 let logId = 1;
 const MAX_LOG = 2000;
 
+/** Questions wait for each other; a second dialog of the same kind would swallow the first answer. */
+let asking: Promise<unknown> = Promise.resolve();
+function ask<T>(dialog: (resolve: (answer: T) => void) => DialogId): Promise<T> {
+  const answer = asking.then(() => new Promise<T>((resolve) => ui.open(dialog(resolve))));
+  asking = answer;
+  return answer;
+}
+
 export const ui = {
   open(d: DialogId): void {
     useUI.setState((s) => ({ dialogs: [...s.dialogs.filter((x) => x.id !== d.id), d] }));
@@ -89,10 +98,14 @@ export const ui = {
     useUI.setState((s) => ({ dialogs: s.dialogs.filter((x) => x.id !== id) }));
   },
   confirm(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
-    return new Promise((resolve) => ui.open({ id: 'confirm', title, message, ...opts, resolve }));
+    return ask((resolve) => ({ id: 'confirm', title, message, ...opts, resolve }));
   },
   prompt(title: string, label: string, value = ''): Promise<string | null> {
-    return new Promise((resolve) => ui.open({ id: 'prompt', title, label, value, resolve }));
+    return ask((resolve) => ({ id: 'prompt', title, label, value, resolve }));
+  },
+  /** What to do with unsaved work before it goes away. */
+  unsaved(name: string): Promise<'save' | 'discard' | 'cancel'> {
+    return ask((resolve) => ({ id: 'unsaved', name, resolve }));
   },
   toast(text: string, kind: Toast['kind'] = 'info', opts: { detail?: string; action?: Toast['action']; ms?: number } = {}): void {
     const id = toastId++;

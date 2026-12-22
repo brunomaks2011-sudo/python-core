@@ -8,6 +8,7 @@ import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { pickAndImport } from './assets';
+import { platform } from '../platform';
 import { engineHost } from './engineHost';
 import { projectService } from './project';
 import { scripts } from './scripts';
@@ -110,10 +111,11 @@ register([
   { id: 'file.saveVersion', label: 'Save Version…', category: 'File', run: () => projectService.saveVersion() },
   { id: 'file.versions', label: 'Version History…', category: 'File', run: () => ui.open({ id: 'versions' }), enabled: () => !!useDoc.getState().fileId },
   { id: 'file.import', label: 'Import Files…', category: 'File', shortcut: 'Mod+I', run: () => pickAndImport() },
-  { id: 'file.exportProject', label: 'Export Project File (.nexus)…', category: 'File', run: () => projectService.exportProjectFile() },
+  { id: 'file.exportProject', label: platform.kind === 'desktop' ? 'Collect Project and Media…' : 'Export Project File (.nexus)…', category: 'File', run: () => projectService.exportProjectFile() },
   { id: 'file.render', label: 'Export / Add to Render Queue…', category: 'File', shortcut: 'Mod+M', run: () => ui.open({ id: 'export', compId: editor.comp()!.id }), enabled: hasComp },
   { id: 'file.snapshot', label: 'Save Frame as PNG', category: 'File', shortcut: 'Mod+Alt+S', run: () => saveSnapshot(), enabled: hasComp },
   { id: 'file.settings', label: 'Settings…', category: 'File', shortcut: 'Mod+,', run: () => ui.open({ id: 'settings' }) },
+  ...(platform.kind === 'desktop' ? [{ id: 'file.quit', label: 'Quit', category: 'File', shortcut: 'Mod+Q', run: () => window.close() }] : []),
 
   // Edit
   { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Mod+Z', run: () => void announce('Undo', doc.undo()), enabled: () => useDoc.getState().past.length > 0 || !!useDoc.getState().txn },
@@ -240,6 +242,7 @@ register([
   ...TEMPLATES.map((t) => ({ id: `template.${t.id}`, label: `New from Template: ${t.title}`, category: 'Composition', run: () => buildTemplate(t.id) })),
 
   // Window
+  { id: 'window.fullscreen', label: 'Full Screen', category: 'Window', shortcut: 'F11', run: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}), checked: () => !!document.fullscreenElement },
   { id: 'window.reset', label: 'Reset Workspace Layout', category: 'Window', run: () => layout.reset() },
   ...['project', 'effects', 'viewer', 'timeline', 'inspector', 'code', 'console', 'render', 'ai', 'history'].map((p) => ({
     id: `window.${p}`,
@@ -284,7 +287,6 @@ async function saveSnapshot() {
   if (!comp || !shot) return;
   const blob = await new Promise<Blob | null>((r) => shot.toBlob(r, 'image/png'));
   if (!blob) return;
-  const { platform } = await import('../platform');
   const frame = Math.round(editor.time() * comp.fps);
   const where = await platform.saveOutput(blob, `${comp.name}_${String(frame).padStart(4, '0')}.png`, 'image/png');
   if (where) ui.toast(`Saved ${where}`, 'success');

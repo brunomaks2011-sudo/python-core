@@ -5,23 +5,20 @@
  */
 import { parseProject, serializeProject, type Asset, type Project } from '@nexus/core';
 import { AIError } from '@nexus/ai';
-import type { FfmpegBridge, FfmpegJob, FfmpegSession } from '@nexus/engine';
-import type { ImportedFile, NexusBridge, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
+import type { ExportFile, FfmpegBridge, FfmpegJob, FfmpegSession } from '@nexus/engine';
+import { localAssetUrl } from './assetUrl';
+import type { ImportedFile, NexusBridge, OpenedProject, OutputItem, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
 
 /** Head of a provider response; the body follows as ai:chunk messages. */
 type WireResponse = { status: number; statusText: string; headers: Record<string, string> } | { error: { code: string; message: string } };
 
 interface WireProject {
   json: string;
-  path?: string;
-  id?: string;
+  path: string;
+  missing: string[];
 }
 
-/** Media served by the main process through the nexus-asset:// protocol. */
-export function localAssetUrl(fileUri: string): string {
-  const path = decodeURIComponent(fileUri.replace(/^file:\/\//, ''));
-  return `nexus-asset://local/${encodeURIComponent(path)}`;
-}
+const opened = (r: WireProject): OpenedProject => ({ project: parseProject(r.json), id: r.path, path: r.path, missing: r.missing });
 
 export class DesktopPlatform implements Platform {
   readonly kind = 'desktop' as const;
@@ -39,7 +36,7 @@ export class DesktopPlatform implements Platform {
         const id = await b.invoke<string>('ffmpeg:begin', job);
         return {
           write: (rgba) => b.invoke('ffmpeg:write', id, rgba),
-          finish: () => b.invoke<{ data?: Uint8Array; path?: string }>('ffmpeg:finish', id),
+          finish: () => b.invoke<{ path: string; bytes: number }>('ffmpeg:finish', id),
           abort: () => b.invoke('ffmpeg:abort', id),
         };
       },
@@ -67,7 +64,7 @@ export class DesktopPlatform implements Platform {
 
   async loadProject(id: string) {
     const r = await this.bridge.invoke<WireProject | null>('project:load', id);
-    return r ? { project: parseProject(r.json), id: r.path ?? id, path: r.path } : null;
+    return r ? opened(r) : null;
   }
 
   async saveProject(project: Project, opts: { path?: string | null; saveAs?: boolean; thumbnail?: string }): Promise<SaveResult | null> {
@@ -82,7 +79,7 @@ export class DesktopPlatform implements Platform {
 
   async openProjectFile() {
     const r = await this.bridge.invoke<WireProject | null>('project:open');
-    return r ? { project: parseProject(r.json), id: r.path ?? '', path: r.path } : null;
+    return r ? opened(r) : null;
   }
 
   async readProjectFile(file: File) {
@@ -166,8 +163,8 @@ export class DesktopPlatform implements Platform {
   assetUrl(asset: Asset): string {
     if (asset.uri.startsWith('file://')) return localAssetUrl(asset.uri);
     if (asset.uri.startsWith('builtin://')) return new URL(`./samples/${asset.uri.slice(10)}`, document.baseURI).href;
-    if (asset.uri.startsWith('idb://')) throw new Error('This asset was stored by the web version; re-import it on desktop');
-    return asset.uri;
+    if (asset.uri.startsWith('data:') || asset.uri.startsWith('blob:')) return asset.uri;
+    throw new Error(asset.uri.startsWith('idb://') ? 'This file is in the storage of a web browser. Export the project there to get it with its media.' : 'Files on other computers are not loaded. Import a copy instead.');
   }
 
   /* ------------------------------------------------------------ export */
@@ -177,8 +174,17 @@ export class DesktopPlatform implements Platform {
     return send().then((bytes) => this.bridge.invoke<string | null>('output:save', { data: bytes, name: suggestedName, mime, path: opts.path ?? null }));
   }
 
-  chooseOutputPath(suggestedName: string, extension: string): Promise<string | null> {
-    return this.bridge.invoke('output:choose', { name: suggestedName, extension });
+  chooseOutputs(items: OutputItem[]): Promise<string[] | null> {
+    return this.bridge.invoke('output:choose', items);
+  }
+
+  async openOutput(path: string): Promise<ExportFile> {
+    const id = await this.bridge.invoke<string>('output:open', path);
+    return {
+      write: (data, position) => this.bridge.invoke('output:chunk', id, data, position),
+      close: () => this.bridge.invoke('output:close', id, true),
+      abort: () => this.bridge.invoke('output:close', id, false),
+    };
   }
 
   async writeOutputFile(folder: string, name: string, data: Uint8Array): Promise<void> {
@@ -271,6 +277,19 @@ export class DesktopPlatform implements Platform {
 
   onBeforeClose(handler: () => boolean | Promise<boolean>): void {
     this.closeHandler = handler;
+    this.bridge.send('app:ready');
+  }
+
+  startupProject(): Promise<string | null> {
+    return this.bridge.invoke('project:startup');
+  }
+
+  onOpenRequest(handler: (id: string) => void): void {
+    this.bridge.on('project:open-request', (path) => path && handler(String(path)));
+  }
+
+  setProgress(value: number | null, message?: string): void {
+    this.bridge.send('window:progress', value, message);
   }
 
   setTitle(title: string): void {

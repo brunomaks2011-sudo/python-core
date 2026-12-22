@@ -12,11 +12,15 @@ const IGNORED = [/GPU stall/, /GL Driver Message/, /React DevTools/, /\[vite\]/,
 
 export class App {
   constructor(page, { url, shots }) {
-    this.page = page;
     this.url = url;
     this.shots = shots;
     this.errors = [];
     this.allowed = [];
+    if (page) this.attach(page);
+  }
+
+  attach(page) {
+    this.page = page;
     page.on('console', (m) => {
       if (m.type() === 'error') this.errors.push(m.text());
     });

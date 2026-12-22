@@ -14,6 +14,7 @@ export {
   ExportAbortedError,
   FORMAT_INFO,
   planExport,
+  type ExportFile,
   type ExportFormat,
   type ExportHooks,
   type ExportPhase,

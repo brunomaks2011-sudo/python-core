@@ -48,6 +48,8 @@ function DialogSwitch({ d }: { d: DialogId }) {
       return <ConfirmDialog d={d} />;
     case 'prompt':
       return <PromptDialog d={d} />;
+    case 'unsaved':
+      return <UnsavedDialog d={d} />;
     case 'recovery':
       return <RecoveryDialog d={d} />;
     case 'shortcuts':
@@ -57,8 +59,9 @@ function DialogSwitch({ d }: { d: DialogId }) {
   }
 }
 
-export function Modal({ id, title, children, footer, width = 520, onClose, testId }: { id: DialogId['id']; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number; onClose?: () => void; testId?: string }) {
-  const close = onClose ?? (() => ui.close(id));
+/** `onClose` null: the question has to be answered with one of its buttons. */
+export function Modal({ id, title, children, footer, width = 520, onClose, testId }: { id: DialogId['id']; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number; onClose?: (() => void) | null; testId?: string }) {
+  const close = onClose === null ? () => {} : (onClose ?? (() => ui.close(id)));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -74,9 +77,11 @@ export function Modal({ id, title, children, footer, width = 520, onClose, testI
       <div className="dialog" style={{ width }} role="dialog" aria-label={typeof title === 'string' ? title : undefined} data-testid={testId ?? `dialog-${id}`}>
         <div className="dialog-head">
           <span className="grow">{title}</span>
-          <button className="icon-btn" onClick={close} title="Close (Esc)">
-            <X />
-          </button>
+          {onClose === null ? null : (
+            <button className="icon-btn" onClick={close} title="Close (Esc)">
+              <X />
+            </button>
+          )}
         </div>
         <div className="dialog-body">{children}</div>
         {footer ? <div className="dialog-foot">{footer}</div> : null}
@@ -243,6 +248,8 @@ function CompDialog({ compId }: { compId?: string }) {
 /* ------------------------------------------------------------------ export */
 
 const FORMATS: ExportFormat[] = ['mp4', 'webm', 'mov', 'gif', 'png-sequence', 'jpeg-sequence', 'wav'];
+const NATIVE_CODECS = { mp4: ['avc', 'hevc'], mov: ['avc', 'hevc', 'prores'], webm: ['vp9'] };
+const CODEC_NAMES: Record<string, string> = { avc: 'H.264', hevc: 'H.265 (HEVC)', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', prores: 'ProRes 422 HQ' };
 
 function ExportDialog({ compId }: { compId: string }) {
   const comp = useDoc((s) => findComposition(s.project, compId));
@@ -266,15 +273,19 @@ function ExportDialog({ compId }: { compId: string }) {
     if (m === 'work') setS({ ...s, start: comp.workArea[0], end: comp.workArea[1] });
     if (m === 'all') setS({ ...s, start: 0, end: comp.duration });
   };
-  const codecs = s.format === 'mp4' ? ['avc', 'hevc', 'av1'] : s.format === 'webm' ? ['vp9', 'av1', 'vp8'] : s.format === 'mov' ? ['avc', 'hevc'] : [];
-  const usable = codecs.filter((c) => !caps || caps.video.includes(c));
+  const video = s.format === 'mp4' || s.format === 'mov' || s.format === 'webm';
+  // without an H.264 encoder in the runtime (common on Linux), FFmpeg makes the file that plays everywhere
+  const encoder = s.encoder ?? (ffmpeg && caps && !caps.video.includes('avc') && (s.format === 'mp4' || s.format === 'mov') ? 'ffmpeg' : 'webcodecs');
+  const native = video && ffmpeg && (encoder === 'ffmpeg' || (s.format === 'mov' && s.transparent));
+  const codecs = !video ? [] : native ? NATIVE_CODECS[s.format as 'mp4'] : s.format === 'mp4' ? ['avc', 'hevc', 'av1'] : s.format === 'webm' ? ['vp9', 'av1', 'vp8'] : ['avc', 'hevc'];
+  const usable = codecs.filter((c) => native || !caps || caps.video.includes(c));
   const submit = (start: boolean) => {
-    addJob(comp.id, { ...s, height }, output);
+    addJob(comp.id, { ...s, encoder: native ? 'ffmpeg' : 'webcodecs', codec: s.codec && codecs.includes(s.codec) ? s.codec : undefined, height }, output);
     ui.close('export');
     if (start) void renderQueue();
     else ui.toast('Added to the render queue', 'info', { action: { label: 'Render', run: () => void renderQueue() } });
   };
-  const noEncoder = info.video && s.format !== 'gif' && !s.format.endsWith('sequence') && caps && !usable.length && !(ffmpeg && s.encoder === 'ffmpeg');
+  const noEncoder = video && caps && !usable.length;
   return (
     <Modal
       id="export"
@@ -297,20 +308,24 @@ function ExportDialog({ compId }: { compId: string }) {
       <div className="form-grid wide">
         <label>Format</label>
         <Select value={s.format} options={FORMATS.map((f) => ({ value: f, label: FORMAT_INFO[f].label }))} onChange={(f) => setFormat(f as ExportFormat)} />
+        {ffmpeg && video ? (
+          <>
+            <label>Encoder</label>
+            <Select value={native ? 'ffmpeg' : 'webcodecs'} options={[{ value: 'webcodecs', label: 'Built in (WebCodecs)' }, { value: 'ffmpeg', label: 'FFmpeg on this computer' }]} onChange={(e) => setS({ ...s, encoder: e as JobSettings['encoder'], codec: undefined })} />
+          </>
+        ) : null}
         {codecs.length ? (
           <>
             <label>Codec</label>
-            <Select
-              value={s.codec ?? 'auto'}
-              options={[{ value: 'auto', label: 'Auto (best available)' }, ...codecs.map((c) => ({ value: c, label: `${c.toUpperCase()}${caps && !caps.video.includes(c) ? ' (unavailable)' : ''}` }))]}
-              onChange={(c) => setS({ ...s, codec: c })}
-            />
-          </>
-        ) : null}
-        {ffmpeg && (s.format === 'mov' || s.format === 'mp4') ? (
-          <>
-            <label>Encoder</label>
-            <Select value={s.encoder ?? 'webcodecs'} options={[{ value: 'webcodecs', label: 'GPU (WebCodecs)' }, { value: 'ffmpeg', label: 'FFmpeg (ProRes / H.264, desktop)' }]} onChange={(e) => setS({ ...s, encoder: e as JobSettings['encoder'] })} />
+            {native && s.format === 'mov' && s.transparent ? (
+              <span className="faint">ProRes 4444, the one with transparency</span>
+            ) : (
+              <Select
+                value={s.codec && codecs.includes(s.codec) ? s.codec : 'auto'}
+                options={[{ value: 'auto', label: 'Auto (best available)' }, ...codecs.map((c) => ({ value: c, label: `${CODEC_NAMES[c] ?? c}${usable.includes(c) ? '' : ' (unavailable)'}` }))]}
+                onChange={(c) => setS({ ...s, codec: c })}
+              />
+            )}
           </>
         ) : null}
         {info.video ? (
@@ -458,7 +473,7 @@ function GeneralSettings() {
       <span className="faint">{platform.storageLabel}</span>
       <label>Recovery</label>
       <span className="faint" style={{ fontSize: 11.5 }}>
-        Unsaved changes are snapshotted every 20 seconds and offered back after a crash. Versions keep up to 50 snapshots per project.
+        Unsaved changes are stored every 20 seconds and offered back after a crash. The last 50 automatic versions of a project are kept, and all that you named.
       </span>
     </div>
   );
@@ -590,6 +605,37 @@ function ConfirmDialog({ d }: { d: Extract<DialogId, { id: 'confirm' }> }) {
   );
 }
 
+function UnsavedDialog({ d }: { d: Extract<DialogId, { id: 'unsaved' }> }) {
+  const done = (answer: 'save' | 'discard' | 'cancel') => {
+    ui.close('unsaved');
+    d.resolve(answer);
+  };
+  return (
+    <Modal
+      id="unsaved"
+      title={`Save changes to “${d.name}”?`}
+      width={440}
+      onClose={() => done('cancel')}
+      footer={
+        <>
+          <button className="btn" onClick={() => done('discard')}>
+            Don’t Save
+          </button>
+          <span className="grow" />
+          <button className="btn" onClick={() => done('cancel')}>
+            Cancel
+          </button>
+          <button className="btn primary" autoFocus onClick={() => done('save')}>
+            Save
+          </button>
+        </>
+      }
+    >
+      Changes since the last save are lost if you don’t save them.
+    </Modal>
+  );
+}
+
 function PromptDialog({ d }: { d: Extract<DialogId, { id: 'prompt' }> }) {
   const [v, setV] = useState(d.value);
   const done = (value: string | null) => {
@@ -644,7 +690,7 @@ function RecoveryDialog({ d }: { d: Extract<DialogId, { id: 'recovery' }> }) {
       id="recovery"
       title="Recover unsaved work?"
       width={440}
-      onClose={() => done(false)}
+      onClose={null}
       footer={
         <>
           <button className="btn" onClick={() => done(false)}>

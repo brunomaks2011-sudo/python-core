@@ -3,11 +3,12 @@
  * history. Storage itself is delegated to the platform (IndexedDB or files on disk).
  */
 import { createProject, createScript, DEFAULT_SCENE_SCRIPT, type Project } from '@nexus/core';
-import { platform } from '../platform';
+import { platform, type OpenedProject } from '../platform';
 import { doc, useDoc } from '../state/doc';
 import { EMPTY_SELECTION, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { engineHost } from './engineHost';
+import { useRender } from './render';
 import { scripts } from './scripts';
 
 const RECOVERY_INTERVAL_MS = 20_000;
@@ -35,15 +36,32 @@ function resetEditor(project: Project) {
   });
 }
 
-async function confirmDiscard(action: string): Promise<boolean> {
+/** Show a project that was read, and say which of its media is gone. */
+function show(r: OpenedProject, dirty = false) {
+  engineHost.pause();
+  doc.load(r.project, { id: dirty ? null : r.id, path: r.path }, { dirty });
+  resetEditor(r.project);
+  ui.log('info', `Opened ${r.project.name}`, 'project');
+  const { missing = [] } = r;
+  if (!missing.length) return;
+  for (const name of missing) ui.log('warn', `Missing media: ${name}`, 'project');
+  ui.toast(missing.length === 1 ? `“${missing[0]}” was not found` : `${missing.length} media files were not found`, 'warn', { detail: 'Put them back, or next to the project file, and open the project again. Replacing a file in the Project panel works too.', ms: 12_000 });
+}
+
+/** Before the project is left: save unsaved work or drop it. False: stay here. */
+async function leaveProject(): Promise<boolean> {
   if (!doc.dirty) return true;
-  return ui.confirm('Unsaved changes', `The project has unsaved changes. ${action} anyway? Unsaved work will be lost (a recovery copy is kept until you save).`, { confirmLabel: action, danger: true });
+  const answer = await ui.unsaved(doc.project.name);
+  if (answer === 'save') return projectService.save();
+  if (answer === 'cancel') return false;
+  await platform.clearRecovery().catch(() => {});
+  return true;
 }
 
 export const projectService = {
   /** New project; with `example`, adds the starter scene script and runs it. */
   async newProject(opts: { example?: boolean; name?: string; width?: number; height?: number; fps?: number; duration?: number; skipConfirm?: boolean } = {}): Promise<void> {
-    if (!opts.skipConfirm && !(await confirmDiscard('Create a new project'))) return;
+    if (!opts.skipConfirm && !(await leaveProject())) return;
     engineHost.pause();
     const project = createProject({ name: opts.name ?? 'Untitled Project', width: opts.width, height: opts.height, fps: opts.fps, duration: opts.duration });
     if (opts.example) {
@@ -61,17 +79,14 @@ export const projectService = {
   },
 
   async open(id: string): Promise<boolean> {
-    if (!(await confirmDiscard('Open another project'))) return false;
+    if (!(await leaveProject())) return false;
     try {
       const r = await platform.loadProject(id);
       if (!r) {
         ui.toast('Project not found', 'error');
         return false;
       }
-      engineHost.pause();
-      doc.load(r.project, { id: r.id, path: r.path });
-      resetEditor(r.project);
-      ui.log('info', `Opened ${r.project.name}`, 'project');
+      show(r);
       return true;
     } catch (err) {
       ui.toast('Could not open project', 'error', { detail: (err as Error).message });
@@ -81,14 +96,11 @@ export const projectService = {
 
   /** Open a .nexus file: from the picker, or `file` when one was dropped on the window. */
   async openFile(file?: File): Promise<boolean> {
-    if (!(await confirmDiscard('Open another project'))) return false;
+    if (!(await leaveProject())) return false;
     try {
       const r = file ? await platform.readProjectFile(file) : await platform.openProjectFile();
       if (!r) return false;
-      engineHost.pause();
-      doc.load(r.project, { id: platform.kind === 'web' ? null : r.id, path: r.path }, { dirty: platform.kind === 'web' });
-      resetEditor(r.project);
-      ui.log('info', `Opened ${r.project.name}`, 'project');
+      show(r, platform.kind === 'web');
       return true;
     } catch (err) {
       ui.toast('Could not open project file', 'error', { detail: (err as Error).message });
@@ -196,14 +208,13 @@ export const projectService = {
       }
     }, RECOVERY_INTERVAL_MS);
     platform.onBeforeClose?.(async () => {
-      if (!doc.dirty) return true;
-      return ui.confirm('Quit without saving?', 'The project has unsaved changes.', { confirmLabel: 'Quit without saving', danger: true });
+      if (useRender.getState().running && !(await ui.confirm('A render is running', 'Quitting stops it, and the unfinished file is deleted.', { confirmLabel: 'Stop and Quit', danger: true }))) return false;
+      return leaveProject();
     });
     window.addEventListener('beforeunload', (e) => {
-      if (platform.kind === 'web' && doc.dirty) {
-        void projectService.writeRecovery();
-        e.preventDefault();
-      }
+      if (platform.kind !== 'web') return;
+      if (doc.dirty) void projectService.writeRecovery();
+      if (doc.dirty || useRender.getState().running) e.preventDefault();
     });
   },
 };

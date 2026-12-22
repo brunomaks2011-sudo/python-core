@@ -2,6 +2,8 @@
  * Public rendering facade. One Engine = one WebGL renderer + canvas. The studio viewer owns
  * one; exports create their own so rendering never blocks the editor.
  */
+// shaders without generated code: the page's policy forbids eval()
+import 'pixi.js/unsafe-eval';
 import { autoDetectRenderer, Container, type Renderer, type WebGLRenderer } from 'pixi.js';
 import { findComposition, type ExpressionResolver, type Layer, type Project, type Vec2 } from '@nexus/core';
 import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';

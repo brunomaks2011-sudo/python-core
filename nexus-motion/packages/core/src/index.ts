@@ -33,5 +33,6 @@ export * from './project/ops';
 export * from './project/hierarchy';
 export * from './project/scriptMerge';
 export * from './project/serialize';
+export * from './project/versions';
 
 export * from './codegen/declarative';

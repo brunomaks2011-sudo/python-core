@@ -11,13 +11,13 @@ const OAUTH_BETA = 'oauth-2025-04-20';
 /** Look for a new sign-in at most this often. */
 const RECHECK_MS = 5_000;
 
-export function createAnthropicLogin(): () => Promise<Credential | null> {
+export function createAnthropicLogin(request: (url: string, init: RequestInit) => Promise<Response> = (url, init) => fetch(url, init)): () => Promise<Credential | null> {
   let profile: Promise<CredentialResult | null> | null = null;
   let at = 0;
   return async () => {
     if (!profile || (Date.now() - at > RECHECK_MS && !(await profile))) {
       at = Date.now();
-      profile = defaultCredentials({ baseURL: BASE_URL, fetch: (url, init) => fetch(url as string, init as RequestInit) }).catch(() => null);
+      profile = defaultCredentials({ baseURL: BASE_URL, fetch: (url, init) => request(String(url), init as RequestInit) }).catch(() => null);
     }
     const p = await profile;
     // a profile for another API host is not ours to use

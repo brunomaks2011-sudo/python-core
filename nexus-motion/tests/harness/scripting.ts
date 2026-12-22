@@ -7,7 +7,7 @@ import { createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, generat
 import type { Engine } from '@nexus/engine';
 import { ExpressionService, ScriptRuntime } from '@nexus/scripting';
 
-const createWorker = () => new Worker(new URL('../../packages/scripting/src/sandbox/worker.ts', import.meta.url), { type: 'module' });
+const createWorker = () => new Worker(new URL('../../packages/scripting/src/sandbox/sandboxWorker.ts', import.meta.url), { type: 'module' });
 
 export async function scriptingTests(engine: Engine, out: HTMLElement): Promise<Record<string, unknown>> {
   const r: Record<string, unknown> = {};

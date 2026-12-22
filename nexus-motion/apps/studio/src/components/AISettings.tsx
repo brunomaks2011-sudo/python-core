@@ -57,8 +57,14 @@ function ProviderCard({ spec, local }: { spec: CredentialSpec; local: boolean })
 
   const save = async () => {
     if (!draft.trim()) return;
-    await saveKey(spec.provider, draft);
+    try {
+      await saveKey(spec.provider, draft);
+    } catch (err) {
+      ui.toast('The key could not be saved', 'error', { detail: (err as Error).message });
+      return;
+    }
     setDraft('');
+    if (platform.kind === 'desktop' && useConnect.getState().keys[spec.provider] === 'session') ui.toast('This computer has no key store', 'warn', { detail: 'The key is kept in memory until you close the app. An environment variable stays.' });
     // a list of models proves that the key works
     if (isReady(spec.provider)) void loadModels(spec.provider, true);
   };

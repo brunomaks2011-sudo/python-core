@@ -3,7 +3,7 @@
  * bytes live in IndexedDB; output is downloaded. API keys stay in memory for the session,
  * or in the environment of the local server that serves the page.
  */
-import { migrateProject, parseProject, serializeProject, uid, type Asset, type Project } from '@nexus/core';
+import { migrateProject, parseProject, serializeProject, uid, versionsToDrop, type Asset, type Project } from '@nexus/core';
 import { CREDENTIALS, localServerOf, WebAccess } from '@nexus/ai';
 import { idb } from './idb';
 import type { ImportedFile, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
@@ -20,8 +20,6 @@ interface VersionRecord {
   createdAt: string;
   json: string;
 }
-
-const MAX_VERSIONS = 50;
 
 function download(data: Blob, name: string) {
   const url = URL.createObjectURL(data);
@@ -139,8 +137,7 @@ export class WebPlatform implements Platform {
   async saveVersion(projectId: string, project: Project, label: string): Promise<void> {
     const id = uid('ver');
     await idb.put('versions', { key: `${projectId}:${id}`, projectId, id, label, createdAt: new Date().toISOString(), json: serializeProject(project, false) } satisfies VersionRecord);
-    const all = (await idb.byIndex<VersionRecord>('versions', 'projectId', projectId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    for (const old of all.slice(MAX_VERSIONS)) await idb.delete('versions', old.key);
+    for (const old of versionsToDrop(await idb.byIndex<VersionRecord>('versions', 'projectId', projectId))) await idb.delete('versions', old.key);
   }
 
   async listVersions(projectId: string): Promise<VersionInfo[]> {
@@ -187,7 +184,7 @@ export class WebPlatform implements Platform {
   assetUrl(asset: Asset): string | Promise<string> {
     if (asset.uri.startsWith('idb://')) return this.resolveUri(asset.uri);
     if (asset.uri.startsWith('builtin://')) return new URL(`./samples/${asset.uri.slice(10)}`, document.baseURI).href;
-    if (asset.uri.startsWith('file://')) throw new Error('Local files can only be opened in the desktop app');
+    if (asset.uri.startsWith('file://') || asset.uri.startsWith('./')) throw new Error('This file is on the computer where the project was saved. Import it again, or open the project in the desktop app');
     return asset.uri;
   }
 

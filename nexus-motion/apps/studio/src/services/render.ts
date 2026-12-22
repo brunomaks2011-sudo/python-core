@@ -127,18 +127,63 @@ export function cancelRender(): void {
   abort?.abort();
 }
 
-/** Render every enabled job that has not finished yet, in order. */
+const isSequence = (f: OutputFormat) => f === 'png-sequence' || f === 'jpeg-sequence';
+
+/**
+ * Desktop: ask where jobs go before the first one starts, so that a long queue never waits
+ * for an answer. False when the question was cancelled.
+ */
+async function chooseDestinations(jobs: RenderJobSpec[], fresh = false): Promise<boolean> {
+  if (!platform.chooseOutputs) return true;
+  const items = jobs.map((j) => {
+    const format = (j.settings as unknown as JobSettings).format;
+    const name = j.output || outputName(j.name, format);
+    return { name: fresh ? name.replace(/^.*[\\/]/, '') : name, extension: isSequence(format) ? '' : FORMAT_INFO[format].extension };
+  });
+  const paths = await platform.chooseOutputs(items);
+  if (!paths) return false;
+  const changed = new Map(jobs.map((j, i) => [j.id, paths[i]] as const).filter(([id, path]) => jobs.find((j) => j.id === id)!.output !== path));
+  if (changed.size) {
+    doc.apply('Choose render output', (p) => {
+      for (const j of p.renderQueue) if (changed.has(j.id)) j.output = changed.get(j.id)!;
+    });
+  }
+  return true;
+}
+
+/** Desktop: choose another place for a job. */
+export async function chooseOutput(id: string): Promise<void> {
+  const job = doc.project.renderQueue.find((j) => j.id === id);
+  if (job) await chooseDestinations([job], true);
+}
+
+/** Render every enabled job that has not finished yet, in order, with those added meanwhile. */
 export async function renderQueue(): Promise<void> {
   if (queueRunning) return;
   queueRunning = true;
+  const tried = new Set<string>();
   try {
-    for (const job of doc.project.renderQueue) {
-      if (!job.enabled) continue;
-      const st = useRender.getState().jobs[job.id]?.status;
-      if (st === 'done') continue;
-      const ok = await renderJob(job.id);
-      if (!ok && useRender.getState().jobs[job.id]?.status === 'cancelled') break;
+    for (;;) {
+      const open = doc.project.renderQueue.filter((j) => j.enabled && !tried.has(j.id) && useRender.getState().jobs[j.id]?.status !== 'done');
+      if (!open.length || !(await chooseDestinations(open))) return;
+      for (const job of open) {
+        tried.add(job.id);
+        const ok = await run(job.id);
+        if (!ok && useRender.getState().jobs[job.id]?.status === 'cancelled') return;
+      }
     }
+  } finally {
+    queueRunning = false;
+  }
+}
+
+/** Render one job now. */
+export async function renderJob(id: string): Promise<boolean> {
+  const job = doc.project.renderQueue.find((j) => j.id === id);
+  if (!job || queueRunning || useRender.getState().running) return false;
+  queueRunning = true;
+  try {
+    return (await chooseDestinations([job])) && (await run(id));
   } finally {
     queueRunning = false;
   }
@@ -148,9 +193,9 @@ function setJob(id: string, patch: Partial<JobState>) {
   useRender.setState((s) => ({ jobs: { ...s.jobs, [id]: { ...(s.jobs[id] ?? { status: 'queued', progress: null }), ...patch } } }));
 }
 
-export async function renderJob(id: string): Promise<boolean> {
+async function run(id: string): Promise<boolean> {
   const job = doc.project.renderQueue.find((j) => j.id === id);
-  if (!job || useRender.getState().running) return false;
+  if (!job) return false;
   const project = doc.project; // snapshot: edits during the render don't affect it
   const comp = findComposition(project, job.compositionId);
   if (!comp) {
@@ -159,17 +204,10 @@ export async function renderJob(id: string): Promise<boolean> {
   }
   const s = job.settings as unknown as JobSettings;
   const format = s.format;
-  const info = FORMAT_INFO[format];
-  let outPath: string | null = null;
-  let folder: string | null = null;
-  // desktop: choose the destination up front so a long render isn't wasted
-  if (platform.kind === 'desktop' && platform.chooseOutputPath) {
-    const sequence = format === 'png-sequence' || format === 'jpeg-sequence';
-    const chosen = job.output && (job.output.includes('/') || job.output.includes('\\')) ? job.output : await platform.chooseOutputPath(job.output || outputName(comp.name, format), sequence ? '' : info.extension);
-    if (!chosen) return false;
-    if (sequence) folder = chosen;
-    else outPath = chosen;
-  }
+  // desktop: the destination was chosen before, so that a long render is not wasted
+  const target = platform.chooseOutputs ? job.output : null;
+  const folder = target && isSequence(format) ? target : null;
+  const ff = platform.ffmpeg;
 
   abort = new AbortController();
   const ac = abort;
@@ -200,12 +238,14 @@ export async function renderJob(id: string): Promise<boolean> {
     const exporter = new Exporter({ resolveAssetUrl: (a) => platform.assetUrl(a), assets: engineHost.assetCache ?? undefined });
     const result = await exporter.export(project, settings, {
       signal: ac.signal,
-      ffmpeg: platform.ffmpeg,
+      ffmpeg: ff && target ? { available: () => ff.available(), begin: (j) => ff.begin({ ...j, output: target }) } : ff,
+      openFile: target && !folder && platform.openOutput ? () => platform.openOutput!(target) : undefined,
       onProgress: (p) => {
         const now = performance.now();
         if (now - lastUpdate < 100 && p.phase === 'rendering' && p.frame < p.total) return;
         lastUpdate = now;
         setJob(id, { progress: p });
+        platform.setProgress?.(p.total ? p.frame / p.total : 0);
       },
       prepareExpressions: async (times) => {
         exprSvc.setProject(project);
@@ -214,17 +254,18 @@ export async function renderJob(id: string): Promise<boolean> {
         await exprSvc.flush();
         return exprSvc.resolver;
       },
-      writeFile: folder && platform.writeOutputFile ? (name, data) => platform.writeOutputFile!(folder!, name, data) : undefined,
+      writeFile: folder && platform.writeOutputFile ? (name, data) => platform.writeOutputFile!(folder, name, data) : undefined,
     });
     let savedTo: string | null = result.path ?? folder;
-    if (result.data) savedTo = await platform.saveOutput(result.data, job.output || outputName(comp.name, format), result.mime, { path: outPath });
-    const bytes = result.data?.byteLength ?? 0;
+    if (result.data) savedTo = await platform.saveOutput(result.data, job.output || outputName(comp.name, format), result.mime, { path: target });
+    const bytes = result.bytes ?? result.data?.byteLength ?? 0;
     setJob(id, {
       status: 'done',
       finishedAt: Date.now(),
       progress: { phase: 'done', frame: result.frames, total: result.frames, speed: 0, eta: 0 },
       result: { file: savedTo ?? job.output, bytes, warnings: result.warnings, codec: [result.videoCodec, result.audioCodec].filter(Boolean).join(' + '), frames: result.frames, path: savedTo },
     });
+    platform.setProgress?.(null, `Render finished: ${job.name}`);
     for (const w of result.warnings) ui.log('warn', w, 'render');
     ui.log('info', `Rendered ${job.name}: ${result.frames} frames ${result.width}×${result.height} @ ${result.fps} fps${result.videoCodec ? ` (${result.videoCodec})` : ''}`, 'render');
     ui.toast(`Render finished: ${job.name}`, 'success', {
@@ -239,6 +280,7 @@ export async function renderJob(id: string): Promise<boolean> {
       ui.status('Render cancelled');
       return false;
     }
+    platform.setProgress?.(null, `Render failed: ${job.name}`);
     setJob(id, { status: 'failed', error: err.message, finishedAt: Date.now() });
     ui.log('error', `Render failed (${job.name}): ${err.message}`, 'render');
     ui.toast(`Render failed: ${err.message}`, 'error');
@@ -246,6 +288,7 @@ export async function renderJob(id: string): Promise<boolean> {
   } finally {
     exprSvc.dispose();
     if (abort === ac) abort = null;
+    platform.setProgress?.(null);
     useRender.setState({ running: null });
     ui.status('Ready');
   }
