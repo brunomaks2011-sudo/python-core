@@ -59,6 +59,8 @@ export interface UIState {
   scripts: Record<string, ScriptStatus>;
   /** Expression errors keyed `${compId}|${layerId}|${path}`. */
   exprErrors: Record<string, string>;
+  /** Grows when values of expressions have arrived from the sandbox. */
+  exprTick: number;
   /** Engine diagnostics (missing media, shader errors) keyed by engine key. */
   engineDiagnostics: Record<string, string>;
   paletteOpen: boolean;
@@ -75,6 +77,7 @@ export const useUI = create<UIState>(() => ({
   console: [],
   scripts: {},
   exprErrors: {},
+  exprTick: 0,
   engineDiagnostics: {},
   paletteOpen: false,
   reveal: null,

@@ -60,7 +60,7 @@ export interface EditorState {
   tool: Tool;
   viewer: ViewerSettings;
   timeline: TimelineSettings;
-  /** Code editor tabs: script ids, 'comp-code:<compId>' or 'prop:<layerId>|<path>' (GLSL / code properties). */
+  /** Code editor tabs: script ids, 'comp-code:<compId>', 'prop:<layerId>|<path>' (code properties) or 'expr:<layerId>|<path>' (expressions). */
   openTabs: string[];
   activeTab: string | null;
   /** Composition breadcrumb (nested comps opened from precomp layers). */
@@ -199,7 +199,7 @@ useDoc.subscribe((s, prev) => {
   const compIds = new Set(project.compositions.map((c) => c.id));
   const layerIds = new Set(project.compositions.flatMap((c) => c.layers.map((l) => l.id)));
   const tabOk = (t: string) =>
-    scriptIds.has(t) || (t.startsWith('comp-code:') && compIds.has(t.slice(10))) || (t.startsWith('prop:') && layerIds.has(t.slice(5, t.indexOf('|'))));
+    scriptIds.has(t) || (t.startsWith('comp-code:') && compIds.has(t.slice(10))) || (/^(prop|expr):/.test(t) && layerIds.has(t.slice(5, t.indexOf('|'))));
   const openTabs = e.openTabs.filter(tabOk);
   const changed =
     compId !== e.compId ||

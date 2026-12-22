@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, Search, AlertTriangle, XCircle, Info } from 'lucide-react';
 import { ui, useUI, type ConsoleLevel } from '../state/ui';
-import { showLine } from '../services/codeTabs';
+import { expressionTab, showLine, tabInfo, tabProblem } from '../services/codeTabs';
+import { doc } from '../state/doc';
 
 const LEVELS: ConsoleLevel[] = ['log', 'info', 'warn', 'error', 'debug'];
 
@@ -49,11 +50,15 @@ export function ConsolePanel() {
               <AlertTriangle size={12} /> <span className="faint">engine</span> {v}
             </div>
           ))}
-          {Object.entries(exprErrors).map(([k, v]) => (
-            <div key={k} className="console-line error">
-              <XCircle size={12} /> <span className="faint">expression {k.split('|').slice(2).join('|')}</span> {v}
-            </div>
-          ))}
+          {Object.entries(exprErrors).map(([k, v]) => {
+            const [, layerId, path] = k.split('|');
+            const tab = tabInfo(doc.project, expressionTab(layerId, path));
+            return (
+              <div key={k} className="console-line error link" onClick={() => tab && showLine(tab.id, tabProblem(tab)?.line)} title="Show in the code panel">
+                <XCircle size={12} /> <span className="faint">expression {tab?.title ?? path}</span> {v}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       <div

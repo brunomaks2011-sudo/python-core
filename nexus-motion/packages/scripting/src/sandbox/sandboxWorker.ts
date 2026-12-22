@@ -5,11 +5,11 @@
  * The worker only ever receives plain project data and returns plain data. It has no
  * DOM, no storage, no network and cannot post arbitrary messages (see lockdown.ts).
  */
-import { declarativeApi, type Composition } from '@nexus/core';
+import { declarativeApi, getPropForEdit, type Composition } from '@nexus/core';
 import { controlValues } from '../controls';
 import type { WorkerRequest, WorkerResponse } from '../protocol';
 import { checkSyntax, diagnose, runScript, setCompileIntrinsics } from './compile';
-import { checkExpression, ExpressionEngine, setExpressionIntrinsics } from './expressions';
+import { checkExpression, ExpressionEngine, exprKey, setExpressionIntrinsics } from './expressions';
 import { commandFiles } from './files';
 import { formatArgs } from './format';
 import { createHelpers } from './helpers';
@@ -39,6 +39,28 @@ function makeConsole(id: number) {
   };
   const log = emit('log');
   return { log, info: emit('info'), warn: emit('warn'), error: emit('error'), debug: log, trace: log, table: log, dir: log };
+}
+
+/** What goes wrong when a property has this expression. */
+function tryExpression(code: string, { project, compId, layerId, path, times, plugins }: NonNullable<Extract<WorkerRequest, { type: 'checkExpression' }>['on']>): string | null {
+  const layer = project.compositions.find((c) => c.id === compId)?.layers.find((l) => l.id === layerId);
+  const prop = layer && getPropForEdit(layer, path);
+  if (!prop) return null;
+  Object.assign(prop, { expression: code, expressionEnabled: true });
+  const set = new PluginSet(plugins);
+  try {
+    const own = new ExpressionEngine();
+    own.setFunctions(set.functions());
+    own.setProject(project);
+    const key = exprKey(layerId, path);
+    for (const t of times) {
+      const { errors } = own.evaluateComp(compId, t, [key]);
+      if (errors[key]) return errors[key];
+    }
+    return null;
+  } finally {
+    set.dispose();
+  }
 }
 
 async function handle(msg: WorkerRequest): Promise<unknown> {
@@ -112,7 +134,7 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
       return { version: engineVersion, results };
     }
     case 'checkExpression':
-      return checkExpression(msg.code);
+      return checkExpression(msg.code) ?? (msg.on ? tryExpression(msg.code, msg.on) : null);
   }
 }
 

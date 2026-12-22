@@ -225,7 +225,7 @@ function codeJob(t: Thread, request: string): Job {
   const code: Array<{ name: string; about: string; code: string }> = [];
   const notes: string[] = [];
   if (info) {
-    const what = info.kind === 'script' ? `${info.script.kind} script${info.language === 'typescript' ? ', TypeScript' : ''}` : info.kind === 'comp' ? 'the composition as declarative code' : `GLSL, ${info.path.startsWith('effects.') ? 'effect on a layer' : 'shader layer'}`;
+    const what = info.kind === 'script' ? `${info.script.kind} script${info.language === 'typescript' ? ', TypeScript' : ''}` : info.kind === 'comp' ? 'the composition as declarative code' : info.kind === 'expr' ? `expression of ${info.path} on the layer ${JSON.stringify(info.layer.name)}` : `GLSL, ${info.path.startsWith('effects.') ? 'effect on a layer' : 'shader layer'}`;
     const now = tabCode(info);
     if (t.known[info.id] !== now) code.push({ name: info.title, about: `${what}, open in the editor`, code: now });
     else notes.push(`The file open in the editor is ${JSON.stringify(info.title)}, unchanged since you last saw it.`);

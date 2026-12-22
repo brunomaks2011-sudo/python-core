@@ -5,7 +5,8 @@
  * When the script runs again, layers are matched by key: the regenerated layer replaces
  * the old one, but every property the user edited visually (recorded in `overrides`)
  * is carried over, together with UI state (visibility, solo, lock, label...). Layers the
- * script no longer produces are removed; layers not created by the script are untouched.
+ * script no longer produces are removed; layers not created by the script are untouched and
+ * keep their place in the stack, like layers of the script that were moved by hand.
  * This is what makes code and visual editing coexist non-destructively.
  */
 import type { AnimProp, Composition, Layer, Project } from '../model/types';
@@ -14,7 +15,7 @@ import { normalizeGroups } from './hierarchy';
 import { markScriptOverride, setSeparatePosition } from './ops';
 
 /** Layer-level fields a user can override on script layers (`layer.<field>` paths). */
-export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source'] as const;
+export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source', 'order'] as const;
 export type LayerOverrideField = (typeof LAYER_OVERRIDE_FIELDS)[number];
 
 /** Fields always kept from the existing layer (pure UI state). */
@@ -153,6 +154,28 @@ export function recordScriptOverrides(before: Pick<Project, 'compositions'>, aft
   }
 }
 
+/**
+ * The stack after a run. Layers of the script are in the order the script gives them. What was put between
+ * them by hand stays below the same neighbour, or at the top or the bottom if that is where it was.
+ */
+function mergeOrder(before: Layer[], made: Layer[]): Layer[] {
+  const byId = new Map(made.map((l) => [l.id, l]));
+  const ordered = made.filter((l) => !l.script!.overrides.includes('layer.order'));
+  const ids = new Set(ordered.map((l) => l.id));
+  let left = before.filter((l) => ids.has(l.id)).length;
+  const top: Layer[] = [];
+  const bottom: Layer[] = [];
+  const below = new Map<string, Layer[]>();
+  let neighbour: Layer[] | null = null;
+  for (const l of before) {
+    if (ids.has(l.id)) {
+      below.set(l.id, (neighbour = []));
+      left--;
+    } else (!left ? bottom : (neighbour ?? top)).push(byId.get(l.id) ?? l);
+  }
+  return [...top, ...ordered.flatMap((l) => [l, ...(below.get(l.id) ?? [])]), ...bottom];
+}
+
 export interface MergeStats {
   added: number;
   updated: number;
@@ -165,14 +188,7 @@ export interface MergeStats {
  */
 export function mergeScriptLayers(comp: Composition, scriptId: string, generated: Layer[]): MergeStats {
   const existing = new Map<string, Layer>();
-  let firstIndex = -1;
-  let othersBefore = 0;
-  comp.layers.forEach((l) => {
-    if (l.script?.scriptId === scriptId) {
-      existing.set(l.script.key, l);
-      if (firstIndex < 0) firstIndex = othersBefore;
-    } else if (firstIndex < 0) othersBefore++;
-  });
+  for (const l of comp.layers) if (l.script?.scriptId === scriptId) existing.set(l.script.key, l);
   const stats: MergeStats = { added: 0, updated: 0, removed: 0 };
   const idMap = new Map<string, string>();
   const result: Layer[] = [];
@@ -201,9 +217,7 @@ export function mergeScriptLayers(comp: Composition, scriptId: string, generated
     l.groupId = remap(l.groupId) ?? null;
     if (l.matte) l.matte = { ...l.matte, layerId: remap(l.matte.layerId)! };
   }
-  const others = comp.layers.filter((l) => l.script?.scriptId !== scriptId);
-  const at = firstIndex < 0 ? 0 : Math.min(firstIndex, others.length);
-  comp.layers = [...others.slice(0, at), ...result, ...others.slice(at)];
+  comp.layers = mergeOrder(comp.layers.filter((l) => !removedIds.has(l.id)), result);
   // drop references to layers that no longer exist
   const alive = new Set(comp.layers.map((l) => l.id));
   for (const l of comp.layers) {

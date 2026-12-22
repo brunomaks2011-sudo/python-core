@@ -242,6 +242,12 @@ export class ScriptRuntime {
     return res.ok ? res.value : res.error.message;
   }
 
+  /** Try an expression on a property, at a few times. Null: it works. */
+  async tryExpression(project: Project, on: { compId: string; layerId: string; path: string; times: number[] }, code: string, opts: RunOptions = {}): Promise<string | null> {
+    const res = await this.once((w) => w.request<'checkExpression'>({ type: 'checkExpression', code, on: { ...on, project: projectForSandbox(project), plugins: this.plugins } }, { timeoutMs: opts.timeoutMs ?? 3000, signal: opts.signal }));
+    return res.ok ? res.value : res.error.message;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.spare?.terminate('disposed');

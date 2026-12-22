@@ -503,6 +503,16 @@ textarea.input:focus {
 .panel-toolbar > .grow {
   flex-shrink: 1;
 }
+.panel-toolbar > .hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-faint);
+}
 .panel-toolbar .sep {
   width: 1px;
   height: 18px;

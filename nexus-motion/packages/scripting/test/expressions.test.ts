@@ -117,6 +117,39 @@ describe('expression engine', () => {
     expect(r.values[exprKey(l.id, 'props.fill2')]).toBe('#5000af');
   });
 
+  it.each([
+    ['one expression', '[1,\n2,\nnope]', 3],
+    ['statements', 'const a = 1;\nconst b = 2;\nnope(a)', 3],
+    ['a function body', 'const a = 1;\nif (a) return nope;\nreturn 2;', 2],
+    ['an inner function', 'const f = () =>\n  nope;\nf()', 2],
+    ['what is thrown on purpose', 'const a = 1;\nthrow new Error("mine")', 2],
+    ['a mistake in a call', 'const a = 1;\nconst b = 1;\nthisComp.layer("Nobody").position', 3],
+  ])('names the line of a mistake in %s', (_, code, line) => {
+    const { comp, engine } = setup((p, add) => {
+      add(createLayer('null', p.compositions[0])).transform.rotation.expression = code;
+    });
+    expect(Object.values(engine.evaluateComp(comp.id, 0).errors)).toEqual([expect.stringMatching(new RegExp(`\\(line ${line}\\)$`))]);
+  });
+
+  it('reports mistakes every time, also when the frame was calculated before', () => {
+    const { comp, engine } = setup((p, add) => {
+      const c = p.compositions[0];
+      add(createLayer('null', c, { name: 'A' })).transform.rotation.expression = 'nope';
+      add(createLayer('null', c, { name: 'B' })).transform.rotation.expression = 'thisComp.layer("C").rotation';
+      add(createLayer('null', c, { name: 'C' })).transform.rotation.expression = 'thisComp.layer("B").rotation';
+    });
+    const first = engine.evaluateComp(comp.id, 1);
+    expect(Object.keys(first.errors).length).toBeGreaterThan(1);
+    expect(engine.evaluateComp(comp.id, 1)).toEqual(first);
+  });
+
+  it('does not number the lines of a single one', () => {
+    const { comp, engine } = setup((p, add) => {
+      add(createLayer('null', p.compositions[0])).transform.rotation.expression = 'nope + 1';
+    });
+    expect(Object.values(engine.evaluateComp(comp.id, 0).errors)).toEqual(['ReferenceError: nope is not defined']);
+  });
+
   it('checks syntax', () => {
     expect(checkExpression('time * 2')).toBeNull();
     expect(checkExpression('if (time > 1) { 5 } else { 2 }')).toBeNull();

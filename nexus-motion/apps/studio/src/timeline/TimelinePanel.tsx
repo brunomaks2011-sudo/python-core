@@ -20,7 +20,7 @@ import {
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics } from '../state/editor';
-import { ui } from '../state/ui';
+import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
 import { run } from '../services/commands';
 import { importFiles } from '../services/assets';
@@ -746,6 +746,7 @@ function PropRowLeft({ row, top, indent }: { row: Extract<Row, { kind: 'prop' }>
   const L = row.layer;
   const animated = isAnimated(row.prop);
   const expr = hasExpression(row.prop);
+  useUI((s) => (expr ? s.exprTick : 0));
   const value = displayValue(L, row.path, row.prop, time, row.d.type);
   const pk = `${L.id}|${row.path}`;
   const sel = selectedProps.includes(pk);

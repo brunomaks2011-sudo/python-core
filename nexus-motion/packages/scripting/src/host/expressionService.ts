@@ -7,8 +7,8 @@
  *    values arrive so the view re-renders.
  *  - Misses are batched per microtask, and playback can `prefetch` upcoming frames.
  *  - Exact renders (export) call `flush()` and wait (Engine.renderExact does this).
- *  - An expression that hangs the worker is found by probing, disabled, and reported;
- *    the worker is restarted.
+ *  - An expression that hangs the worker is found by probing, disabled until its code
+ *    changes, and reported; the worker is restarted.
  */
 import type { Composition, ExpressionResolver, Project, PropValue } from '@nexus/core';
 import { expressionSites, exprKey } from '../sandbox/expressions';
@@ -54,9 +54,14 @@ export class ExpressionService {
   private sentPlugins: ActivePlugin[] | null = null;
   private cache = new Map<string, Record<string, PropValue>>();
   private queue = new Map<string, FrameReq>();
+  /** Frames that the worker is busy with. */
+  private sent = new Set<string>();
   private inflight: Promise<void> | null = null;
   private scheduled = false;
-  private skip = new Set<string>();
+  /** Disabled expressions: true when they are only too slow together with others. */
+  private skip = new Map<string, boolean>();
+  /** Every expression of the project. */
+  private codes = new Map<string, string>();
   private failures = new Map<string, number>();
   private readonly errorMap = new Map<string, string>();
   private disposed = false;
@@ -94,22 +99,29 @@ export class ExpressionService {
     this.project = project;
     this.forget();
     const next = new Set<string>();
-    const liveKeys = new Set<string>();
+    const codes = new Map<string, string>();
+    /** Compositions with an expression that is not the same as before. */
+    const edited = new Set<string>();
     for (const c of project.compositions) {
       const sites = expressionSites(c);
       if (sites.length) next.add(c.id);
-      for (const s of sites) liveKeys.add(`${c.id}|${exprKey(s.layerId, s.path)}`);
-    }
-    this.compsWithExpr = next;
-    // forget errors and disabled expressions that no longer exist or whose code changed
-    let changed = false;
-    for (const k of [...this.errorMap.keys()]) {
-      if (!liveKeys.has(k)) {
-        this.errorMap.delete(k);
-        changed = true;
+      for (const s of sites) {
+        const key = `${c.id}|${exprKey(s.layerId, s.path)}`;
+        codes.set(key, s.code);
+        if (this.codes.get(key) !== s.code) edited.add(c.id);
       }
     }
-    for (const k of [...this.skip]) if (!liveKeys.has(k)) this.skip.delete(k);
+    const before = this.codes;
+    this.compsWithExpr = next;
+    this.codes = codes;
+    // try disabled expressions again when their code changed, and forget those that are gone
+    let changed = false;
+    for (const [k, together] of [...this.skip]) {
+      if (codes.get(k) === before.get(k) && !(together && edited.has(k.slice(0, k.indexOf('|'))))) continue;
+      this.skip.delete(k);
+      changed = this.errorMap.delete(k) || changed;
+    }
+    for (const k of [...this.errorMap.keys()]) if (!codes.has(k)) changed = this.errorMap.delete(k) || changed;
     if (changed) this.opts.onErrors?.(this.errorMap);
     if (!next.size) {
       // nothing to evaluate: release the worker
@@ -134,13 +146,8 @@ export class ExpressionService {
     this.version++;
     this.cache.clear();
     this.queue.clear();
+    this.sent.clear();
     this.failures.clear();
-  }
-
-  /** Re-enable expressions disabled after a timeout (e.g. after the user edited them). */
-  resetDisabled(): void {
-    this.skip.clear();
-    this.cache.clear();
   }
 
   /** Queue frames ahead of playback. */
@@ -172,7 +179,7 @@ export class ExpressionService {
 
   private enqueue(compId: string, t: number): void {
     const k = frameKey(compId, t);
-    if (this.queue.has(k)) return;
+    if (this.queue.has(k) || this.sent.has(k)) return;
     this.queue.set(k, { compId, time: tkey(t) });
     if (!this.scheduled) {
       this.scheduled = true;
@@ -188,6 +195,7 @@ export class ExpressionService {
     const batch: FrameReq[] = [];
     for (const [k, r] of this.queue) {
       batch.push(r);
+      this.sent.add(k);
       this.queue.delete(k);
       if (batch.length >= this.maxBatch) break;
     }
@@ -196,6 +204,7 @@ export class ExpressionService {
       .catch((e) => console.error('[expressions]', e))
       .finally(() => {
         this.inflight = null;
+        this.sent.clear();
         if (this.queue.size) this.pump();
       });
   }
@@ -224,11 +233,12 @@ export class ExpressionService {
     if (!this.project || version !== this.version) return;
     const ch = this.ensureChannel();
     if (!(await this.upload(ch, version)) || version !== this.version) return this.retry(batch, version);
-    const res = await ch.request<'evaluate'>({ type: 'evaluate', version, requests: batch, skip: [...this.skip].map((k) => k.slice(k.indexOf('|') + 1)) }, { timeoutMs: this.timeoutMs });
+    const res = await ch.request<'evaluate'>({ type: 'evaluate', version, requests: batch, skip: [...this.skip.keys()].map((k) => k.slice(k.indexOf('|') + 1)) }, { timeoutMs: this.timeoutMs });
     if (version !== this.version) return;
     if (!res.ok) {
       if (res.timedOut) {
         await this.findHungExpressions(batch, version);
+        this.sent.clear();
         if (version === this.version) for (const r of batch) this.enqueue(r.compId, r.time);
         return;
       }
@@ -240,6 +250,7 @@ export class ExpressionService {
 
   private retry(batch: FrameReq[], version: number, reason?: string): void {
     if (version !== this.version) return;
+    this.sent.clear();
     for (const r of batch) {
       const k = frameKey(r.compId, r.time);
       const n = (this.failures.get(k) ?? 0) + 1;
@@ -296,7 +307,7 @@ export class ExpressionService {
         if (!(await this.upload(ch, version))) return;
         const res = await ch.request<'evaluate'>({ type: 'evaluate', version, requests: [{ compId, time }], only: [local] }, { timeoutMs: Math.min(1500, this.timeoutMs) });
         if (!res.ok && res.timedOut) {
-          this.skip.add(key);
+          this.skip.set(key, false);
           this.errorMap.set(key, 'This expression ran too long (infinite loop?) and was disabled. Edit it to try again.');
           found = true;
         }
@@ -308,7 +319,7 @@ export class ExpressionService {
         const comp = this.project?.compositions.find((c) => c.id === compId);
         for (const s of comp ? expressionSites(comp) : []) {
           const key = `${compId}|${exprKey(s.layerId, s.path)}`;
-          this.skip.add(key);
+          this.skip.set(key, true);
           this.errorMap.set(key, 'Expressions in this composition are too slow to evaluate and were disabled.');
         }
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEffect, createLayer, createObject3D, createProject, evaluateProp, markScriptOverride, mergeScriptLayers, recordScriptOverrides, sameData, setLayerProp, type Composition, type Layer } from '../src';
+import { createEffect, createLayer, createObject3D, createProject, evaluateProp, markScriptOverride, mergeScriptLayers, recordScriptOverrides, reorderLayers, sameData, setLayerProp, type Composition, type Layer } from '../src';
 
 function gen(comp: Composition, key: string, x: number, extra: (l: Layer) => void = () => {}): Layer {
   const l = createLayer('shape', comp, { name: key, transform: { position: [x, 100] } });
@@ -26,6 +26,69 @@ describe('mergeScriptLayers', () => {
     expect(comp.layers[0].effects[0].id).toBe(fxA);
     expect(comp.layers[0].transform.position.value).toEqual([30, 100]);
     expect(comp.layers[2]).toBe(manual);
+  });
+
+  describe('the order of the stack', () => {
+    const names = (comp: Composition) => comp.layers.map((l) => l.name).join(' ');
+    const id = (comp: Composition, name: string) => comp.layers.find((l) => l.name === name)!.id;
+    /** A composition with what a script made, and its next runs. */
+    const setup = (made: string) => {
+      const { compositions: [comp] } = createProject();
+      const run = (list: string, extra?: (l: Layer) => void) => mergeScriptLayers(comp, 's1', list.split(' ').map((key) => gen(comp, key, 0, extra)));
+      const put = (name: string, index: number) => comp.layers.splice(index, 0, createLayer('solid', comp, { name }));
+      run(made);
+      return { comp, run, put };
+    };
+
+    it('leaves layers of others where they were put', () => {
+      const { comp, run, put } = setup('a b c');
+      put('BACK', 3);
+      put('LOGO', 1);
+      put('FRONT', 0);
+      expect(names(comp)).toBe('FRONT a LOGO b c BACK');
+      run('a b c');
+      expect(names(comp)).toBe('FRONT a LOGO b c BACK');
+      // new layers come between them, never under a background or over the top
+      run('new a b c low');
+      expect(names(comp)).toBe('FRONT new a LOGO b c low BACK');
+      // the neighbour above is gone, so the one above that counts
+      run('new b c');
+      expect(names(comp)).toBe('FRONT new LOGO b c BACK');
+      run('x');
+      expect(names(comp)).toBe('x FRONT LOGO BACK');
+    });
+
+    it('keeps an order that was given by hand, and follows the script otherwise', () => {
+      const { comp, run } = setup('a b c d');
+      reorderLayers(comp, [id(comp, 'd')], 0);
+      expect(names(comp)).toBe('d a b c');
+      run('a b c d');
+      expect(names(comp)).toBe('d a b c');
+      run('b a c d');
+      expect(names(comp)).toBe('d b a c');
+      // moving it to where it is already is no edit
+      reorderLayers(comp, [id(comp, 'b')], 1);
+      expect(comp.layers.map((l) => l.script!.overrides.length)).toEqual([1, 0, 0, 0]);
+    });
+
+    it('moves groups with their members', () => {
+      const inGroup = (comp: Composition) => {
+        const [group, one, two, back] = ['group', 'one', 'two', 'back'].map((key) => gen(comp, key, 0));
+        Object.assign(group, { type: 'group' });
+        one.groupId = two.groupId = group.id;
+        return [back, group, one, two];
+      };
+      const { compositions: [comp] } = createProject();
+      mergeScriptLayers(comp, 's1', inGroup(comp));
+      expect(names(comp)).toBe('back group one two');
+      reorderLayers(comp, [id(comp, 'group')], 0);
+      expect(names(comp)).toBe('group one two back');
+      // a layer that was added to the group by hand
+      const mine = Object.assign(createLayer('solid', comp, { name: 'MINE' }), { groupId: id(comp, 'group') });
+      comp.layers.splice(2, 0, mine);
+      mergeScriptLayers(comp, 's1', inGroup(comp));
+      expect(names(comp)).toBe('group one MINE two back');
+    });
   });
 
   it('keeps visual overrides and UI state across re-runs', () => {

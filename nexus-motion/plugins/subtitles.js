@@ -42,7 +42,7 @@ export default definePlugin({
         outline: { value: true, label: "Black outline" },
         bottom: { type: "percent", value: 0.1, label: "Distance from the bottom" },
         playhead: { value: false, label: "Start at the playhead" },
-        extend: { value: true, label: "Make the composition long enough" },
+        extend: { value: true, label: "Extend composition", description: "Make it long enough for the last subtitle" },
       },
       run({ comp, file, time, params }) {
         const cues = parse(file.text);
@@ -51,6 +51,9 @@ export default definePlugin({
         const end = Math.max(...cues.map((c) => c.to)) + shift;
         if (params.extend && end > comp.duration) comp.duration = end;
         const fontSize = comp.height * params.size;
+        const wrapWidth = comp.width * 0.84;
+        // how many lines a text needs, with letters about half as wide as they are high
+        const rows = (text) => text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil((line.length * fontSize * 0.47) / wrapWidth)), 0);
         const layers = cues
           .filter((c) => c.from + shift < comp.duration)
           .map((c) =>
@@ -63,10 +66,10 @@ export default definePlugin({
               fontWeight: 600,
               fontSize,
               color: params.color,
-              wrapWidth: comp.width * 0.84,
+              wrapWidth,
               x: comp.width / 2,
               // more lines grow upward
-              y: comp.height * (1 - params.bottom) - ((c.text.split("\n").length - 1) * fontSize) / 2,
+              y: comp.height * (1 - params.bottom) - ((rows(c.text) - 1) * fontSize) / 2,
               ...(params.outline ? { strokeEnabled: true, stroke: "#000000", strokeWidth: fontSize * 0.14 } : {}),
             }),
           );

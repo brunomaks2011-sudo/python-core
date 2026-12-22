@@ -38,7 +38,10 @@ class EngineHost {
   constructor() {
     this.expressions = new ExpressionService({
       createWorker: createSandboxWorker,
-      onUpdate: () => this.invalidate(),
+      onUpdate: () => {
+        this.invalidate();
+        useUI.setState((s) => ({ exprTick: s.exprTick + 1 }));
+      },
       onErrors: (errors) => useUI.setState({ exprErrors: Object.fromEntries(errors) }),
     });
     usePlugins.subscribe((s, prev) => {

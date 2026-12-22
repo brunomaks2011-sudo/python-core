@@ -42,6 +42,20 @@ export default {
       }, null, 'the new width');
       assert.equal(String(layer.props.fill.value).toLowerCase(), '#00ff66', 'visual colour kept');
       assert.ok(layer.script.overrides.includes('props.fill'));
+      // the stack: a layer of my own between two of the script, then one of the script moved by hand
+      const stack = () => app.layers().then((all) => all.map((l) => l.name));
+      const again = async (radius) => {
+        await typeScript(app, `${SCENE}\nscene.create("circle", { name: "Dot", radius: ${radius} });`);
+        await app.waitFor((s, r) => JSON.stringify(s.editor.comp().layers.find((l) => l.name === 'Dot')?.props.size.value) === `[${r * 2},${r * 2}]`, radius, `a dot of ${radius}`);
+      };
+      await again(30);
+      await app.studio((s) => s.actions.moveLayers([s.actions.addLayer('solid', { name: 'Mine' })], 2));
+      assert.deepEqual(await stack(), ['Dot', 'Mine', 'Box']);
+      await again(40);
+      assert.deepEqual(await stack(), ['Dot', 'Mine', 'Box'], 'my layer stays where it is');
+      await app.studio((s) => s.actions.arrangeLayers('front', [s.editor.comp().layers[2].id]));
+      await again(50);
+      assert.deepEqual(await stack(), ['Box', 'Dot', 'Mine'], 'and so does a new order');
     },
 
     'reports syntax and runtime errors without losing the scene': async (app) => {
@@ -113,6 +127,74 @@ probe("constructor", () => (function () {}).constructor("return fetch")());
         return a > 1 ? a : null;
       }, null, 'the expression value');
       near(angle, 90, 0.5, 'rotation at 1 s');
+    },
+
+    'edits an expression in its own tab': async (app) => {
+      app.allowErrors(/./);
+      await app.blank();
+      await app.studio((s) => {
+        s.actions.addLayer('null', { name: 'Controller', transform: { rotation: 5 } });
+        s.actions.addLayer('shape', { name: 'Spinner' });
+      });
+      await app.select('Spinner');
+      await app.time(1);
+      const { page } = app;
+      const status = page.locator('.code-status');
+      const type = async (code) => {
+        await page.keyboard.press('Control+a');
+        await page.keyboard.insertText(code);
+      };
+      const angle = (deg) =>
+        app.waitFor((s, want) => {
+          const m = s.engine.geometry(s.editor.comp().layers.find((l) => l.name === 'Spinner').id)?.matrix;
+          return m && Math.abs((Math.atan2(m.b, m.a) * 180) / Math.PI - want) < 0.5;
+        }, deg, `the spinner at ${deg}°`);
+
+      // from the property into the editor, ready to type
+      await page.click('[data-prop="transform.rotation"] .expr-toggle');
+      await page.click('[data-testid=expr-in-code]');
+      await page.waitForFunction(() => document.activeElement?.closest('[data-testid=code-editor]'));
+      const steps = await app.studio((s) => s.docState().past.length);
+      await type('const c = thisComp.layer("Controller");\ntime * 30 + c.rotation');
+      await angle(35);
+      await status.filter({ hasText: '✓ 35 at 1.00 s' }).waitFor();
+      assert.match(await page.innerText('.code-tab.active'), /Spinner › Rotation/);
+
+      // a mistake is shown at its line, also in the console, and the property has its own value
+      await type('const a = 1;\nconst b = 2;\nc + a');
+      await status.filter({ hasText: 'line 3: ReferenceError: c is not defined' }).waitFor();
+      await angle(0);
+      await app.studio((s) => s.run('window.console'));
+      await page.click('.console-line.error:has-text("Spinner › Rotation")');
+      await page.waitForFunction(() => document.activeElement?.closest('[data-testid=code-editor]'));
+
+      // one that never ends is stopped, and works again when it has been edited
+      await type('while (true) {}\n1');
+      await status.filter({ hasText: 'ran too long' }).waitFor({ timeout: 15000 });
+      await type('time * 40');
+      await angle(40);
+
+      // off stays off while it is edited
+      await page.click('[data-testid=expr-on]');
+      await angle(0);
+      await page.click('[data-testid=code-editor] .view-lines');
+      const past = await app.studio((s) => s.docState().past.length);
+      await type('');
+      await page.keyboard.type('time * 50', { delay: 40 });
+      await app.waitFor((s) => s.editor.comp().layers.find((l) => l.name === 'Spinner').transform.rotation.expression === 'time * 50', null, 'the edit');
+      await status.filter({ hasText: 'Off' }).waitFor();
+      await angle(0);
+      assert.equal(await app.studio((s) => s.docState().past.length), past + 1, 'typing is one step to undo');
+      await page.click('[data-testid=expr-on]');
+      await angle(50);
+
+      // undo reaches the editor too, back to the start
+      await app.studio((s, steps) => {
+        while (s.docState().past.length > steps) s.doc.undo();
+      }, steps);
+      await page.waitForFunction(() => document.querySelector('[data-testid=code-editor] .view-lines').textContent.trim() === '');
+      assert.equal((await app.layer('Spinner')).transform.rotation.expression, undefined);
+      await angle(0);
     },
   },
 };

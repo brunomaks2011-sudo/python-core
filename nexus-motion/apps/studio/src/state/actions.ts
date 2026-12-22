@@ -638,9 +638,13 @@ export function addKeyframeAtPlayhead(layerId: string, path: string): void {
   );
 }
 
-export function setExpression(layerId: string, path: string, code: string | null, enabled = true): void {
+/**
+ * Null or nothing takes the expression away. With a label the change is a step of its own to
+ * undo, otherwise it joins the edits before it. Typing leaves an expression off that is off.
+ */
+export function setExpression(layerId: string, path: string, code: string | null, { label, typing }: { label?: string; typing?: boolean } = {}): void {
   doc.apply(
-    code == null ? 'Remove expression' : 'Edit expression',
+    label ?? (code?.trim() ? 'Edit expression' : 'Remove expression'),
     (p) =>
       eachLayer(p, [layerId], (l) => {
         const prop = getPropForEdit(l, path);
@@ -649,12 +653,12 @@ export function setExpression(layerId: string, path: string, code: string | null
           delete prop.expression;
           delete prop.expressionEnabled;
         } else {
+          prop.expressionEnabled = !(typing && prop.expression && prop.expressionEnabled === false);
           prop.expression = code;
-          prop.expressionEnabled = enabled;
         }
         markScriptOverride(l, path);
       }),
-    { merge: `expr:${layerId}:${path}` },
+    label ? {} : { merge: `expr:${layerId}:${path}` },
   );
 }
 

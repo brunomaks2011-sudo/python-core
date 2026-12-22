@@ -210,6 +210,10 @@ export function setExpressionIntrinsics(fn: FunctionConstructor, ev: (code: stri
 
 const DYNAMIC_IMPORT = /\bimport\s*\(/;
 
+/** Name compiled code in stack traces, with the number of lines that come before the user's. */
+const named = (code: string, before: number) => `${code}\n//# sourceURL=nexus-expression-${before}.js`;
+const PLACE = /nexus-expression-(\d)\.js:(\d+)/;
+
 /** Compile an expression; returns a SyntaxError message instead of throwing. */
 export function compileExpression(code: string): Compiled {
   const hit = compileCache.get(code);
@@ -219,7 +223,7 @@ export function compileExpression(code: string): Compiled {
   else {
     try {
       // fast path: a single expression
-      out = { fn: new FunctionCtor('__s', `with (__s) { return (\n${code}\n); }`) as (s: object) => unknown };
+      out = { fn: new FunctionCtor('__s', named(`with (__s) { return (\n${code}\n); }`, 3)) as (s: object) => unknown };
     } catch {
       try {
         // statements: the completion value of the last statement is the result, like
@@ -228,7 +232,7 @@ export function compileExpression(code: string): Compiled {
         // `eval` here is a parameter bound to the intrinsic eval, so the call is a direct
         // eval that sees __s; the user's own code sees the scope's guarded eval instead.
         const run = new FunctionCtor('__s', '__c', 'eval', 'return eval(__c);') as (s: object, c: string, e: unknown) => unknown;
-        const wrapped = `with (__s) {\n${code}\n}`;
+        const wrapped = named(`with (__s) {\n${code}\n}`, 1);
         let bodyMode: ((s: object) => unknown) | null = null;
         out = {
           fn: (s: object) => {
@@ -238,7 +242,7 @@ export function compileExpression(code: string): Compiled {
             } catch (e) {
               // a top-level `return` is not valid in eval code: treat the code as a function body
               if (e instanceof SyntaxError && /return/i.test(e.message)) {
-                bodyMode = new FunctionCtor('__s', `with (__s) {\n${code}\n}`) as (s: object) => unknown;
+                bodyMode = new FunctionCtor('__s', named(`with (__s) {\n${code}\n}`, 3)) as (s: object) => unknown;
                 return bodyMode(s);
               }
               throw e;
@@ -285,6 +289,8 @@ export class ExpressionEngine {
   private comps = new Map<string, Composition>();
   private layers = new Map<string, Map<string, Layer>>();
   private memo = new Map<string, PropValue>();
+  /** What went wrong with values in the memo. */
+  private failed = new Map<string, string>();
   private evaluating = new Set<string>();
   private evaluators = new Map<string, CompositionEvaluator>();
   private batchErrors: Record<string, string> = {};
@@ -302,17 +308,22 @@ export class ExpressionEngine {
     return Object.keys(engine.scope(comp, layer, 'transform.opacity', layer.transform.opacity, 'number', 0, false));
   }
 
+  private forget(): void {
+    this.memo.clear();
+    this.failed.clear();
+  }
+
   /** Functions that plugins add. They cannot take the place of what every expression has. */
   setFunctions(functions: Record<string, unknown>): void {
     this.functions = functions;
-    this.memo.clear();
+    this.forget();
   }
 
   setProject(project: Project): void {
     this.project = project;
     this.comps = new Map(project.compositions.map((c) => [c.id, c]));
     this.layers = new Map(project.compositions.map((c) => [c.id, new Map(c.layers.map((l) => [l.id, l]))]));
-    this.memo.clear();
+    this.forget();
     this.evaluators.clear();
   }
 
@@ -321,7 +332,7 @@ export class ExpressionEngine {
     const next = new Set(keys);
     if (next.size === this.skip.size && [...next].every((k) => this.skip.has(k))) return;
     this.skip = next;
-    this.memo.clear();
+    this.forget();
   }
 
   /** Every enabled expression in a composition. */
@@ -333,7 +344,7 @@ export class ExpressionEngine {
   /** Evaluate all expressions of a composition at one comp time. */
   evaluateComp(compId: string, time: number, only?: string[]): CompExpressionResult {
     this.batchErrors = {};
-    if (this.memo.size > 100_000) this.memo.clear();
+    if (this.memo.size > 100_000) this.forget();
     if (this.evaluators.size > 64) this.evaluators.clear();
     const values: Record<string, PropValue> = {};
     for (const s of this.sites(compId)) {
@@ -357,7 +368,11 @@ export class ExpressionEngine {
     if (!hasExpression(prop) || this.skip.has(exprKey(layerId, path))) return base();
     const mk = `${compId}|${layerId}|${path}@${time}`;
     const hit = this.memo.get(mk);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) {
+      const problem = this.failed.get(mk);
+      if (problem) this.batchErrors[exprKey(layerId, path)] ??= problem;
+      return hit;
+    }
     if (this.evaluating.has(mk)) {
       this.batchErrors[exprKey(layerId, path)] ??= 'Circular reference: this expression depends on itself';
       return base();
@@ -371,13 +386,15 @@ export class ExpressionEngine {
     try {
       out = this.run(comp, layer, path, prop, type, time);
     } catch (e) {
-      const msg = e instanceof PosterizeSignal ? 'posterizeTime() failed' : describeError(e);
+      const msg = e instanceof PosterizeSignal ? 'posterizeTime() failed' : describeError(e, prop.expression!);
       this.batchErrors[exprKey(layerId, path)] = msg;
       out = base();
     } finally {
       this.evaluating.delete(mk);
     }
     this.memo.set(mk, out);
+    const problem = this.batchErrors[exprKey(layerId, path)];
+    if (problem) this.failed.set(mk, problem);
     return out;
   }
 
@@ -952,11 +969,10 @@ function augment(v: unknown, methods: RefMethods): unknown {
   return target;
 }
 
-export function describeError(e: unknown): string {
-  if (e instanceof Error) {
-    const m = /<anonymous>:(\d+):(\d+)/.exec(e.stack ?? '');
-    const line = m ? Math.max(1, Number(m[1]) - 2) : null;
-    return `${e.name === 'Error' || e.name === 'ExpressionError' ? '' : e.name + ': '}${e.message}${line && e.name !== 'ExpressionError' ? ` (line ${line})` : ''}`;
-  }
-  return String(e);
+/** The message, and in longer expressions the line. */
+function describeError(e: unknown, code: string): string {
+  if (!(e instanceof Error)) return String(e);
+  const at = code.trim().includes('\n') ? PLACE.exec(e.stack ?? '') : null;
+  const kind = e.name === 'Error' || e.name === 'ExpressionError' ? '' : `${e.name}: `;
+  return `${kind}${e.message}${at ? ` (line ${Math.max(1, Number(at[2]) - Number(at[1]))})` : ''}`;
 }

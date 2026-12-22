@@ -306,12 +306,14 @@ export function normalizeGroups(comp: Composition): void {
  */
 export function reorderLayers(comp: Composition, ids: string[], targetIndex: number, to: { groupId?: string | null; time?: number } & EvaluatorOptions = {}): void {
   const set = withMembers(comp, ids);
+  const order = comp.layers.map((l) => l.id).join();
   const before = comp.layers.slice(0, targetIndex).filter((l) => !set.has(l.id)).length;
   if (to.groupId !== undefined) moveToGroup(comp, ids, to.groupId, to.time, to);
   const rest = comp.layers.filter((l) => !set.has(l.id));
   rest.splice(before, 0, ...comp.layers.filter((l) => set.has(l.id)));
   comp.layers = rest;
   normalizeGroups(comp);
+  if (comp.layers.map((l) => l.id).join() !== order) for (const l of comp.layers) if (ids.includes(l.id)) markScriptOverride(l, 'layer.order');
 }
 
 /** Copy layers together with the links between them. Links to other layers stay as they are. */

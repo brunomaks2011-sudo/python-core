@@ -1,8 +1,8 @@
 /**
- * What the tabs of the code panel show: scripts, a composition as declarative code, and
- * shader code stored in a property. Shared by the editor and the AI assistant.
+ * What the tabs of the code panel show: scripts, a composition as declarative code, shader
+ * code stored in a property, and expressions. Shared by the editor and the AI assistant.
  */
-import { findComposition, findLayer, getProp, getPropDescriptor, uid, type Composition, type Layer, type Project, type Script, type ScriptKind } from '@nexus/core';
+import { findComposition, findLayer, getEffectDescriptor, getProp, getPropDescriptor, uid, type Composition, type Layer, type Project, type Script, type ScriptKind } from '@nexus/core';
 import { compileUserShader } from '@nexus/engine';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
@@ -15,14 +15,26 @@ import { scripts } from './scripts';
 export type TabInfo =
   | { kind: 'script'; id: string; title: string; script: Script; language: 'javascript' | 'typescript'; typings: ScriptKind }
   | { kind: 'comp'; id: string; title: string; comp: Composition; language: 'javascript'; typings: 'declarative' }
-  | { kind: 'prop'; id: string; title: string; layer: Layer; path: string; language: 'glsl' | 'javascript'; typings: 'none'; code: string };
+  | { kind: 'prop'; id: string; title: string; layer: Layer; path: string; language: 'glsl' | 'javascript'; typings: 'none'; code: string }
+  | { kind: 'expr'; id: string; title: string; comp: Composition; layer: Layer; path: string; language: 'javascript'; typings: 'expression'; code: string; /** Expressions can be switched off. */ on: boolean };
+
+/** The tab with the expression of a property. */
+export const expressionTab = (layerId: string, path: string) => `expr:${layerId}|${path}`;
+
+/** "Glow › Color": a property with the effect, mask or 3D object that it is part of. */
+function propTitle(layer: Layer, path: string): string {
+  const [kind, id] = path.split('.');
+  const effect = kind === 'effects' ? layer.effects.find((e) => e.id === id) : null;
+  const owner = effect ? (effect.name ?? getEffectDescriptor(effect.type)?.name) : kind === 'masks' ? layer.masks.find((m) => m.id === id)?.name : kind === 'objects' ? layer.objects?.find((o) => o.id === id)?.name : null;
+  return `${owner ? `${owner} › ` : ''}${A.propLabel(layer, path)}`;
+}
 
 export function tabInfo(project: Project, id: string): TabInfo | null {
   if (id.startsWith('comp-code:')) {
     const comp = findComposition(project, id.slice(10));
     return comp ? { kind: 'comp', id, title: `${comp.name} ‹code›`, comp, language: 'javascript', typings: 'declarative' } : null;
   }
-  if (id.startsWith('prop:')) {
+  if (id.startsWith('prop:') || id.startsWith('expr:')) {
     const bar = id.indexOf('|');
     const layerId = id.slice(5, bar);
     const path = id.slice(bar + 1);
@@ -31,6 +43,7 @@ export function tabInfo(project: Project, id: string): TabInfo | null {
       if (!layer) continue;
       const prop = getProp(layer, path);
       if (!prop) return null;
+      if (id.startsWith('expr:')) return { kind: 'expr', id, title: `${layer.name} › ${propTitle(layer, path)}`, comp: c, layer, path, language: 'javascript', typings: 'expression', code: prop.expression ?? '', on: prop.expressionEnabled !== false };
       const d = getPropDescriptor(layer, path);
       const effect = path.startsWith('effects.') ? layer.effects.find((e) => e.id === path.split('.')[1]) : null;
       const title = `${layer.name} › ${effect ? (effect.name ?? 'Shader') : (d?.label ?? path)}`;
@@ -52,8 +65,17 @@ export interface CodeProblem {
 
 export const shaderProblems = (path: string, code: string): CodeProblem[] => compileUserShader(code, shaderPurpose(path)).diagnostics.map((d) => ({ message: d.message, line: d.line || undefined }));
 
+/** Messages about expressions of more than one line end with the line. */
+function expressionProblem(text: string | null | undefined): CodeProblem | null {
+  if (!text) return null;
+  const at = / \(line (\d+)\)$/.exec(text);
+  return { message: at ? text.slice(0, at.index) : text, line: at ? Number(at[1]) : 1 };
+}
+
+export const expressionKey = (t: Extract<TabInfo, { kind: 'expr' }>) => `${t.comp.id}|${t.layer.id}|${t.path}`;
+
 export function tabCode(t: TabInfo): string {
-  return t.kind === 'script' ? t.script.code : t.kind === 'prop' ? t.code : scripts.compositionCode(t.comp.id);
+  return t.kind === 'script' ? t.script.code : t.kind === 'comp' ? scripts.compositionCode(t.comp.id) : t.code;
 }
 
 /** Open a tab in the code panel, at a line. */
@@ -66,12 +88,17 @@ export function showLine(tab: string, line?: number, column = 1): void {
 /** What went wrong the last time this code ran. */
 export function tabProblem(t: TabInfo): CodeProblem | null {
   if (t.kind === 'prop') return shaderProblems(t.path, t.code)[0] ?? null;
+  if (t.kind === 'expr') return expressionProblem(useUI.getState().exprErrors[expressionKey(t)]);
   return useUI.getState().scripts[t.id]?.error ?? null;
 }
 
 /** Try new code for a tab without changing the project. Null: it works. */
 export async function checkTabCode(t: TabInfo, code: string, signal?: AbortSignal): Promise<CodeProblem | null> {
   if (t.kind === 'prop') return shaderProblems(t.path, code)[0] ?? null;
+  if (t.kind === 'expr') {
+    const { id: compId, duration } = t.comp;
+    return expressionProblem(await scripts.runtime.tryExpression(doc.project, { compId, layerId: t.layer.id, path: t.path, times: [0, duration / 2, duration] }, code, { signal }));
+  }
   if (t.kind === 'comp') {
     const r = await scripts.runtime.runDeclarative(doc.project, code, t.comp.id, { signal });
     return r.ok ? null : r.error;
@@ -105,6 +132,9 @@ export function applyTabCode(t: TabInfo, code: string, label: string): void {
     else scripts.codeChanged(t.id, key);
   } else if (t.kind === 'prop') {
     A.setShaderCode(t.layer.id, t.path, code, label);
+    editor.openTab(t.id);
+  } else if (t.kind === 'expr') {
+    A.setExpression(t.layer.id, t.path, code, { label });
     editor.openTab(t.id);
   } else {
     void scripts.applyCompositionCode(t.comp.id, code).then((ok) => ok && ui.toast(`${t.comp.name} updated`, 'success'));

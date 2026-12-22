@@ -31,7 +31,7 @@ const changed = (p) => {
 /** Production build of the studio, made again when a source is newer. */
 export async function buildStudio() {
   const out = path.join(studio, 'dist/index.html');
-  const sources = ['apps/studio/src', 'apps/studio/index.html', 'apps/studio/policy.ts', 'apps/studio/vite.config.ts', 'packages', 'examples'].map((p) => path.join(root, p));
+  const sources = ['apps/studio/src', 'apps/studio/index.html', 'apps/studio/policy.ts', 'apps/studio/vite.config.ts', 'packages', 'examples', 'plugins'].map((p) => path.join(root, p));
   if (existsSync(out) && sources.every((p) => !existsSync(p) || changed(p) <= statSync(out).mtimeMs)) return;
   console.log('Building the studio…');
   await build({ root: studio, configFile: path.join(studio, 'vite.config.ts'), logLevel: 'warn' });
@@ -75,6 +75,7 @@ export async function runSpecs({ folder, workers, timeout = 60_000, create }) {
         console.log(`  ✗ ${job.title} (${seconds(t0)})`);
         await app?.shot(`FAILED ${job.title.replace(/[^\w]+/g, '-')}`).catch(() => {});
       } finally {
+        if (args.warnings) for (const w of new Set(app?.warnings)) console.log(`      ${w}`);
         clearTimeout(timer);
         await app?.close?.().catch(() => {});
       }

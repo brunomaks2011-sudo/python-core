@@ -29,7 +29,8 @@ export type WorkerRequest =
   /** `plugins` is left out when they are the ones sent before. */
   | { id: number; type: 'setProject'; project: Project; version: number; plugins?: ActivePlugin[] }
   | { id: number; type: 'evaluate'; version: number; requests: Array<{ compId: string; time: number }>; skip?: string[]; only?: string[] }
-  | { id: number; type: 'checkExpression'; code: string };
+  /** Without `on`, only the syntax. */
+  | { id: number; type: 'checkExpression'; code: string; on?: { project: Project; compId: string; layerId: string; path: string; times: number[]; plugins?: ActivePlugin[] } };
 
 export interface EvaluateResult extends CompExpressionResult {
   compId: string;

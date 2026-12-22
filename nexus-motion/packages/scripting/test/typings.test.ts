@@ -39,6 +39,14 @@ describe('typings of the code editor', () => {
           s.object("sphere", { parent: holder, position: 0 }).animate({ position: [1, 2, 3], duration: 1 });
           timeline().to(g, { x: 100 }).with([s, g], { opacity: 1 });
         `,
+        'short.js': `
+          const c = scene.create("circle", { x: 200, y: 300, radius: 80, color: "#00FFFF" });
+          animate(c, { x: 900, rotation: 360, scale: 1.5, duration: 3, easing: "easeInOut" });
+          animate(c, { opacity: 0, easing: "ease-out" });
+          c.keys("y", [[0, 0, "power2.out"], [1, 9]]);
+          console.log("Position", c.position, scene.duration);
+          console.warn("slow");
+        `,
         'b.ts': `
           const look: Partial<CreatePropsMap["text"]> = { fontSize: 20 };
           const t: LayerHandle = scene.create("text", { text: "Typed", ...look });
@@ -57,7 +65,23 @@ describe('typings of the code editor', () => {
         `,
       }),
     ).toEqual([]);
-    expect(check(expressionTypings(), { 'e.js': 'const a = thisComp.layer("A").position;\nwiggle(2, 30) + a[0] + effect("Glow")("outerStrength")' })).toEqual([]);
+    // a property is its value, a number or a list, and also has methods
+    const expressions = [
+      'const a = thisComp.layer("A").position;\nwiggle(2, 30) + a[0] + effect("Glow")("outerStrength")',
+      'thisComp.layer("C").transform.rotation * 2',
+      'const [x, y] = position; [y, x]',
+      'lookAt(position, thisComp.layer("C").position)',
+      'length(position, [0, 0]) / 10 + Math.max(opacity, 0.5)',
+      'text.sourceText + "!"',
+      'rotation + Math.sin(time) * 10',
+      'thisComp.layer("C").effect("Slider")("amount") / thisComp.layer("C").props.fontSize',
+      'noise(position) + velocity[0] * 2',
+      'add(normalize(sub(thisComp.layer("C").position, position)), velocity)',
+      'thisComp.layer(index - 1).position.valueAtTime(time - 0.1)',
+      'scale.map((v) => clamp(v * 2, 0, 3))',
+      'if (numKeys === 0) return value;\nkey(1).time',
+    ];
+    expect(check(expressionTypings(), Object.fromEntries(expressions.map((code, i) => [`${i}.js`, code])))).toEqual([]);
     expect(check(declarativeTypings(), { 'd.js': 'composition({ name: "Main", width: 100, height: 100, layers: [] });' })).toEqual([]);
   }, 60_000);
 

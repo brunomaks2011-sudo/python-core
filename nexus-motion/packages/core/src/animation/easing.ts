@@ -225,6 +225,11 @@ export function listEasingNames(): string[] {
   ];
 }
 
+/** Short and foreign names that are understood too, such as easeInOut, ease-out and power2.out. */
+export function listEasingAliases(): string[] {
+  return Object.keys(ALIASES).filter((k) => ALIASES[k] !== k);
+}
+
 export function getNamedEasing(name: string): EasingFn | null {
   const resolved = ALIASES[name] ?? name;
   if (BASE[resolved]) return BASE[resolved];

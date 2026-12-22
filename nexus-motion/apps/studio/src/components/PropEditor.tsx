@@ -2,8 +2,8 @@
  * Property editing shared by the Inspector and the Timeline: a value editor for any
  * descriptor type, and a full property row (stopwatch, keyframe navigation, expression).
  */
-import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Diamond, RotateCcw, Timer } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Code2, Diamond, RotateCcw, Timer } from 'lucide-react';
 import {
   evaluateProp,
   findKeyframeAt,
@@ -23,6 +23,7 @@ import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
+import { expressionTab, showLine } from '../services/codeTabs';
 import { engineHost } from '../services/engineHost';
 import { ColorField, NumberField, Select, TextField, Toggle, VectorField, type EditPhase } from './fields';
 
@@ -118,11 +119,11 @@ export function propEditHandler(layerIds: string[], path: string, label: string)
 
 export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact }: { layer: Layer; path: string; prop: AnimProp; d: PropertyDescriptor; extraLayers?: string[]; label?: string; compact?: boolean }) {
   const time = useEditor((s) => (s.compId ? (s.times[s.compId] ?? 0) : 0));
-  useUI((s) => s.renderMs); // refresh expression values periodically
+  const expr = hasExpression(prop);
+  useUI((s) => (expr ? s.exprTick : 0));
   const exprError = useUI((s) => s.exprErrors[`${useEditor.getState().compId}|${layer.id}|${path}`]);
   const [exprOpen, setExprOpen] = useState(false);
   const animated = isAnimated(prop);
-  const expr = hasExpression(prop);
   const animatable = isAnimatableDescriptor(d);
   const lt = (time - layer.startTime) / (layer.stretch || 1);
   const value = displayValue(layer, path, prop, time, d.type);
@@ -180,6 +181,8 @@ export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact
 function ExpressionBox({ layer, path, prop, error, onClose }: { layer: Layer; path: string; prop: AnimProp; error?: string; onClose: () => void }) {
   const [code, setCode] = useState(prop.expression ?? '');
   const [syntax, setSyntax] = useState<string | null>(null);
+  // changed in the code panel, by undo or by a script
+  useEffect(() => setCode(prop.expression ?? ''), [prop.expression]);
   const enabled = prop.expressionEnabled !== false;
   const apply = async (text: string) => {
     const err = text.trim() ? await (await import('../services/scripts')).scripts.runtime.checkExpression(text) : null;
@@ -202,7 +205,7 @@ function ExpressionBox({ layer, path, prop, error, onClose }: { layer: Layer; pa
         }}
       />
       <div className="row" style={{ marginTop: 3 }}>
-        <button className="btn small" onClick={() => void apply(code)}>
+        <button className="btn small" onClick={() => void apply(code)} title="Ctrl/Cmd+Enter">
           Apply
         </button>
         {prop.expression ? (
@@ -223,9 +226,9 @@ function ExpressionBox({ layer, path, prop, error, onClose }: { layer: Layer; pa
           </>
         ) : null}
         <span className="grow" />
-        <span className="faint" style={{ fontSize: 10.5 }}>
-          Ctrl+Enter
-        </span>
+        <button className="icon-btn sm" title="Edit in the code panel" onClick={() => showLine(expressionTab(layer.id, path), 1)} data-testid="expr-in-code">
+          <Code2 />
+        </button>
       </div>
       {syntax || error ? <div className="expr-error">{syntax ?? error}</div> : null}
     </div>

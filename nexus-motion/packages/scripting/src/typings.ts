@@ -4,7 +4,7 @@
  * types, layer properties and easing names are generated from the live registries, so
  * plugin effects show up automatically.
  */
-import { BLEND_MODES, effectRegistry, fontRegistry, generatorRegistry, layerTypeRegistry, listEasingNames, OBJECT3D_KINDS, object3DDescriptors, TRANSFORM_PROPS, type PropertyDescriptor } from '@nexus/core';
+import { BLEND_MODES, effectRegistry, fontRegistry, generatorRegistry, layerTypeRegistry, listEasingAliases, listEasingNames, OBJECT3D_KINDS, object3DDescriptors, TRANSFORM_PROPS, type PropertyDescriptor } from '@nexus/core';
 
 const q = (s: string) => JSON.stringify(s);
 const union = (xs: readonly string[]) => (xs.length ? xs.map(q).join(' | ') : 'string');
@@ -72,9 +72,14 @@ interface PathVertex { p: [number, number]; i: [number, number]; o: [number, num
 interface PathValue { closed: boolean; vertices: PathVertex[] }
 `;
 
+const CONSOLE = `
+/** Writes to the Console panel. */
+declare const console: Record<"log" | "info" | "warn" | "error" | "debug", (...values: unknown[]) => void>;
+`;
+
 function easingType(): string {
   return `/** Named easing, "cubic-bezier(a,b,c,d)", "steps(n)", "spring(stiffness, damping, mass)", [x1, y1, x2, y2] or a function of t (0..1). */
-type EasingLike = ${union(listEasingNames())} | \`cubic-bezier(\${string})\` | \`steps(\${string})\` | \`spring(\${string})\` | [number, number, number, number] | ((t: number) => number);`;
+type EasingLike = ${union([...listEasingNames(), ...listEasingAliases()])} | \`cubic-bezier(\${string})\` | \`steps(\${string})\` | \`spring(\${string})\` | [number, number, number, number] | ((t: number) => number);`;
 }
 
 function effectTypes(): string {
@@ -155,7 +160,7 @@ type ControlValues<S> = { readonly [K in keyof S]: ControlValue<S[K]> };
 
 /** Declarations that scene scripts, macros and plugins share. */
 function scriptTypes(): string {
-  return `${COMMON}${CONTROLS}
+  return `${COMMON}${CONSOLE}${CONTROLS}
 ${easingType()}
 ${effectTypes()}
 ${layerTypes()}
@@ -638,14 +643,13 @@ declare function definePlugin<const G extends ParamsByName, const C extends Para
 /** Declarations for property expressions, with the functions that plugins add. */
 export function expressionTypings(functions: readonly string[] = []): string {
   return `${COMMON}
-type Num = number | number[];
+type Num = number | readonly number[];
 interface Key { readonly time: number; readonly value: any; readonly index: number }
-/** A property value (number, array, color [r,g,b,a] or text) with property methods. */
-interface PropertyRef {
+interface PropertyMethods {
   readonly value: any;
   valueAtTime(t: number): any;
-  readonly velocity: Num;
-  velocityAtTime(t: number): Num;
+  readonly velocity: number & number[];
+  velocityAtTime(t: number): number & number[];
   readonly speed: number;
   speedAtTime(t: number): number;
   readonly numKeys: number;
@@ -659,8 +663,9 @@ interface PropertyRef {
   loopOutDuration(type?: "cycle" | "pingpong" | "offset" | "continue", duration?: number): any;
   loopInDuration(type?: "cycle" | "pingpong" | "offset" | "continue", duration?: number): any;
   readonly name: string;
-  [index: number]: number;
 }
+/** The value of a property (a number, [x, y], a color [r, g, b, a] or a text) with methods. */
+type PropertyRef = PropertyMethods & number & number[];
 interface TransformGroup {
   readonly anchorPoint: PropertyRef; readonly anchor: PropertyRef; readonly position: PropertyRef;
   readonly xPosition: PropertyRef; readonly yPosition: PropertyRef;
@@ -672,6 +677,7 @@ interface TransformGroup {
   readonly skew: PropertyRef; readonly skewAxis: PropertyRef; readonly depth: PropertyRef; readonly zPosition: PropertyRef;
 }
 type EffectRef = ((param: string | number) => PropertyRef) & { readonly name: string; readonly active: boolean; param(p: string | number): PropertyRef; [param: string]: any };
+interface TextGroup { readonly sourceText: PropertyMethods & string }
 interface LayerRef extends TransformGroup {
   readonly name: string;
   /** 1 = top layer. */
@@ -684,13 +690,13 @@ interface LayerRef extends TransformGroup {
   /** Content properties by key (fontSize, fill, size...). */
   readonly props: Record<string, PropertyRef>;
   prop(key: string): PropertyRef;
-  readonly text: { readonly sourceText: PropertyRef };
+  readonly text: TextGroup;
   effect(nameOrIndex: string | number): EffectRef;
   mask(nameOrIndex: string | number): { readonly maskPath: PropertyRef; readonly maskFeather: PropertyRef; readonly maskOpacity: PropertyRef };
   object(nameOrIndex: string | number): Record<string, PropertyRef>;
   /** Layer space → composition space. */
-  toComp(point: number[], t?: number): [number, number];
-  fromComp(point: number[], t?: number): [number, number];
+  toComp(point: readonly number[], t?: number): [number, number];
+  fromComp(point: readonly number[], t?: number): [number, number];
   sourceTime(t?: number): number;
   readonly timeRemap: PropertyRef | undefined;
 }
@@ -713,7 +719,7 @@ declare const index: number;
 declare const inPoint: number;
 declare const outPoint: number;
 declare const startTime: number;
-declare const velocity: Num;
+declare const velocity: number & number[];
 declare const speed: number;
 declare const numKeys: number;
 declare const transform: TransformGroup;
@@ -722,6 +728,7 @@ declare const anchorPoint: PropertyRef;
 declare const scale: PropertyRef;
 declare const rotation: PropertyRef;
 declare const opacity: PropertyRef;
+declare const text: TextGroup;
 declare const parent: LayerRef | null;
 declare const hasParent: boolean;
 declare const name: string;
@@ -747,7 +754,7 @@ declare function random(min: Num, max: Num): any;
 declare function gaussRandom(min?: Num, max?: Num): any;
 declare function seedRandom(offset: number, timeless?: boolean): void;
 /** Perlin noise in -1..1. */
-declare function noise(v: number | number[]): number;
+declare function noise(v: Num): number;
 declare function wiggle(freq: number, amp: number, octaves?: number, ampMult?: number, t?: number): any;
 declare function temporalWiggle(freq: number, amp: number, octaves?: number, ampMult?: number, t?: number): any;
 declare function smooth(width?: number, samples?: number, t?: number): any;
@@ -756,7 +763,7 @@ declare function loopIn(type?: "cycle" | "pingpong" | "offset" | "continue", num
 declare function loopOutDuration(type?: "cycle" | "pingpong" | "offset" | "continue", duration?: number): any;
 declare function loopInDuration(type?: "cycle" | "pingpong" | "offset" | "continue", duration?: number): any;
 declare function valueAtTime(t: number): any;
-declare function velocityAtTime(t: number): Num;
+declare function velocityAtTime(t: number): number & number[];
 declare function speedAtTime(t: number): number;
 declare function key(index: number): Key;
 declare function nearestKey(t: number): Key;
@@ -766,20 +773,20 @@ declare function add(a: Num, b: Num): any;
 declare function sub(a: Num, b: Num): any;
 declare function mul(a: Num, b: Num): any;
 declare function div(a: Num, b: Num): any;
-declare function length(a: number[], b?: number[]): number;
-declare function normalize(v: number[]): number[];
-declare function dot(a: number[], b: number[]): number;
-declare function cross(a: number[], b: number[]): number[];
+declare function length(a: readonly number[], b?: readonly number[]): number;
+declare function normalize(v: readonly number[]): number[];
+declare function dot(a: readonly number[], b: readonly number[]): number;
+declare function cross(a: readonly number[], b: readonly number[]): number[];
 /** Angle in degrees from one point to another (2D). */
-declare function lookAt(from: number[], to: number[]): number;
+declare function lookAt(from: readonly number[], to: readonly number[]): number;
 declare function degreesToRadians(d: number): number;
 declare function radiansToDegrees(r: number): number;
 declare function timeToFrames(t?: number, fps?: number): number;
 declare function framesToTime(frames: number, fps?: number): number;
 declare function timeToTimecode(t?: number, base?: number): string;
 /** [h, s, l, a] in 0..1 → [r, g, b, a] in 0..1 */
-declare function hslToRgb(hsla: number[]): number[];
-declare function rgbToHsl(rgba: number[]): number[];
+declare function hslToRgb(hsla: readonly number[]): number[];
+declare function rgbToHsl(rgba: readonly number[]): number[];
 declare function hexToRgb(hex: string): number[];
 ${functions.map((f) => `declare function ${f}(...args: any[]): any;`).join('\n')}
 `;
@@ -787,7 +794,7 @@ ${functions.map((f) => `declare function ${f}(...args: any[]): any;`).join('\n')
 
 /** Declarations for declarative composition code ("composition as code"). */
 export function declarativeTypings(): string {
-  return `${COMMON}
+  return `${COMMON}${CONSOLE}
 ${easingType()}
 type KeyEntry = [number, any, EasingLike?, { in?: number[]; out?: number[]; easing?: unknown }?];
 interface AnimProp { value: any; keyframes?: any[]; expression?: string }

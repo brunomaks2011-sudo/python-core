@@ -1,12 +1,12 @@
 /**
- * Code panel: Monaco editor with tabs for scene scripts, modules and macros, the active
- * composition as declarative code, and code-valued properties (GLSL shaders).
+ * Code panel: Monaco editor with tabs for scripts, the active composition as declarative
+ * code, code-valued properties (GLSL shaders) and the expressions of properties.
  *
  *  - Scene scripts run in the sandbox (Ctrl/Cmd+Enter, or live on every edit) and merge
  *    their layers into the target composition without destroying visual edits.
  *  - "Composition as code" is regenerated from the project while untouched; Apply
  *    rebuilds the composition from the edited code.
- *  - GLSL properties update the layer/effect shader as you type.
+ *  - GLSL properties and expressions take effect as you type.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Code2, Download, FileCode2, Play, Plus, Puzzle, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
@@ -16,7 +16,8 @@ import { editor as ed, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { setOptions } from '../services/ai/threads';
-import { shaderProblems, showLine, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
+import { expressionKey, shaderProblems, showLine, tabCode, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
+import { engineHost } from '../services/engineHost';
 import { layout } from '../services/layout';
 import { plugins, usePlugins } from '../services/plugins';
 import { contents, installPlugin } from '../services/pluginTools';
@@ -70,9 +71,9 @@ export function CodePanel() {
       <div className="code-tabs">
         {infos.map((t) => (
           <div key={t.id} className={`code-tab${t.id === active ? ' active' : ''}`} onClick={() => ed.openTab(t.id)} onAuxClick={(e) => e.button === 1 && ed.closeTab(t.id)} title={t.title} data-tab={t.id}>
-            {t.kind === 'comp' ? <FileCode2 size={12} /> : t.kind === 'prop' ? <Code2 size={12} /> : t.script.kind === 'macro' ? <Wand2 size={12} /> : t.script.kind === 'plugin' ? <Puzzle size={12} /> : <Code2 size={12} style={{ color: t.script.kind === 'scene' ? 'var(--accent-2)' : undefined }} />}
+            {t.kind === 'comp' ? <FileCode2 size={12} /> : t.kind === 'expr' ? <i style={{ color: 'var(--expr)' }}>ƒ</i> : t.kind === 'prop' ? <Code2 size={12} /> : t.script.kind === 'macro' ? <Wand2 size={12} /> : t.script.kind === 'plugin' ? <Puzzle size={12} /> : <Code2 size={12} style={{ color: t.script.kind === 'scene' ? 'var(--accent-2)' : undefined }} />}
             <span className="ellipsis">{t.title}</span>
-            <StatusDot id={t.id} />
+            <StatusDot tab={t} />
             <button
               className="close"
               onClick={(e) => {
@@ -135,10 +136,11 @@ function NoTab() {
   );
 }
 
-function StatusDot({ id }: { id: string }) {
-  const s = useUI((st) => st.scripts[id]);
-  if (!s) return null;
-  const color = s.running ? 'var(--warn)' : s.error ? 'var(--danger)' : s.ok ? 'var(--ok)' : 'transparent';
+function StatusDot({ tab }: { tab: TabInfo }) {
+  const s = useUI((st) => st.scripts[tab.id]);
+  const exprError = useUI((st) => (tab.kind === 'expr' ? st.exprErrors[expressionKey(tab)] : null));
+  if (!s && !exprError) return null;
+  const color = s?.running ? 'var(--warn)' : s?.error || exprError ? 'var(--danger)' : s?.ok ? 'var(--ok)' : 'transparent';
   return <span style={{ width: 6, height: 6, borderRadius: 3, background: color, flexShrink: 0 }} />;
 }
 
@@ -147,6 +149,12 @@ function askAbout(prompt?: string) {
   setOptions('code', { attachCode: true });
   openHub('code', prompt ? { text: prompt, send: true } : {});
 }
+
+const Hint = ({ text }: { text: string }) => (
+  <span className="hint" title={text}>
+    {text}
+  </span>
+);
 
 function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boolean; setShowHelp: (v: boolean) => void }) {
   const project = useDoc((s) => s.project);
@@ -189,7 +197,7 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
           <Download size={12} /> Install…
         </button>
       ) : null}
-      {info.kind === 'script' && info.script.kind === 'module' ? <span className="faint" style={{ fontSize: 11 }}>Module · import it from scene scripts: import {'{ … }'} from './{info.script.name}'</span> : null}
+      {info.kind === 'script' && info.script.kind === 'module' ? <Hint text={`Module · import it from scene scripts: import { … } from './${info.script.name}'`} /> : null}
       {info.kind === 'comp' ? (
         <>
           <button className="btn small primary" onClick={run} title="Rebuild the composition from this code (Ctrl/Cmd+Enter)" data-testid="apply-comp-code">
@@ -210,7 +218,15 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
           </button>
         </>
       ) : null}
-      {info.kind === 'prop' ? <span className="faint" style={{ fontSize: 11 }}>Live — the shader recompiles as you type. Tag uniforms with // @param to expose them as animatable properties.</span> : null}
+      {info.kind === 'expr' ? (
+        <>
+          <button className={`btn small${info.on && info.code ? ' primary' : ''}`} disabled={!info.code} onClick={() => A.toggleExpressionEnabled(info.layer.id, info.path)} title={info.on ? 'Switch the expression off and use the value of the property' : 'Switch the expression on'} data-testid="expr-on">
+            <Radio size={12} /> {info.on ? 'On' : 'Off'}
+          </button>
+          <Hint text="Calculated on every frame. The last value is the result." />
+        </>
+      ) : null}
+      {info.kind === 'prop' ? <Hint text="Live — the shader recompiles as you type. Tag uniforms with // @param to expose them as animatable properties." /> : null}
       {info.kind === 'script' ? (
         <Select value={info.script.language} options={[{ value: 'javascript', label: 'JavaScript' }, { value: 'typescript', label: 'TypeScript' }]} onChange={(v) => A.updateScript(info.id, { language: v }, { label: 'Script language' })} style={{ width: 104 }} />
       ) : null}
@@ -241,6 +257,7 @@ function StatusLine({ info }: { info: TabInfo }) {
   const status = useUI((s) => s.scripts[info.id]);
   const diags = useUI((s) => s.engineDiagnostics);
   const plugin = usePlugins((s) => s.copies.find((c) => c.scriptId === info.id)?.manifest);
+  useUI((s) => (info.kind === 'expr' ? s.exprErrors[expressionKey(info)] : null));
   let text: React.ReactNode = null;
   let cls = '';
   let show: (() => void) | undefined;
@@ -264,6 +281,14 @@ function StatusLine({ info }: { info: TabInfo }) {
       text = problem;
       if (found[0]?.line) show = () => showLine(info.id, found[0].line);
     } else text = '✓ Shader compiled';
+  } else if (info.kind === 'expr') {
+    const problem = tabProblem(info);
+    if (problem) {
+      cls = 'err';
+      text = `${info.code.includes('\n') ? `line ${problem.line}: ` : ''}${problem.message}`;
+      show = () => showLine(info.id, problem.line);
+    } else if (!info.code.trim()) text = 'JavaScript for one property, for example: wiggle(2, 30)';
+    else text = info.on ? <ExpressionValue info={info} /> : 'Off: the property has its own value';
   } else text = 'Declarative composition code — edits are applied with Apply (Ctrl/Cmd+Enter)';
   return (
     <div className={`code-status ${cls}`}>
@@ -283,6 +308,15 @@ function StatusLine({ info }: { info: TabInfo }) {
       ) : null}
     </div>
   );
+}
+
+/** What the expression gives at the playhead. */
+function ExpressionValue({ info }: { info: Extract<TabInfo, { kind: 'expr' }> }) {
+  const time = useEditor((s) => s.times[info.comp.id] ?? 0);
+  useUI((s) => s.exprTick);
+  const value = engineHost.expressions.resolver(info.comp.id, info.layer.id, info.path, time);
+  const round = (v: unknown): unknown => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : Array.isArray(v) ? v.map(round) : v);
+  return <>{value === undefined ? '…' : `✓ ${JSON.stringify(round(value))} at ${time.toFixed(2)} s`}</>;
 }
 
 /* ------------------------------------------------------------------ editor */
@@ -353,7 +387,7 @@ function EditorHost({ info }: { info: TabInfo }) {
     const prev = [...models.values()].find((v) => v.model === e.getModel());
     if (prev) prev.view = e.saveViewState();
     let entry = models.get(info.id);
-    const initial = info.kind === 'script' ? info.script.code : info.kind === 'comp' ? scripts.compositionCode(info.comp.id) : info.code;
+    const initial = tabCode(info);
     if (!entry || entry.model.isDisposed()) {
       const ext = info.language === 'typescript' ? 'ts' : info.language === 'glsl' ? 'glsl' : 'js';
       const uri = m.Uri.parse(`file:///nexus/${encodeURIComponent(info.id)}.${ext}`);
@@ -399,18 +433,17 @@ function EditorHost({ info }: { info: TabInfo }) {
   useEffect(() => {
     const entry = models.get(info.id);
     if (!entry) return;
-    if (info.kind === 'script') setModelText(entry, info.script.code);
-    else if (info.kind === 'prop') setModelText(entry, info.code);
-    else if (info.kind === 'comp' && !entry.dirty) setModelText(entry, scripts.compositionCode(info.comp.id));
+    if (info.kind !== 'comp' || !entry.dirty) setModelText(entry, tabCode(info));
   }, [info]);
 
   // runtime error markers
   const status = useUI((s) => s.scripts[info.id]);
+  const exprError = useUI((s) => (info.kind === 'expr' ? s.exprErrors[expressionKey(info)] : null));
   useEffect(() => {
     const entry = models.get(info.id);
     const m = monacoNS;
     if (!entry || !m) return;
-    const err = status?.error;
+    const err: { message: string; line?: number; column?: number; script?: string } | null | undefined = info.kind === 'expr' ? tabProblem(info) : status?.error;
     m.editor.setModelMarkers(
       entry.model,
       'nexus-runtime',
@@ -418,7 +451,7 @@ function EditorHost({ info }: { info: TabInfo }) {
         ? [{ severity: m.MarkerSeverity.Error, message: err.message, startLineNumber: err.line, startColumn: err.column ?? 1, endLineNumber: err.line, endColumn: (err.column ?? 1) + 200 }]
         : [],
     );
-  }, [status, info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [status, exprError, info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // run / apply requests (toolbar button, Ctrl+Enter, command palette)
   useEffect(() => {
@@ -463,7 +496,7 @@ function EditorHost({ info }: { info: TabInfo }) {
     }
     if (pending.current && pending.current.entry !== entry) flushPending();
     clearTimeout(pending.current?.timer);
-    pending.current = { entry, timer: setTimeout(() => flushCommit(entry), id.startsWith('prop:') ? 300 : 250) };
+    pending.current = { entry, timer: setTimeout(() => flushCommit(entry), 250) };
     clearTimeout(syntaxTimer.current);
     syntaxTimer.current = setTimeout(() => checkSyntax(entry), 500);
   }
@@ -485,6 +518,11 @@ function EditorHost({ info }: { info: TabInfo }) {
       const cur = tabInfo(project, id);
       if (cur?.kind !== 'prop' || cur.code === text) return;
       A.setProp([cur.layer.id], cur.path, text, { merge: `code:${id}`, label: 'Edit shader code' });
+      return;
+    }
+    if (id.startsWith('expr:')) {
+      const cur = tabInfo(project, id);
+      if (cur?.kind === 'expr' && cur.code !== text) A.setExpression(cur.layer.id, cur.path, text, { typing: true });
       return;
     }
     const script = project.scripts.find((s) => s.id === id);
@@ -561,6 +599,16 @@ const HELP: Record<string, Array<[string, string]>> = {
     ['easings: { snap: (t) => … }', 'Curves for keyframes: easing: "my.plugin/snap"'],
     ['expressions: { orbit(radius, speed) { … } }', 'Functions for expressions. They see time, value, frame…'],
     ['{ value: 12, min: 0, max: 60, label, unit, options, group }', 'A parameter. A plain value works too: count: 12'],
+  ],
+  expr: [
+    ['time · value · index', 'Seconds, the value without the expression, the place of the layer in the stack'],
+    ['wiggle(freq, amount) · loopOut("cycle" | "pingpong")', 'Shake the value, or repeat its keyframes'],
+    ['linear(t, t1, t2, from, to) · ease(…)', 'Turn a range of time into a range of values'],
+    ['thisComp.layer("Name").rotation', 'Any property of another layer; .valueAtTime(time - 0.2) follows it later'],
+    ['….effect("Glow")("outerStrength") · ….props.fontSize', 'Parameters of effects, and what a layer is made of'],
+    ['key(n).time · key(n).value · numKeys', 'Its keyframes, the first is number 1'],
+    ['random() · noise(v) · posterizeTime(fps)', 'Chance that repeats exactly, and motion in steps'],
+    ['[x, y] · 1 = 100 % · [r, g, b, a]', 'Points, scale and opacity, colors from 0 to 1'],
   ],
   module: [['export function …', 'Shared helpers. Scene scripts import them with import { fn } from "./ModuleName"']],
   prop: [

@@ -15,6 +15,7 @@ export class App {
     this.url = url;
     this.shots = shots;
     this.errors = [];
+    this.warnings = [];
     this.allowed = [];
     if (page) this.attach(page);
   }
@@ -23,6 +24,7 @@ export class App {
     this.page = page;
     page.on('console', (m) => {
       if (m.type() === 'error') this.errors.push(m.text());
+      if (m.type() === 'warning') this.warnings.push(m.text().slice(0, 300));
     });
     page.on('pageerror', (e) => this.errors.push(`${e.message}\n${(e.stack ?? '').split('\n').slice(1, 4).join('\n')}`));
   }
