@@ -11,7 +11,7 @@ import {
   CompositionEvaluator, findComposition, Mat, matteSourceIds, parseColor,
   type Composition, type ExpressionResolver, type Layer, type LayerType, type Mat2D, type Project, type Vec2,
 } from '@nexus/core';
-import { EFFECT_IMPLS, type EffectFrame, type EffectInstance } from '../effects/builtin';
+import type { EffectFrame, EffectImpl, EffectInstance } from '../effects/builtin';
 import { SHADERS } from '../effects/shaders';
 import { ShaderFilter } from '../gl/filters';
 import { targetOfSize } from '../gl/target';
@@ -58,7 +58,7 @@ class LayerNode {
   readonly masked = new Container();
   readonly content: LayerContent;
   private stack: StackFilter | null = null;
-  private effects = new Map<string, { type: string; key: string; inst: EffectInstance }>();
+  private effects = new Map<string, { impl: EffectImpl; key: string; inst: EffectInstance }>();
   private maskRaster: MaskRaster | null = null;
   private matteRT: RenderTexture | null = null;
   private matteSprite: Sprite | null = null;
@@ -129,18 +129,19 @@ class LayerNode {
       seen.add(e.id);
       const diagKey = `effect:${layer.id}:${e.id}`;
       if (!e.enabled) continue;
-      const impl = EFFECT_IMPLS[e.type];
+      const impl = this.services.effects[e.type];
       if (!impl) {
-        this.services.diagnose(diagKey, `Unknown effect "${e.type}" (missing plugin?)`);
+        const plugin = e.type.includes('/') ? e.type.slice(0, e.type.lastIndexOf('/')) : null;
+        this.services.diagnose(diagKey, plugin ? `The plugin "${plugin}" is not installed, so its effect "${e.type.slice(plugin.length + 1)}" is not shown` : `Unknown effect "${e.type}"`);
         continue;
       }
       const key = impl.key?.(e.params, ef) ?? '';
       let entry = this.effects.get(e.id);
-      if (!entry || entry.type !== e.type || entry.key !== key) {
+      if (!entry || entry.impl !== impl || entry.key !== key) {
         entry?.inst.destroy?.();
         entry?.inst.filters.forEach((f) => f.destroy());
         try {
-          entry = { type: e.type, key, inst: impl.create(e.params, ef) };
+          entry = { impl, key, inst: impl.create(e.params, ef) };
         } catch (err) {
           this.services.diagnose(diagKey, `Effect failed: ${String((err as Error)?.message ?? err)}`);
           this.effects.delete(e.id);

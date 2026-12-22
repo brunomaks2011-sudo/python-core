@@ -1,6 +1,6 @@
 /** Transient UI state: dialogs, toasts, console output, script status and diagnostics. */
 import { create } from 'zustand';
-import type { ScriptDiagnostic } from '@nexus/scripting';
+import type { CommandKind, ScriptDiagnostic } from '@nexus/scripting';
 
 export type DialogId =
   | { id: 'welcome' }
@@ -15,6 +15,8 @@ export type DialogId =
   | { id: 'recovery'; savedAt: string; resolve: (ok: boolean) => void }
   /** Compare code before accepting it; `apply` gets the (possibly edited) new version. */
   | { id: 'diff'; title: string; before: string; after: string; language: string; apply: (code: string) => void }
+  /** Settings of a plugin's tool before it runs. */
+  | { id: 'plugin-tool'; plugin: string; kind: CommandKind; key: string; file?: File }
   | { id: 'shortcuts' };
 
 export interface Toast {

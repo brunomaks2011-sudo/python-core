@@ -122,7 +122,8 @@ export const doc = {
     return !!useDoc.getState().txn;
   },
 
-  commit(): void {
+  /** With `key`, later changes can join this step (see apply). */
+  commit(key: string | null = null): void {
     const s = useDoc.getState();
     if (!s.txn) return;
     if (s.project === s.txn.base) {
@@ -133,7 +134,7 @@ export const doc = {
       txn: null,
       past: [...s.past, { project: s.txn.base, label: s.txn.label, at: Date.now() }].slice(-HISTORY_LIMIT),
       future: [],
-      mergeKey: null,
+      mergeKey: key,
     });
   },
 

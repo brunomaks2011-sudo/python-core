@@ -12,6 +12,7 @@ import { doc } from '../state/doc';
 import { ui } from '../state/ui';
 import { platform } from '../platform';
 import { engineHost } from './engineHost';
+import { plugins, usePlugins } from './plugins';
 import { createSandboxWorker } from './workers';
 
 export type JobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled';
@@ -194,6 +195,7 @@ function setJob(id: string, patch: Partial<JobState>) {
 }
 
 async function run(id: string): Promise<boolean> {
+  await plugins.ready();
   const job = doc.project.renderQueue.find((j) => j.id === id);
   if (!job) return false;
   const project = doc.project; // snapshot: edits during the render don't affect it
@@ -215,6 +217,7 @@ async function run(id: string): Promise<boolean> {
   setJob(id, { status: 'rendering', progress: null, error: undefined, startedAt: Date.now(), result: undefined });
   ui.status(`Rendering ${job.name}…`);
   const exprSvc = new ExpressionService({ createWorker: createSandboxWorker, cacheSize: 2000 });
+  exprSvc.setPlugins(usePlugins.getState().active);
   let lastUpdate = 0;
   try {
     const settings: ExportSettings = {

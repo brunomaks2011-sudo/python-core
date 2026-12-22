@@ -88,6 +88,8 @@ export interface ActivePlugin extends PluginSource {
 /** Commands and presets are both things that run on the project. */
 export type CommandKind = 'commands' | 'presets';
 
+/** Grows when the manifest changes: one that was stored by an older version is made again. */
+export const PLUGIN_API = 1;
 export const PLUGIN_CODE_LIMIT = 1_000_000;
 const MAX_PER_KIND = 200;
 const MAX_GLSL = 200_000;

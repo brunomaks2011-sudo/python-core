@@ -181,6 +181,8 @@ export default {
       assert.ok(gap < 400, `the window keeps updating while rendering (longest pause ${Math.round(gap)} ms)`);
       await app.shot('05-render-queue');
       await app.waitFor((s) => Object.values(s.render.state().jobs).filter((j) => j.status === 'done').length === 2, null, 'both jobs', 45000);
+      // the browser reports a download a moment after it has begun
+      for (let i = 0; i < 50 && files.length < 2; i++) await app.page.waitForTimeout(100);
       assert.equal(files.length, 2);
       if (!hasFfmpeg) return;
       checkMovingBox(await files[0].path());

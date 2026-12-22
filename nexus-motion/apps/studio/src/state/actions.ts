@@ -1011,7 +1011,7 @@ console.log(\`Animated \${selection.length} layer(s) in at \${time.toFixed(2)}s\
 `,
 };
 
-export function newScript(kind: ScriptKind = 'scene', init: Partial<Script> = {}, opts: { merge?: string } = {}): string {
+export function newScript(kind: ScriptKind = 'scene', init: Partial<Script> = {}, opts: { merge?: string; label?: string; open?: boolean } = {}): string {
   const compId = useEditor.getState().compId;
   const n = doc.project.scripts.filter((s) => s.kind === kind).length + 1;
   const name = init.name ?? (kind === 'scene' ? `Scene ${n}` : kind === 'module' ? (n === 1 ? 'Helpers' : `Helpers${n}`) : kind === 'macro' ? `Macro ${n}` : n === 1 ? 'My Plugin' : `My Plugin ${n}`);
@@ -1025,13 +1025,13 @@ export function newScript(kind: ScriptKind = 'scene', init: Partial<Script> = {}
     origin: init.origin ?? 'user',
   });
   doc.apply(
-    'New script',
+    opts.label ?? 'New script',
     (p) => {
       p.scripts.push(script);
     },
     { merge: opts.merge },
   );
-  editor.openTab(script.id);
+  if (opts.open !== false) editor.openTab(script.id);
   return script.id;
 }
 

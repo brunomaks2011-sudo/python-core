@@ -12,6 +12,7 @@ import { engineHost } from './services/engineHost';
 import { registerBundledFonts } from './services/fonts';
 import { initConnections } from './services/ai/connect';
 import { restoreJobs } from './services/ai/media';
+import { plugins } from './services/plugins';
 import { projectService } from './services/project';
 import { scripts } from './services/scripts';
 import { platform } from './platform';
@@ -25,6 +26,7 @@ async function boot() {
   createRoot(document.getElementById('root')!).render(<App />);
   engineHost.init().catch((err) => ui.toast('The GPU renderer could not start', 'error', { detail: `${(err as Error)?.message ?? err}. NEXUS MOTION needs WebGL2.`, ms: 15000 }));
   scripts.prewarm();
+  await plugins.start();
   const startup = (await platform.startupProject?.()) ?? null;
   const recovered = await projectService.checkRecovery();
   const opened = !!startup && (await projectService.open(startup));

@@ -8,6 +8,7 @@ import { doc, useDoc } from '../state/doc';
 import { EMPTY_SELECTION, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { engineHost } from './engineHost';
+import { plugins } from './plugins';
 import { useRender } from './render';
 import { scripts } from './scripts';
 
@@ -37,7 +38,8 @@ function resetEditor(project: Project) {
 }
 
 /** Show a project that was read, and say which of its media is gone. */
-function show(r: OpenedProject, dirty = false) {
+async function show(r: OpenedProject, dirty = false) {
+  await plugins.prepare(r.project);
   engineHost.pause();
   doc.load(r.project, { id: dirty ? null : r.id, path: r.path }, { dirty });
   resetEditor(r.project);
@@ -86,7 +88,7 @@ export const projectService = {
         ui.toast('Project not found', 'error');
         return false;
       }
-      show(r);
+      await show(r);
       return true;
     } catch (err) {
       ui.toast('Could not open project', 'error', { detail: (err as Error).message });
@@ -100,7 +102,7 @@ export const projectService = {
     try {
       const r = file ? await platform.readProjectFile(file) : await platform.openProjectFile();
       if (!r) return false;
-      show(r, platform.kind === 'web');
+      await show(r, platform.kind === 'web');
       return true;
     } catch (err) {
       ui.toast('Could not open project file', 'error', { detail: (err as Error).message });
@@ -118,9 +120,10 @@ export const projectService = {
       if (answer == null) return false;
       name = answer.trim() || current;
     }
+    await plugins.ready();
     const s = useDoc.getState();
     const compId = useEditor.getState().compId;
-    const project: Project = { ...s.project, name: name ?? s.project.name, activeCompositionId: compId ?? s.project.activeCompositionId };
+    const project: Project = plugins.packed({ ...s.project, name: name ?? s.project.name, activeCompositionId: compId ?? s.project.activeCompositionId });
     const versionAtSave = s.version;
     try {
       const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), name, thumbnail: await thumbnail() });
@@ -149,7 +152,8 @@ export const projectService = {
     const s = useDoc.getState();
     if (!s.fileId && !(await projectService.save())) return;
     const id = useDoc.getState().fileId!;
-    await platform.saveVersion(id, useDoc.getState().project, label || 'Version');
+    await plugins.ready();
+    await platform.saveVersion(id, plugins.packed(useDoc.getState().project), label || 'Version');
     ui.toast('Version saved', 'success');
   },
 
@@ -161,12 +165,14 @@ export const projectService = {
       ui.toast('Version not found', 'error');
       return;
     }
+    await plugins.prepare(p);
     doc.replace('Restore version', { ...p, id: useDoc.getState().project.id });
     ui.toast('Version restored (undo to go back)', 'success');
   },
 
   async exportProjectFile(): Promise<void> {
-    const name = await platform.exportProjectFile(useDoc.getState().project);
+    await plugins.ready();
+    const name = await platform.exportProjectFile(plugins.packed(useDoc.getState().project));
     if (name) ui.toast(`Exported ${name}`, 'success');
   },
 
@@ -179,6 +185,7 @@ export const projectService = {
       await platform.clearRecovery();
       return false;
     }
+    await plugins.prepare(rec.project);
     doc.load(rec.project, { id: rec.id ?? null, path: rec.path ?? null }, { dirty: true });
     resetEditor(rec.project);
     ui.toast('Recovered unsaved work', 'success');
@@ -188,7 +195,7 @@ export const projectService = {
   /** Store a recovery snapshot of unsaved work now. */
   async writeRecovery(): Promise<void> {
     const s = useDoc.getState();
-    if (doc.dirty) await platform.writeRecovery(s.project, { id: s.fileId, path: s.filePath });
+    if (doc.dirty) await platform.writeRecovery(plugins.packed(s.project), { id: s.fileId, path: s.filePath });
   },
 
   startAutosave(): void {

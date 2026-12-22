@@ -175,18 +175,41 @@ export function ColorField({ value, onEdit, showHex = true }: { value: string; o
   const opaque = formatColor([rgba[0], rgba[1], rgba[2], 1]);
   const alpha = rgba[3];
   const [hex, setHex] = useState(value);
-  const editingRef = useRef(false);
   useEffect(() => setHex(value), [value]);
   const withAlpha = (hex6: string) => {
     const c = parseColor(hex6);
     return formatColor([c[0], c[1], c[2], alpha]);
   };
+
+  // While the picker is open every step is a preview; closing it makes them one edit. React's
+  // onChange fires on each step, so that it was closed is only told by the browser's own event.
+  const dragging = useRef(false);
+  const drag = (hex6: string) => {
+    if (!dragging.current) onEdit(value, 'begin');
+    dragging.current = true;
+    onEdit(withAlpha(hex6), 'preview');
+  };
+  const drop = useRef(() => {});
+  drop.current = () => {
+    if (dragging.current) onEdit(value, 'commit');
+    dragging.current = false;
+  };
+  useEffect(() => {
+    const el = input.current;
+    const closed = () => drop.current();
+    el?.addEventListener('change', closed);
+    return () => {
+      el?.removeEventListener('change', closed);
+      closed();
+    };
+  }, []);
+
   return (
     <span className="row" style={{ gap: 6, minWidth: 0 }}>
       <span
         className="swatch"
         onClick={() => {
-          editingRef.current = false;
+          drop.current();
           input.current?.click();
         }}
         title="Pick color"
@@ -198,26 +221,8 @@ export function ColorField({ value, onEdit, showHex = true }: { value: string; o
         type="color"
         value={opaque}
         style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
-        onInput={(e) => {
-          if (!editingRef.current) {
-            editingRef.current = true;
-            onEdit(value, 'begin');
-          }
-          onEdit(withAlpha((e.target as HTMLInputElement).value), 'preview');
-        }}
-        onChange={(e) => {
-          if (editingRef.current) {
-            onEdit(withAlpha(e.target.value), 'preview');
-            onEdit(withAlpha(e.target.value), 'commit');
-            editingRef.current = false;
-          } else onEdit(withAlpha(e.target.value), 'set');
-        }}
-        onBlur={() => {
-          if (editingRef.current) {
-            editingRef.current = false;
-            onEdit(value, 'commit');
-          }
-        }}
+        onInput={(e) => drag(e.currentTarget.value)}
+        onBlur={() => drop.current()}
       />
       {showHex ? (
         <input

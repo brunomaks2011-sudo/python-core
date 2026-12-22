@@ -15,6 +15,7 @@ import { platform } from '../platform';
 import { useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
+import { usePlugins } from './plugins';
 import { createSandboxWorker } from './workers';
 
 type Listener = () => void;
@@ -39,6 +40,11 @@ class EngineHost {
       createWorker: createSandboxWorker,
       onUpdate: () => this.invalidate(),
       onErrors: (errors) => useUI.setState({ exprErrors: Object.fromEntries(errors) }),
+    });
+    usePlugins.subscribe((s, prev) => {
+      if (s.version === prev.version) return;
+      this.expressions.setPlugins(s.active);
+      this.invalidate();
     });
   }
 

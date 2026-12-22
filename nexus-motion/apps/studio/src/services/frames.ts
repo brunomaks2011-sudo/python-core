@@ -8,6 +8,7 @@ import { AssetCache, Engine } from '@nexus/engine';
 import { ExpressionService } from '@nexus/scripting';
 import { platform } from '../platform';
 import { engineHost } from './engineHost';
+import { plugins, usePlugins } from './plugins';
 import { createSandboxWorker } from './workers';
 
 interface Stage {
@@ -19,8 +20,10 @@ interface Stage {
 
 /** Run `fn` with a private engine showing `project`. */
 async function onStage<T>(project: Project, comp: Composition, maxSize: number, times: number[], fn: (s: Stage) => Promise<T>): Promise<T> {
+  await plugins.ready();
   const quality = Math.min(1, maxSize / Math.max(comp.width, comp.height));
   const expressions = new ExpressionService({ createWorker: createSandboxWorker, cacheSize: 500 });
+  expressions.setPlugins(usePlugins.getState().active);
   const resolveAssetUrl = (a: Asset) => platform.assetUrl(a);
   const assets = engineHost.assetCache?.fork() ?? new AssetCache(resolveAssetUrl);
   let engine: Engine | null = null;

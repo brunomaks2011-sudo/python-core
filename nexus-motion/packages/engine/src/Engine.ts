@@ -8,6 +8,7 @@ import { autoDetectRenderer, Container, type Renderer, type WebGLRenderer } from
 import { findComposition, type ExpressionResolver, type Layer, type Project, type Vec2 } from '@nexus/core';
 import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
 import { CompRenderer, type LayerGeometry } from './compose/CompRenderer';
+import { EFFECT_IMPLS } from './effects/builtin';
 import { gpuDone } from './gl/wait';
 import type { EngineServices } from './layers/types';
 
@@ -79,6 +80,8 @@ export class Engine {
         return self.exporting;
       },
       offline: !!opts.offline,
+      // a render that takes a while keeps the effects it began with, whatever happens to plugins
+      effects: opts.offline ? { ...EFFECT_IMPLS } : EFFECT_IMPLS,
     };
   }
 

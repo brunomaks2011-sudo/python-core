@@ -1,6 +1,7 @@
 import type { Container, Renderer } from 'pixi.js';
 import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue } from '@nexus/core';
 import type { AssetCache } from '../assets/AssetCache';
+import type { EffectImpl } from '../effects/builtin';
 
 export interface Rect {
   x: number;
@@ -27,6 +28,8 @@ export interface EngineServices {
   readonly exporting: boolean;
   /** Frames go to files, never to a viewer (EngineOptions.offline). */
   readonly offline: boolean;
+  /** Effects by type. */
+  readonly effects: Readonly<Record<string, EffectImpl>>;
 }
 
 export interface ContentFrame {

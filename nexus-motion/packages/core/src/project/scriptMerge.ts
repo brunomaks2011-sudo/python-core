@@ -95,14 +95,14 @@ function mergeLayer(old: Layer, gen: Layer): Layer {
 }
 
 /** Structural equality in which missing, undefined and null entries are the same. */
-function same(a: unknown, b: unknown): boolean {
+export function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a == null || b == null) return a == null && b == null;
   if (typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameData(x, b[i]));
   const x = a as Record<string, unknown>;
   const y = b as Record<string, unknown>;
-  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => same(x[k], y[k]));
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => sameData(x[k], y[k]));
 }
 
 /**
@@ -120,18 +120,18 @@ export function recordScriptOverrides(before: Pick<Project, 'compositions'>, aft
       const o = l.script ? old.get(l.id) : undefined;
       if (!o) continue;
       const props = (base: string, a: Record<string, unknown>, b: Record<string, unknown>) => {
-        for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[k], b[k])) markScriptOverride(l, `${base}.${k}`);
+        for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!sameData(a[k], b[k])) markScriptOverride(l, `${base}.${k}`);
       };
       /** Compare item by item while the list itself is unchanged, else override the list. */
       const list = <T extends { id: string }>(field: 'effects' | 'masks' | 'objects', a: T[], b: T[], props_: (x: T) => Record<string, unknown>, rest: (x: T) => unknown) => {
-        if (a.length !== b.length || a.some((x, i) => x.id !== b[i].id || !same(rest(x), rest(b[i])))) markScriptOverride(l, `layer.${field}`);
+        if (a.length !== b.length || a.some((x, i) => x.id !== b[i].id || !sameData(rest(x), rest(b[i])))) markScriptOverride(l, `layer.${field}`);
         else a.forEach((x, i) => props(`${field}.${x.id}`, props_(x), props_(b[i])));
       };
       props('transform', o.transform, l.transform);
       props('props', o.props, l.props);
       if (!!o.separatePosition !== !!l.separatePosition) for (const k of ['position', 'positionX', 'positionY']) markScriptOverride(l, `transform.${k}`);
       if (o.inPoint !== l.inPoint || o.outPoint !== l.outPoint || o.startTime !== l.startTime || o.stretch !== l.stretch) markScriptOverride(l, 'layer.timing');
-      for (const f of ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'timeRemap', 'source'] as const) if (!same(o[f], l[f])) markScriptOverride(l, `layer.${f}`);
+      for (const f of ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'timeRemap', 'source'] as const) if (!sameData(o[f], l[f])) markScriptOverride(l, `layer.${f}`);
       if (!!o.motionBlur !== !!l.motionBlur) markScriptOverride(l, 'layer.motionBlur');
       list('effects', o.effects, l.effects, (e) => e.params, ({ params: _p, ...e }) => e);
       list('masks', o.masks, l.masks, ({ path, feather, opacity }) => ({ path, feather, opacity }), ({ path: _a, feather: _b, opacity: _c, ...m }) => m);
