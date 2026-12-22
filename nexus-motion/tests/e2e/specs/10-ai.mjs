@@ -3,9 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { deflateSync } from 'node:zlib';
 import { near } from '../lib.mjs';
-import { hasFfmpeg } from '../media.mjs';
+import { hasFfmpeg, png } from '../media.mjs';
 import { mockAI } from '../mockAI.mjs';
 
 const js = (code, before = 'Here it is.', after = '') => `${before}\n\n\`\`\`js\n${code}\n\`\`\`\n${after}`;
@@ -15,32 +14,6 @@ const DOT = `// title: Moving dot
 scene.background("#101018");
 const dot = scene.create("circle", { name: "Dot", x: 100, y: 180, radius: 40, color: "#ff0000" });
 animate(dot, { x: 540, duration: 2, easing: "linear" });`;
-
-/** A PNG of one colour. */
-function png(size, [r, g, b]) {
-  const crc = (data) => {
-    let c = ~0;
-    for (const byte of data) {
-      c ^= byte;
-      for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
-    }
-    return ~c >>> 0;
-  };
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-    const out = Buffer.alloc(body.length + 8);
-    out.writeUInt32BE(data.length, 0);
-    body.copy(out, 4);
-    out.writeUInt32BE(crc(body), body.length + 4);
-    return out;
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(size, 0);
-  head.writeUInt32BE(size, 4);
-  head.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(size * 3).map((_, i) => [r, g, b][i % 3])]);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(size).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
-}
 
 /** A test with a connected AI service. */
 const withAI = (fn) => async (app) => {
@@ -298,7 +271,7 @@ export default {
 
     'generates pictures as project files and places them': withAI(async (app, ai) => {
       const { page } = app;
-      ai.image(png(64, [255, 0, 255]));
+      ai.image(png(64, 64, [255, 0, 255]));
       await page.click('[data-hub-tab=asset]');
       await page.fill('[data-testid=prompt-asset]', 'A magenta square');
       await page.click('[data-testid=generate-asset]');

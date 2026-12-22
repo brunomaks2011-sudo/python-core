@@ -23,6 +23,8 @@ export interface EngineOptions {
   preserveDrawingBuffer?: boolean;
   /** Share an existing asset cache (exports reuse the viewer's decoded media). */
   assets?: AssetCache;
+  /** For renders that nobody watches: videos are decoded picture by picture instead of played. */
+  offline?: boolean;
 }
 
 export interface RenderOptions {
@@ -76,6 +78,7 @@ export class Engine {
       get exporting() {
         return self.exporting;
       },
+      offline: !!opts.offline,
     };
   }
 

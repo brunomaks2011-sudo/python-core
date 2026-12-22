@@ -7,8 +7,10 @@
  */
 export { Engine, type EngineOptions, type RenderOptions, type RenderStats } from './Engine';
 export { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
+export { videoFacts, type VideoFacts } from './assets/videoFile';
 export { CompRenderer, pointInQuad, type CompFrame, type LayerGeometry } from './compose/CompRenderer';
-export { AudioEngine, collectAudioClips, computePeaks, encodeWav, type AudioClip, type WaveformPeaks } from './audio/AudioEngine';
+export { encodeWav } from './assets/sound';
+export { AudioEngine, collectAudioClips, computePeaks, type AudioClip, type WaveformPeaks } from './audio/AudioEngine';
 export {
   Exporter,
   ExportAbortedError,

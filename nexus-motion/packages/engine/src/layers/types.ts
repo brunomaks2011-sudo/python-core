@@ -23,7 +23,10 @@ export interface EngineServices {
   diagnose(key: string, message: string | null): void;
   /** Async work the next exported frame must wait for. */
   waitFor(p: Promise<unknown>): void;
-  exporting: boolean;
+  /** Rendering an exact frame right now. */
+  readonly exporting: boolean;
+  /** Frames go to files, never to a viewer (EngineOptions.offline). */
+  readonly offline: boolean;
 }
 
 export interface ContentFrame {

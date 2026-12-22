@@ -6,6 +6,7 @@
 import { CanvasTextMetrics, ImageSource, Texture, type TextureSource } from 'pixi.js';
 import { findFont, type Asset, type Project } from '@nexus/core';
 import { drawingDetail, isDrawing, rasterize } from './drawing';
+import { decodeSound } from './sound';
 
 export type AssetUrlResolver = (asset: Asset) => string | Promise<string>;
 
@@ -152,7 +153,7 @@ export class AssetCache {
     return image?.error ?? this.buffers.get(id)?.error ?? this.audio.get(id)?.error ?? this.fonts.get(id)?.error;
   }
 
-  /** Raw bytes (models, displacement maps, audio decoding). */
+  /** Raw bytes (3D models). */
   bytes(id: string): Promise<ArrayBuffer> | null {
     const asset = this.assets.get(id);
     if (!asset) return null;
@@ -175,11 +176,11 @@ export class AssetCache {
 
   /** Decoded audio for audio layers and video soundtracks. */
   audioBuffer(id: string, ctx: BaseAudioContext): Promise<AudioBuffer> | null {
+    const asset = this.assets.get(id);
+    if (!asset) return null;
     let e = this.audio.get(id);
     if (!e) {
-      const bytes = this.bytes(id);
-      if (!bytes) return null;
-      const promise = this.track(bytes.then((b) => ctx.decodeAudioData(b.slice(0))));
+      const promise = this.track(this.url(id)!.then((url) => decodeSound(url, asset.kind === 'video', ctx)));
       e = { promise };
       promise.then((v) => (e!.value = v), (err) => (e!.error = String(err)));
       this.audio.set(id, e);

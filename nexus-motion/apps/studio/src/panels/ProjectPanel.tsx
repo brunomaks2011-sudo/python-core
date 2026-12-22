@@ -334,7 +334,7 @@ function AssetDetails({ asset }: { asset: Asset }) {
           {asset.name}
         </span>
         <span className="faint">
-          {[asset.kind, asset.width && asset.height ? `${asset.width}×${asset.height}` : '', formatDuration(asset.duration), formatBytes(asset.bytes), asset.hasAudio ? 'audio' : ''].filter(Boolean).join(' · ')}
+          {[asset.kind, asset.width && asset.height ? `${asset.width}×${asset.height}` : '', asset.fps ? `${+asset.fps.toFixed(2)} fps` : '', formatDuration(asset.duration), formatBytes(asset.bytes), asset.hasAudio ? 'with sound' : ''].filter(Boolean).join(' · ')}
         </span>
         {asset.ai ? (
           <span className="faint ellipsis" title={asset.ai.prompt}>

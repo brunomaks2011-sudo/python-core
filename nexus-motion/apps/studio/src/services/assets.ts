@@ -1,5 +1,6 @@
 /** Asset import: store bytes through the platform, probe metadata, make thumbnails. */
 import { createAsset, type Asset, type AssetKind } from '@nexus/core';
+import { videoFacts } from '@nexus/engine';
 import { platform } from '../platform';
 import { doc } from '../state/doc';
 import { ui } from '../state/ui';
@@ -91,10 +92,20 @@ function probeMedia(url: string, kind: 'video' | 'audio'): Promise<Partial<Asset
   });
 }
 
+/** What can be said about a file: size, length, a small preview. */
+async function probe(url: string, kind: AssetKind): Promise<Partial<Asset>> {
+  if (kind === 'image') return probeImage(url);
+  if (kind === 'audio') return probeMedia(url, kind);
+  if (kind !== 'video') return {};
+  // the file knows its frame rate and whether it has sound; elements do not tell
+  const [seen, facts] = await Promise.all([probeMedia(url, kind), videoFacts(url)]);
+  return { ...seen, ...facts };
+}
+
 /** Store a picked file and find out what is in it. */
 async function readMedia(file: File, kind: AssetKind): Promise<Partial<Asset> & { uri: string }> {
   const stored = await platform.importFile(file);
-  const meta = kind === 'image' ? await probeImage(stored.previewUrl) : kind === 'video' || kind === 'audio' ? await probeMedia(stored.previewUrl, kind) : {};
+  const meta = await probe(stored.previewUrl, kind);
   return { uri: stored.uri, mime: file.type || undefined, bytes: stored.bytes, ...meta };
 }
 
@@ -163,8 +174,7 @@ export async function addGeneratedAsset(name: string, data: Blob, mime: string, 
   let meta: Partial<Asset> = {};
   const url = URL.createObjectURL(data);
   try {
-    if (kind === 'image') meta = await probeImage(url);
-    else if (kind === 'video' || kind === 'audio') meta = await probeMedia(url, kind);
+    meta = await probe(url, kind);
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }

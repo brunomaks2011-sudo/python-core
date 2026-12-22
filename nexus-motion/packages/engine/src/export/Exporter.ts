@@ -26,7 +26,8 @@ import { findComposition, type ExpressionResolver, type Project } from '@nexus/c
 import { nextTask } from '../gl/wait';
 import { Engine } from '../Engine';
 import { AssetCache, type AssetUrlResolver } from '../assets/AssetCache';
-import { AudioEngine, encodeWav } from '../audio/AudioEngine';
+import { encodeWav } from '../assets/sound';
+import { AudioEngine } from '../audio/AudioEngine';
 
 export type ExportFormat = 'mp4' | 'webm' | 'mov' | 'gif' | 'png-sequence' | 'jpeg-sequence' | 'wav';
 export type ExportQuality = 'low' | 'medium' | 'high' | 'very-high';
@@ -310,6 +311,7 @@ export class Exporter {
       preserveDrawingBuffer: true,
       resolveAssetUrl: this.opts.resolveAssetUrl,
       assets,
+      offline: true,
     });
     engine.setProject(project);
     const transparent = !!settings.transparent && FORMAT_INFO[settings.format].alpha;
@@ -360,28 +362,6 @@ export class Exporter {
       throw e;
     } finally {
       audio.destroy();
-      engine.destroy();
-      assets.destroy();
-    }
-  }
-
-  /** Render one frame to PNG/JPEG (thumbnails, "Save frame as"). */
-  async exportFrame(project: Project, compId: string, time: number, o: { width?: number; type?: 'image/png' | 'image/jpeg'; transparent?: boolean; quality?: number } = {}): Promise<Uint8Array> {
-    const comp = findComposition(project, compId);
-    if (!comp) throw new Error('Composition not found');
-    const width = Math.max(1, Math.round(Math.min(MAX_SIZE, o.width ?? comp.width)));
-    const height = Math.max(1, Math.round((width * comp.height) / comp.width));
-    const assets = this.opts.assets?.fork() ?? new AssetCache(this.opts.resolveAssetUrl);
-    const engine = await Engine.create({ width, height, preserveDrawingBuffer: true, resolveAssetUrl: this.opts.resolveAssetUrl, assets });
-    try {
-      engine.setProject(project);
-      await engine.renderExact(compId, time, { quality: width / comp.width, size: [width, height], transparent: o.transparent });
-      await engine.settled();
-      const rb = new Readback(width, height);
-      rb.capture(engine.canvas);
-      if ((o.type ?? 'image/png') === 'image/jpeg') rb.flatten(comp.background);
-      return await rb.encode(o.type ?? 'image/png', o.quality);
-    } finally {
       engine.destroy();
       assets.destroy();
     }

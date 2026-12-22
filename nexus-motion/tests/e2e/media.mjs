@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 
 export const hasFfmpeg = spawnSync('ffprobe', ['-version']).status === 0 && spawnSync('ffmpeg', ['-version']).status === 0;
 if (!hasFfmpeg) console.log('  (ffmpeg not found: exported files are only checked by signature)');
@@ -49,6 +50,24 @@ export function frameOf(file, n, { width, height, decoder } = {}) {
   return { at: (x, y) => [...raw.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)] };
 }
 
+/** A clip of 320×180 whose pictures carry their number (five bars, one per bit), with a tone. */
+export function countingClip(file, codec, frames = 30, fps = 30) {
+  execFileSync('ffmpeg', [
+    ...['-v', 'error', '-y'],
+    ...['-f', 'lavfi', '-i', `nullsrc=s=320x180:r=${fps},geq=lum='if(bitand(N\\,pow(2\\,floor(X/64)))\\,235\\,16)':cb=128:cr=128`],
+    ...['-f', 'lavfi', '-i', 'sine=440:r=48000', '-frames:v', String(frames), '-t', String(frames / fps)],
+    ...['-pix_fmt', 'yuv420p', ...codec, file],
+  ]);
+}
+
+/** The numbers seen at height `y` in every picture of a file made from such a clip. */
+export function countFrames(file, { width = 320, height = 180, y = 90 } = {}) {
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 28 });
+  const numbers = [];
+  for (let at = 0; at < raw.length; at += width * height) numbers.push([0, 1, 2, 3, 4].reduce((n, bit) => n + (raw[at + y * width + 32 + bit * 64] > 128 ? 1 << bit : 0), 0));
+  return numbers;
+}
+
 /** Peak sample level (0..1) of a media file's audio. */
 export function audioPeak(file, start = 0, length = 10) {
   const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(start), '-t', String(length), '-i', file, '-ac', '1', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
@@ -77,4 +96,32 @@ export function toneWav(seconds = 1, freq = 440, rate = 48000) {
   b.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((i / rate) * Math.PI * 2 * freq) * 16000), 44 + i * 2);
   return b;
+}
+
+/** A PNG of one colour. */
+export function png(w, h, [r, g, b]) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const x of buf) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(8 + data.length + 4);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array.from({ length: w }, () => Buffer.from([r, g, b])))]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
 }

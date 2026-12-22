@@ -31,6 +31,7 @@ async function onStage<T>(project: Project, comp: Composition, maxSize: number, 
       preserveDrawingBuffer: true,
       resolveAssetUrl,
       assets,
+      offline: true,
     }));
     e.setProject(project);
     expressions.setProject(project);

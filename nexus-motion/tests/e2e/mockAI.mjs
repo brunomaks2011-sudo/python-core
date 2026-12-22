@@ -7,7 +7,8 @@
  *   ai.reply((request) => `You said ${request.text}`);
  *   ai.reply({ text: 'half an ans', hold: true });     // never finishes
  *   ai.reply({ status: 401, error: 'Bad key' });
- *   ai.requests                                        // what the studio sent
+ *   ai.requests                                        // what the studio asked for
+ *   ai.visits                                          // [path, Authorization header] of everything, lists of models too
  */
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -20,6 +21,7 @@ export async function mockAI({ models = ['mock-coder', 'mock-coder-mini', 'mock-
   const replies = [];
   const images = [];
   const requests = [];
+  const visits = [];
   const open = new Set();
   const json = (res, status, body) => res.writeHead(status, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify(body));
 
@@ -50,6 +52,7 @@ export async function mockAI({ models = ['mock-coder', 'mock-coder-mini', 'mock-
   const server = createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return void res.writeHead(204, CORS).end();
     const path = new URL(req.url, 'http://x').pathname.replace(/^\/v1/, '');
+    visits.push([path, req.headers.authorization ?? null]);
     if (path === '/models') return void json(res, 200, { data: models.map((id) => ({ id })) });
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -67,6 +70,7 @@ export async function mockAI({ models = ['mock-coder', 'mock-coder-mini', 'mock-
   return {
     url: `http://127.0.0.1:${server.address().port}/v1`,
     requests,
+    visits,
     reply: (...r) => void replies.push(...r),
     image: (...r) => void images.push(...r),
     close: () => {

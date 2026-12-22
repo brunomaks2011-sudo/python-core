@@ -269,8 +269,6 @@ async function exports() {
   const ac = new AbortController();
   const p = exporter.export(project, { compId: comp.id, format: 'png-sequence' }, { signal: ac.signal, onProgress: (pr) => pr.frame > 3 && ac.abort() });
   results.exports.abort = await p.then(() => 'not aborted', (e: Error) => e.name);
-  const frame = await exporter.exportFrame(project, comp.id, 0.5);
-  results.exports.frame = { bytes: frame.byteLength };
   viewer.destroy();
 }
 

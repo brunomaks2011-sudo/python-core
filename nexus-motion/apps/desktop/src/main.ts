@@ -479,7 +479,10 @@ async function shutDown(): Promise<void> {
 app.on('window-all-closed', () => void shutDown());
 
 // the studio has no spell checking; Electron would load dictionaries from the internet
-app.on('session-created', (s) => s.setSpellCheckerEnabled(false));
+app.on('session-created', (s) => {
+  s.setSpellCheckerEnabled(false);
+  s.setSpellCheckerLanguages([]);
+});
 
 void app.whenReady().then(async () => {
   const ses = session.defaultSession;

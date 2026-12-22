@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { hasFfmpeg, probe } from '../media.mjs';
+import { audioPeak, countFrames, countingClip, hasFfmpeg, probe } from '../media.mjs';
 import { near } from '../lib.mjs';
 
 const importBytes = (app, bytes, name, type) =>
@@ -94,7 +94,7 @@ export default {
       await app.blank({ width: 320, height: 180, duration: 4 });
       const asset = await importBytes(app, readFileSync(clip), 'clip.webm', 'video/webm');
       rmSync(clip);
-      assert.deepEqual([asset.kind, asset.width, asset.height], ['video', 320, 180]);
+      assert.deepEqual([asset.kind, asset.width, asset.height, asset.fps, asset.hasAudio], ['video', 320, 180, 30, false]);
       assert.ok(Math.abs(asset.duration - 2) < 0.1, `duration ${asset.duration}`);
       const id = await app.studio((s, a) => s.actions.addAssetLayer(a), asset.id);
       const color = async (t) => {
@@ -116,6 +116,39 @@ export default {
       await app.studio((s, l) => s.actions.setProp([l], 'timeRemap', 1.6), id);
       assert.equal(await color(0.2), 'blue', 'remapped');
       assert.equal(await color(0), 'red', 'the first keyframe still starts at the beginning');
+    },
+
+    'renders every picture of a video, forwards and backwards, with its sound': async (app) => {
+      if (!hasFfmpeg) return;
+      const clip = path.join(os.tmpdir(), `nexus-count-${process.pid}.webm`);
+      countingClip(clip, ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-c:a', 'libopus']);
+      await app.blank({ width: 320, height: 360, duration: 1 });
+      const asset = await importBytes(app, readFileSync(clip), 'count.webm', 'video/webm');
+      rmSync(clip);
+      assert.deepEqual([asset.fps, asset.hasAudio], [30, true]);
+      await app.studio((s, id) => {
+        const [a, b] = [s.actions.addAssetLayer(id), s.actions.addAssetLayer(id)];
+        s.actions.setProp([a], 'transform.position', [160, 90]);
+        s.actions.setProp([b], 'transform.position', [160, 270]);
+        s.actions.toggleTimeRemap(b);
+        s.doc.apply('Backwards', (p) => {
+          const remap = p.compositions[0].layers.find((l) => l.id === b).timeRemap;
+          remap.keyframes = [{ ...remap.keyframes[0], time: 0, value: 29 / 30 }, { ...remap.keyframes[1], time: 29 / 30, value: 0 }];
+        });
+      }, asset.id);
+      const download = app.page.waitForEvent('download', { timeout: 50000 });
+      const job = await app.studio(async (s) => {
+        const comp = s.editor.comp();
+        const id = s.render.addJob(comp.id, { ...s.render.defaultSettings(comp.id), format: 'webm' }, 'count.webm');
+        await s.render.renderJob(id);
+        return s.render.state().jobs[id];
+      });
+      assert.deepEqual([job.status, job.warnings ?? []], ['done', []], job.error);
+      const file = await (await download).path();
+      const numbers = Array.from({ length: 30 }, (_, i) => i);
+      assert.deepEqual(countFrames(file, { height: 360, y: 90 }), numbers);
+      assert.deepEqual(countFrames(file, { height: 360, y: 270 }), numbers.toReversed());
+      assert.ok(audioPeak(file) > 0.05, 'the clip is heard');
     },
 
     'imports a GLB model into a lit 3D scene': async (app) => {
