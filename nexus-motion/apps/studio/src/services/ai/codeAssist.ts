@@ -21,10 +21,10 @@ export function fileHeader(code: string): { action: 'file' | 'new'; name: string
   const nl = code.indexOf('\n');
   const m = HEAD.exec(nl < 0 ? code : code.slice(0, nl));
   if (!m) return null;
-  const k = /\((scene|macro|module)(?: script)?\)\s*$/i.exec(m[2]);
+  const k = /\((scene|macro|module|plugin)(?: script)?\)\s*$/i.exec(m[2]);
   return {
     action: m[1].toLowerCase() as 'file' | 'new',
-    name: m[2].replace(/\((scene|macro|module)(?: script)?\)\s*$/i, '').replace(/^["“”'`]|["“”'`]$/g, '').trim().slice(0, 80) || 'Script',
+    name: m[2].replace(/\((scene|macro|module|plugin)(?: script)?\)\s*$/i, '').replace(/^["“”'`]|["“”'`]$/g, '').trim().slice(0, 80) || 'Script',
     kind: (k?.[1].toLowerCase() as ScriptKind | undefined) ?? 'scene',
     code: nl < 0 ? '' : code.slice(nl + 1).replace(/^\n+/, ''),
   };

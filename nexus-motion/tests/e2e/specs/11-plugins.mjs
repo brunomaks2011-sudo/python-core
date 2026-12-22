@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { unzipSync } from 'fflate';
 import { near } from '../lib.mjs';
 import { read } from '../media.mjs';
 
@@ -140,6 +141,48 @@ export default {
       await app.menu('Window', 'Plugins');
       await app.page.locator('[data-panel=plugins] .card-head').first().click();
       assert.match(await app.page.locator('[data-panel=plugins]').innerText(), /Syntax error|Unexpected/i);
+    },
+
+    'a mistake in a shader is shown at its line in the plugin': async (app) => {
+      app.allowErrors(/./);
+      await app.blank();
+      await newPlugin(app);
+      await editPlugin(app, 'float y = uv.y', 'flaot y = uv.y');
+      const error = await app.waitFor((s) => s.plugins.state().copies.find((x) => x.from === 'script')?.error, null, 'the mistake');
+      const code = await app.studio((s) => s.project().scripts.find((x) => x.kind === 'plugin').code);
+      assert.match(error.message, /^effects\.stripes: /);
+      assert.equal(code.split('\n')[error.line - 1].trim(), 'flaot y = uv.y * uResolution.y;');
+      await app.page.click('[data-testid=show-problem]');
+      await app.page.locator('[data-testid=code-editor] .squiggly-error').first().waitFor();
+      assert.ok(await app.studio((s) => s.effectTypes().includes('my.plugin/stripes')), 'the last one that worked stays');
+      await editPlugin(app, 'flaot y', 'float y');
+      await app.waitFor((s) => s.plugins.state().copies.every((x) => !x.error), null, 'the mistake to go');
+    },
+
+    'effects and layers of plugins are in what is rendered': async (app) => {
+      await app.blank({ width: 320, height: 160, fps: 10, duration: 0.5 });
+      await app.menu('Window', 'Plugins');
+      await installFile(app, SMALL('1.0.0', '0.0, 1.0, 0.0'));
+      await confirm(app);
+      await app.waitFor((s) => s.effectTypes().includes('test.paint/flat'), null, 'the effect');
+      await app.studio((s) => {
+        const id = s.actions.addLayer('shape', { name: 'Box', transform: { position: [160, 80] }, props: { shape: 'rect', size: [100, 100], fill: '#ffffff' } });
+        s.actions.addEffect('test.paint/flat', [id]);
+      });
+      const download = app.page.waitForEvent('download', { timeout: 45000 });
+      await app.studio(async (s) => {
+        const comp = s.editor.comp();
+        await s.render.renderJob(s.render.addJob(comp.id, { ...s.render.defaultSettings(comp.id), format: 'png-sequence', transparent: true }, 'frames.zip'));
+      });
+      const files = unzipSync(read(await (await download).path()));
+      assert.equal(Object.keys(files).length, 5);
+      const [inside, outside] = await app.page.evaluate(async (b64) => {
+        const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = new OffscreenCanvas(picture.width, picture.height).getContext('2d');
+        c.drawImage(picture, 0, 0);
+        return [[160, 80], [20, 80]].map(([x, y]) => [...c.getImageData(x, y, 1, 1).data]);
+      }, Buffer.from(Object.values(files)[2]).toString('base64'));
+      assert.deepEqual([inside, outside[3]], [[0, 255, 0, 255], 0]);
     },
 
     'plugins are installed from files, replaced, switched off and removed': async (app) => {

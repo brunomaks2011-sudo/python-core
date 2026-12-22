@@ -10,7 +10,7 @@ import { doc, useDoc, type HistoryEntry } from '../../state/doc';
 import { editor, useEditor } from '../../state/editor';
 import { ui } from '../../state/ui';
 import { inspectScene } from '../frames';
-import { applySceneOutput, scripts } from '../scripts';
+import { applyRun, applySceneOutput, scripts } from '../scripts';
 import type { Frame } from './threads';
 
 /** Where a scene goes. */
@@ -110,20 +110,18 @@ export function commitScene(v: SceneValue, opts: { title: string; label: string 
   const scriptId = plan.script.id;
   let layers = 0;
   doc.apply(opts.label, (p) => {
-    let comp = p.compositions.find((c) => c.id === compId) as Composition | undefined;
-    if (!comp) {
+    if (!p.compositions.some((c) => c.id === compId)) {
       // new, or deleted while the scene was being made
       const name = uniqueName(plan.isNew ? opts.title : plan.comp.name, p.compositions.map((c) => c.name));
       p.compositions.push({ ...structuredClone(plan.comp), name, layers: [] });
-      comp = p.compositions[p.compositions.length - 1] as Composition;
     }
     const s = p.scripts.find((x) => x.id === scriptId);
     if (s) {
       s.code = v.code;
       s.modifiedAt = nowIso();
     } else p.scripts.push({ ...plan.script, name: uniqueName(opts.title, p.scripts.map((x) => x.name)), code: v.code, compositionId: compId });
-    applySceneOutput(comp, scriptId, structuredClone(v.out));
-    layers = comp.layers.filter((l) => l.script?.scriptId === scriptId).length;
+    applyRun(p, scriptId, structuredClone(v.out));
+    layers = findComposition(p as Project, compId)!.layers.filter((l) => l.script?.scriptId === scriptId).length;
   });
   ui.setScript(scriptId, { running: false, ok: true, error: null, warnings: v.out.warnings, durationMs: v.durationMs, lastRun: Date.now(), layers });
   return { scriptId, compId, layers, undo: lastStep() };

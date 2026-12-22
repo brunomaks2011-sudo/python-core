@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAsset, createEffect, createLayer, createProject, effectRegistry, layerTypeRegistry, OBJECT3D_KINDS, P, setKeyframe, type EffectDescriptor } from '@nexus/core';
+import { createAsset, createEffect, createLayer, createProject, createScript, effectRegistry, generatorRegistry, layerTypeRegistry, OBJECT3D_KINDS, P, setKeyframe, type EffectDescriptor } from '@nexus/core';
 import { macroReference, projectContext, requestTurn, sceneReference, systemPrompt, type ChatMode } from '../src';
 
 describe('API reference', () => {
@@ -20,6 +20,20 @@ describe('API reference', () => {
     expect(sceneReference()).toContain('- sparkle (adds sparkles): density=3 0..9');
     off();
     expect(sceneReference()).not.toContain('sparkle');
+  });
+
+  it('includes the systems that plugins can make', () => {
+    expect(sceneReference()).not.toContain('Systems from plugins');
+    const off = generatorRegistry.register({ type: 'my.kit/ring', name: 'Ring', description: 'dots in a circle', plugin: 'my.kit', params: [P.num('count', 'Count', 12, { min: 3, max: 60 }), P.color('color', 'Color', '#00E5FF')] });
+    for (const ref of [sceneReference(), macroReference()]) expect(ref).toContain('- "my.kit/ring" (dots in a circle): count=12 3..60, color=#00E5FF');
+    off();
+  });
+
+  it('explains controls where there are scene scripts, and plugins to the programming assistant', () => {
+    for (const m of ['scene', 'effect', 'code'] as ChatMode[]) expect(systemPrompt(m), m).toContain('= controls({');
+    expect(systemPrompt('animation')).not.toContain('controls(');
+    expect(systemPrompt('code')).toContain('export default definePlugin({');
+    expect(systemPrompt('scene')).not.toContain('definePlugin');
   });
 
   it('stays small enough to send with every conversation', () => {
@@ -73,6 +87,22 @@ describe('project context', () => {
     expect(text.length).toBeLessThan(22_000);
     expect(text).toContain('"Layer 299"');
     expect(text.split('\n').find((l) => l.includes('"Layer 299"') && l.startsWith('302.'))).toContain('Some text number 299');
+  });
+
+  it('tells what the user set outside the code, and which scripts others can use', () => {
+    const { project, comp } = sample();
+    const controls = [
+      { key: 'title', label: 'Title', type: 'string' as const, default: 'Hello', value: 'Hi "there"' },
+      { key: 'count', label: 'Count', type: 'number' as const, default: 3 },
+    ];
+    project.scripts.push(createScript({ kind: 'scene', name: 'Intro', code: '', compositionId: comp.id }));
+    Object.assign(project.scripts[0], { controls });
+    project.scripts.push(createScript({ kind: 'module', name: 'helpers', code: '' }), createScript({ kind: 'plugin', name: 'My Kit', code: '' }));
+    const text = projectContext({ project, compId: comp.id });
+    expect(text).toContain('fields of the script "Intro", instead of the values in its code: title: "Hi \\"there\\""');
+    expect(text).not.toContain('count:');
+    expect(text).toContain('Script modules: "helpers"');
+    expect(text).toContain('Plugins written in this project: "My Kit"');
   });
 
   it('works without a composition', () => {

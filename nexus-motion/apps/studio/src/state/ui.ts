@@ -62,6 +62,8 @@ export interface UIState {
   /** Engine diagnostics (missing media, shader errors) keyed by engine key. */
   engineDiagnostics: Record<string, string>;
   paletteOpen: boolean;
+  /** A place in the code that the editor should show next. */
+  reveal: { tab: string; line: number; column: number } | null;
   status: string;
   renderMs: number;
   fps: number;
@@ -75,6 +77,7 @@ export const useUI = create<UIState>(() => ({
   exprErrors: {},
   engineDiagnostics: {},
   paletteOpen: false,
+  reveal: null,
   status: 'Ready',
   renderMs: 0,
   fps: 0,

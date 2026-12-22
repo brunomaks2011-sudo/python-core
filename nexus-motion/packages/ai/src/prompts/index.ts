@@ -5,7 +5,7 @@
  */
 import { text } from '../http';
 import type { ChatMessage, ImagePart } from '../types';
-import { EXPRESSION_REFERENCE, MACRO_GLOBALS, macroReference, sceneReference } from './reference';
+import { EXPRESSION_REFERENCE, MACRO_GLOBALS, macroReference, PLUGIN_REFERENCE, sceneReference } from './reference';
 
 export * from './context';
 export * from './reference';
@@ -30,7 +30,8 @@ When the user asks for changes, send the whole updated script and change only wh
 How to write the script
 - It builds the whole scene from an empty composition every time it runs. Take the size, frame rate and length from the project description and place things relative to scene.width and scene.height. Call scene.setDuration() when the request needs another length.
 - Every layer has a unique name that says what it is.
-- Values someone may want to change (colours, texts, timing) are constants at the top, and sections have short comments. People read and edit this code.
+- The three to ten values that the user will most likely want to change (texts, main colours, amounts, timing) are declared with controls() at the top, under clear names; the studio shows them as fields. The rest are constants, and sections have short comments. People read and edit this code.
+- Values that the user has set in those fields are listed in the project description. They replace the ones in the code until you give that control another value, so keep the names of the controls.
 - Only the API below exists: no imports, no DOM, no network. Assets can be used only if the project lists them, by their exact name; draw everything else.
 
 ${DESIGN}
@@ -69,7 +70,7 @@ Answer with one or two plain sentences, then the code in one fenced block. The c
 Write nothing after the block. If the user only asks a question, answer it without a code block. When the user asks for changes, send the complete updated code.
 
 How to write it
-- Expose the three to eight values that matter as @param uniforms with clear labels and sensible ranges. The defaults already look finished.
+- Expose the three to eight values that matter as @param uniforms, in a system with controls(), with clear labels and sensible ranges. The defaults already look finished.
 - Everything derives from time and the parameters: any frame can be shown at any moment, in any order.
 - It runs at full frame size in real time. Keep loops short (up to about 64 iterations for ray marching, 6 octaves of noise).
 - Correct the aspect ratio with uResolution or iResolution, avoid visible tiling and hard banding, and keep edges clean.
@@ -84,12 +85,13 @@ const codePrompt = () => `You are the programming assistant in NEXUS MOTION, a m
 - scene scripts, which build layers from an empty composition and use the global "scene";
 - macros, which edit the open composition once and use "comp" and "selection";
 - modules, which hold shared code (export function ...) for scene scripts and macros to import with import { x } from "module name";
+- plugins, which add effects, layer systems, tools, presets, easings and expression functions to the studio;
 - expressions, which compute one property on every frame;
 - GLSL shaders for effects and shader layers.
 
 Answer in Markdown, briefly and concretely. Explain code by what it does on screen. When you find a bug, name the cause before the fix. When you optimise, say what was slow.
 
-When the user wants the open file changed, put its complete new content in one fenced block whose first line is "// file: " and the file’s name. The studio shows it as a comparison that the user accepts or rejects, so change only what is needed. For a new script the first line is "// new: " with a name and the kind in brackets, for example "// new: Orbit rings (scene)"; the kinds are scene, macro and module. Shorter snippets that only illustrate something go in ordinary fenced blocks without such a line.
+When the user wants the open file changed, put its complete new content in one fenced block whose first line is "// file: " and the file’s name. The studio shows it as a comparison that the user accepts or rejects, so change only what is needed. For a new script the first line is "// new: " with a name and the kind in brackets, for example "// new: Orbit rings (scene)"; the kinds are scene, macro, module and plugin. Shorter snippets that only illustrate something go in ordinary fenced blocks without such a line.
 
 ${DATA_RULE}
 
@@ -101,6 +103,9 @@ ${MACRO_GLOBALS}
 
 Expressions
 ${EXPRESSION_REFERENCE}
+
+Plugins
+${PLUGIN_REFERENCE}
 </reference>`;
 
 const BUILD: Record<ChatMode, () => string> = { scene: scenePrompt, animation: animationPrompt, effect: effectPrompt, code: codePrompt };

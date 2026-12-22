@@ -56,7 +56,7 @@ export function parseShaderParams(code: string): ShaderParam[] {
     if (choices.length) {
       // the shader gets the position in the list
       const options = choices.map((x) => ({ value: x, label: x }));
-      params.push({ ...base, type: 'enum', default: choices[num(a.default, 0)] ?? choices[0], options });
+      params.push({ ...base, type: 'enum', default: choices[num(a.default, choices.indexOf(a.default ?? ''))] ?? choices[0], options });
     } else if (glslType === 'float' || glslType === 'int') {
       const isAngle = a.type === 'angle' || a.unit === 'deg';
       params.push({

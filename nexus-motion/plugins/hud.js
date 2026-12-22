@@ -29,7 +29,7 @@ export default definePlugin({
         const line = Math.max(1, radius / 110);
         // a dashed circle: the dashes are the ticks
         const step = (TAU * radius) / ticks;
-        scene.create("circle", { name: "Ticks", radius, ...outline(color, radius * 0.07), dash: Math.min(line, step / 2), gap: step - Math.min(line, step / 2), opacity: 0.75 });
+        scene.create("circle", { name: "Ticks", radius, ...outline(color, radius * 0.07), dash: Math.min(line, step / 2), gap: step - Math.min(line, step / 2), lineCap: "butt", opacity: 0.75 });
         scene.create("circle", { name: "Ring", radius: radius * 0.86, ...outline(color, line), opacity: 0.35 });
         [
           { size: 0.86, part: 0.22, turn: 24, paint: accent, width: 3 },
@@ -128,7 +128,7 @@ export default definePlugin({
         title: "Fuel cell",
         note: { value: "92 % charged", label: "Second line" },
         side: { value: "right", options: { right: "Right", left: "Left" } },
-        length: { value: 260, min: 20, max: 2000, unit: "px" },
+        length: { value: 300, min: 20, max: 2000, unit: "px" },
         height: { value: 120, min: -1000, max: 1000, unit: "px" },
         size: { value: 40, min: 6, max: 300, unit: "px", label: "Text size" },
         color: "#FFFFFF",
@@ -141,7 +141,8 @@ export default definePlugin({
         const dot = scene.create("circle", { name: "Dot", radius: size * 0.16, color: accent });
         const ring = scene.create("circle", { name: "Ring", radius: size * 0.4, ...outline(accent, line) });
         const wire = scene.create("path", { name: "Line", points: [[0, 0], [way * bend, -height], [way * length, -height]], ...outline(accent, line), lineJoin: "round", x: 0, y: 0 });
-        const text = { align: side, x: way * length, revealMode: "characters", revealStyle: "fade", reveal: 0 };
+        // the words begin where the line turns, clear of its slanted part
+        const text = { align: way > 0 ? "left" : "right", x: way * bend, revealMode: "characters", revealStyle: "fade", reveal: 0 };
         const head = scene.create("text", { name: "Title", text: title, font: "Space Grotesk", fontWeight: 700, fontSize: size, color, y: -height - size * 0.75, ...text });
         animate([dot, ring], { scale: [1, 1], from: { scale: [0, 0] }, duration: 0.5, easing: "easeOutBack", stagger: 0.08 });
         animate(wire, { trimEnd: 1, from: { trimEnd: 0 }, delay: 0.25, duration: 0.6, easing: "easeInOutCubic" });

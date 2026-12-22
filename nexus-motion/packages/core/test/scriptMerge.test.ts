@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEffect, createLayer, createProject, evaluateProp, markScriptOverride, mergeScriptLayers, recordScriptOverrides, setLayerProp, type Composition, type Layer } from '../src';
+import { createEffect, createLayer, createObject3D, createProject, evaluateProp, markScriptOverride, mergeScriptLayers, recordScriptOverrides, sameData, setLayerProp, type Composition, type Layer } from '../src';
 
 function gen(comp: Composition, key: string, x: number, extra: (l: Layer) => void = () => {}): Layer {
   const l = createLayer('shape', comp, { name: key, transform: { position: [x, 100] } });
@@ -59,6 +59,39 @@ describe('mergeScriptLayers', () => {
     expect(comp.layers.find((l) => l.name === 'c')!.parentId).toBe(pid);
     mergeScriptLayers(comp, 's1', [gen(comp, 'c', 5, (l) => (l.parentId = 'missing'))]);
     expect(comp.layers.find((l) => l.name === 'c')!.parentId).toBeNull();
+  });
+
+  /** A 3D layer with a group, and boxes that hang on it. */
+  const scene3d = (comp: Composition, boxes: string[]) => {
+    const l = createLayer('scene3d', comp, { name: 'Stage' });
+    l.script = { scriptId: 's1', key: 'stage', overrides: [] };
+    const group = createObject3D('group', {}, 'Group');
+    l.objects = [group, ...boxes.map((name) => ({ ...createObject3D('box', {}, name), parentId: group.id }))];
+    return l;
+  };
+
+  it('keeps 3D objects on their parents', () => {
+    const { compositions: [comp] } = createProject();
+    mergeScriptLayers(comp, 's1', [scene3d(comp, ['Body', 'Lens'])]);
+    const ids = comp.layers[0].objects!.map((o) => o.id);
+    mergeScriptLayers(comp, 's1', [scene3d(comp, ['Body', 'Lens'])]);
+    const [group, ...boxes] = comp.layers[0].objects!;
+    expect([group, ...boxes].map((o) => o.id)).toEqual(ids);
+    expect(boxes.map((o) => o.parentId)).toEqual([group.id, group.id]);
+  });
+
+  it('leaves edits on the item they were made on when the script puts another before it', () => {
+    const { compositions: [comp] } = createProject();
+    mergeScriptLayers(comp, 's1', [scene3d(comp, ['Body', 'Lens']), gen(comp, 'a', 0, (l) => l.effects.push(createEffect('blur', {})))]);
+    const [stage, a] = comp.layers;
+    setLayerProp(stage, `objects.${stage.objects![2].id}.color`, '#ff0000', 0);
+    setLayerProp(a, `effects.${a.effects[1].id}.amount`, 33, 0);
+    mergeScriptLayers(comp, 's1', [scene3d(comp, ['Body', 'Flash', 'Lens', 'Strap']), gen(comp, 'a', 0, (l) => l.effects.unshift(createEffect('blur', {}, 'Soft'), createEffect('blur', {})))]);
+    const color = (name: string) => comp.layers[0].objects!.find((o) => o.name === name)!.props.color.value;
+    expect(color('Lens')).toBe('#ff0000');
+    expect(color('Flash')).not.toBe('#ff0000');
+    expect(comp.layers[1].effects.map((e) => [e.type, e.name, e.params.amount?.value])).toEqual([['blur', 'Soft', createEffect('blur', {}).params.amount.value], ['blur', 'Gaussian Blur', 33], ['glow', 'Glow', undefined]]);
+    expect(new Set(comp.layers[0].objects!.map((o) => o.id)).size).toBe(5);
   });
 });
 
@@ -154,5 +187,17 @@ describe('edited positions', () => {
     expect(a.separatePosition).toBe(true);
     expect(a.transform.positionX.value).toBe(640);
     expect(a.transform.positionY.value).toBe(100);
+  });
+});
+
+describe('sameData', () => {
+  it('sees through key order and the ways of saying nothing', () => {
+    expect(sameData({ a: 1, b: [1, { c: null }] }, { b: [1, {}], a: 1 })).toBe(true);
+    expect(sameData(undefined, null)).toBe(true);
+    expect(sameData({ a: undefined }, {})).toBe(true);
+  });
+
+  it('tells different values apart', () => {
+    for (const [a, b] of [[0, null], [0, false], ['1', 1], [[1, 2], [2, 1]], [[1], [1, 1]], [{ a: [] }, { a: {} }], [{ a: 1 }, { a: 1, b: 0 }]]) expect(sameData(a, b), JSON.stringify([a, b])).toBe(false);
   });
 });

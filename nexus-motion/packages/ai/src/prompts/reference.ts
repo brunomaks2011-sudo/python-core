@@ -7,6 +7,7 @@ import {
   BLEND_MODES,
   effectRegistry,
   fontRegistry,
+  generatorRegistry,
   isAnimatableDescriptor,
   layerTypeRegistry,
   listEasingNames,
@@ -103,7 +104,15 @@ group: scene.group("Name", [layers], props?) moves, turns, scales, fades, masks 
 camera: ${layerProps('camera')}. Layers with different depth (z) get parallax.
 particles: ${layerProps('particles')}
 shader: code (GLSL, see below) fills its size; every @param uniform is a property of the layer. ${layerProps('shader', ['code'])}
-scene3d: a 3D viewport layer. ${layerProps('scene3d')}${extra.map((t) => `\n${t.type}: ${t.description} ${props(t.props)}`).join('')}`;
+scene3d: a 3D viewport layer. ${layerProps('scene3d')}${extra.map((t) => `\n${t.type}: ${t.description} ${props(t.props)}`).join('')}${generatorReference()}`;
+}
+
+/** What plugins can make: ready-made systems of layers. */
+export function generatorReference(): string {
+  const all = generatorRegistry.all();
+  if (!all.length) return '';
+  const lines = all.map((g) => `- "${g.type}"${g.description ? ` (${g.description})` : ''}: ${props(g.params) || 'no parameters'}`);
+  return `\nSystems from plugins. create("name/system", {its parameters, x, y, …}) returns a group that animates by itself and can be moved, scaled and animated like any layer:\n${lines.join('\n')}`;
 }
 
 export const SHADER_REFERENCE = `GLSL ES 3.00 (WebGL2). Leave out #version, precision and the output declaration.
@@ -116,7 +125,10 @@ uniform float uSpeed; // @param label="Speed" min=0 max=5 default=1
 uniform vec3 uColorA; // @param label="Color A" type=color default=#00E5FF
 uniform float uAngle; // @param type=angle default=45
 uniform vec2 uCenter; // @param default=0.5,0.5
+uniform int uMode; // @param label="Mode" options="Soft,Hard" default=0   → a menu, the shader gets the position in the list
 Uniforms can be float, int, bool, vec2, vec3 (vec4 for colour with alpha). No textures, no buffers, no multi-pass. Loops need constant bounds.`;
+
+const CONTROLS = `const { title, accent, dots, look } = controls({ title: "Hello", accent: "#00E5FF", dots: { value: 12, min: 3, max: 60, step: 1, label: "Number of dots" }, look: { options: ["soft", "hard"] } }) declares values that the user can change in the inspector without touching the code, and returns what they are now. Give the value itself, or {value, min, max, step, unit, label, options, type: "text" (several lines) | "angle" | "percent" | "font", group}. Call it once, at the top.`;
 
 const HELPERS = `Helpers (globals): random(), random(max), random(min,max), randomInt(min,max), pick(array), seed(value) — seeded, the same on every run; noise(x,y?,z?) in -1..1; lerp, clamp, map(v,inMin,inMax,outMin,outMax), range(n) or range(a,b,step); hsl(h 0-360, s 0-1, l 0-1, a?), rgb(r,g,b) 0-255, mixColor(a,b,t); path(points, closed), svgPath(d), polygon(sides, radius), starShape(points, outer, inner); deg, rad, PI, TAU; console.log. There is no DOM, network, timer or file access.`;
 
@@ -148,6 +160,7 @@ scene.create(type, props) → layer handle. scene.background(color), scene.setDu
 animate(target or array of targets, options) → {start, end}. With an array, stagger (seconds) offsets each target.
 timeline(start?).to(target, options).with(target, options).at(time).wait(seconds): to() plays at the cursor and moves the cursor to its end; with() plays at the cursor without moving it, so put with() before the to() it should run alongside. Inside a timeline, delay is relative to the cursor.
 Defaults: duration 1, delay 0, easing "easeInOut". Without "from", an animation starts at the current value. Animating the same property again later continues from the earlier end value.
+${CONTROLS}
 
 ${HANDLE}
 
@@ -157,7 +170,7 @@ ${layerReference()}
 3D objects for scene3d (units are metres-like, camera looks at the origin; y is up)
 ${objectReference()}
 
-Effects (animate their numbers and colours too)
+Effects (animate their numbers and colours too; repeatEdges: true keeps the frame closed when the effect moves or blurs a picture that fills it)
 ${effectReference()}
 
 Blend modes: ${BLEND_MODES.join(', ')}
@@ -175,6 +188,23 @@ comp: name, width, height, fps, duration, background, layers (array, first = top
 project: compositions, comp(name), assets, createComposition({...}).
 Handles of existing layers also have: name, index, inPoint, outPoint, startTime (changing it slides the layer with its keyframes), visible, locked, blendMode, parentLayer, groupLayer, members, joinGroup(group or null), ungroup(), get(prop, time?), set(prop, value, time?) (adds a keyframe when the property is animated), clearKeys(prop), expression(prop, null) to remove an expression, effects, removeEffect(nameOrType), duplicate(), remove(), moveTo(index).
 Before replacing existing animation of a property call clearKeys(prop). New keyframes are added to the ones that are there.`;
+
+/** The one file a plugin is. */
+export const PLUGIN_REFERENCE = `export default definePlugin({
+  id: "studio.kit", name: "Studio Kit", version: "1.0.0", description: "…",
+  generators: { ring: { name: "Ring", params: { count: { value: 12, min: 3, max: 60, step: 1 }, color: "#00E5FF" }, create(scene, { count, color }) { … } } },
+  effects: { stripes: { name: "Stripes", category: "Stylize", glsl: \`… vec4 effect(vec2 uv) { … }\` } },
+  commands: { tidy: { name: "Tidy Up", description: "…", needs: "selection", params: { gap: 20 }, run({ selection, params }) { … return "3 layers moved"; } } },
+  presets: { pop: { name: "Pop In", category: "Entrance", params: { strength: 1 }, run({ selection, time, params }) { … } } },
+  easings: { hop: (t) => t * t * (3 - 2 * t) },
+  expressions: { pulse(rate = 1) { return 1 + 0.1 * Math.sin(this.time * rate * TAU); } },
+});
+- The id has lower-case letters, digits, dots and hyphens. Every kind is optional. params are written like controls(); a generator's parameters cannot be called like something every layer has (x, scale, speed, duration, opacity, name, …).
+- Generators make layers around 0, 0 with the scene API, without background, setSize, setDuration, setFps, marker and camera. They are used as scene.create("studio.kit/ring", { count: 20, x: 400, y: 300 }) and in the Layer menu.
+- Effects are used as layer.effect("studio.kit/stripes", { uSize: 10 }). passes: [glsl, glsl] runs several shaders in turn. padding: 40, or the name of a parameter, is the room around the layer that the effect may draw into.
+- Commands (Plugins menu) and presets (Effects & Presets) work like macros on what they are given: { project, comp, selection, time, params, file, save }. needs is "selection" or "composition". file: ["csv"] asks for a file, read as file.text; save("name.json", data) hands one out. A returned text is shown to the user.
+- Easings are used as "studio.kit/hop". Functions under expressions can be called in every expression; this has time, value, index and startTime.
+- Scripts and other plugins import what the file exports besides: import { x } from "plugin:studio.kit".`;
 
 /** Per-property expressions. */
 export const EXPRESSION_REFERENCE = `An expression is JavaScript evaluated for one property on every frame; its last value is the result. The API follows After Effects: time, value, index, inPoint, outPoint, fps, frame, thisLayer, thisComp, thisProperty, thisComp.layer("Name").position (or rotation, scale, opacity, effect("Glow")("outerStrength"), props.fontSize), parent, wiggle(freq, amp, octaves), loopOut("cycle"|"pingpong"|"offset"|"continue"), loopIn(...), valueAtTime(t), key(n), nearestKey(t), numKeys, velocity, linear / ease / easeIn / easeOut(t, tMin, tMax, v1, v2), clamp, lerp, random, seedRandom(seed, timeless), noise(x or [x,y,z]), posterizeTime(fps), lookAt, length, normalize, add, sub, mul, div, degreesToRadians, timeToFrames, hslToRgb, hexToRgb, layer.toComp(point).

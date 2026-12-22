@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEffect, createLayer, createProject, createScript, effectRegistry, evaluateEasing, evaluateProp, generatorRegistry, migrateProject, parseEasing, serializeProject, type Layer, type PropValue, type ScriptControl } from '@nexus/core';
-import { controlValues, describeControls, keepControlValues } from '../src/controls';
+import { controlValues, describeControls, mergeControls } from '../src/controls';
 import { compareVersions, readManifest, type ActivePlugin, type PluginManifest } from '../src/plugins';
 import { runScript } from '../src/sandbox/compile';
 import { ExpressionEngine } from '../src/sandbox/expressions';
@@ -59,7 +59,7 @@ const SHAPES = `
   });
 `;
 
-async function scene(code: string, plugins: PluginSet, opts: { controls?: Record<string, PropValue>; scripts?: ReturnType<typeof createScript>[] } = {}) {
+async function scene(code: string, plugins: PluginSet, opts: { controls?: ScriptControl[]; scripts?: ReturnType<typeof createScript>[] } = {}) {
   const project = createProject();
   const comp = project.compositions[0];
   const logs: string[] = [];
@@ -68,6 +68,8 @@ async function scene(code: string, plugins: PluginSet, opts: { controls?: Record
   return { ...api.builder.finish(), comp, logs, project };
 }
 const byName = (layers: Layer[], name: string) => layers.filter((l) => l.name === name);
+/** Controls as they are after someone changed them in the inspector. */
+const change = (controls: ScriptControl[], values: Record<string, PropValue>) => controls.map((c) => (c.key in values ? { ...c, value: values[c.key] } : c));
 
 describe('reading a plugin', () => {
   it('fills in what is left out', () => {
@@ -226,27 +228,48 @@ describe('controls()', () => {
     const plain = await scene(code, load());
     expect(plain.layers[0].name).toBe('3 #ff0000 soft');
     expect(plain.controls).toMatchObject([{ key: 'count', label: 'Dots', type: 'number', default: 3, min: 1, max: 8 }, { key: 'color', type: 'color' }, { key: 'look', type: 'enum' }]);
-    const changed = await scene(code, load(), { controls: { count: 40, look: 'hard', color: 'gone' } });
+    const changed = await scene(code, load(), { controls: change(plain.controls, { count: 40, look: 'hard', color: 'gone' }) });
     // kept in range, and nonsense falls back
     expect(changed.layers[0].name).toBe('8 #ff0000 hard');
+    expect(changed.controls.map((c) => c.value)).toEqual([8, undefined, 'hard']);
+  });
+
+  it('let the last change win, in the code or outside of it', async () => {
+    const code = (count: number, max: number) => `const { count } = controls({ count: { value: ${count}, max: ${max} } }); scene.create("rect", { name: String(count) });`;
+    const first = await scene(code(3, 50), load());
+    const outside = change(first.controls, { count: 20 });
+    // another part of the code changed: the value from the inspector stays
+    expect((await scene(code(3, 40), load(), { controls: outside })).layers[0].name).toBe('20');
+    // the value itself was changed in the code
+    const again = await scene(code(5, 40), load(), { controls: outside });
+    expect(again.layers[0].name).toBe('5');
+    expect(again.controls[0].value).toBeUndefined();
   });
 
   it('takes the parameters of a generator', async () => {
     const code = 'scene.create("test.shapes/ring", controls("test.shapes/ring"));';
-    const r = await scene(code, load(SHAPES), { controls: { count: 9 } });
+    const before = (await scene(code, load(SHAPES))).controls;
+    const r = await scene(code, load(SHAPES), { controls: change(before, { count: 9 }) });
     expect(byName(r.layers, 'Dot')).toHaveLength(9);
+    // an update of the plugin may start from another value, which was not the author's choice
+    const older = change(before, { count: 7 }).map((c) => (c.key === 'count' ? { ...c, default: 1 } : c));
+    expect(byName((await scene(code, load(SHAPES), { controls: older })).layers, 'Dot')).toHaveLength(7);
     expect(r.controls.map((c) => c.key)).toEqual(['count', 'distance', 'color']);
     await expect(scene('controls("test.shapes/nothing")', load(SHAPES))).rejects.toThrow(/no generator "test\.shapes\/nothing"/);
   });
 
-  it('keeps changed values while the code still has them', () => {
-    const before: ScriptControl[] = [
-      { ...describeControls({ count: 3 }, 'c')[0], value: 7 },
-      { ...describeControls({ look: { options: ['a', 'b'] } }, 'c')[0], value: 'b' },
-      { ...describeControls({ size: 5 }, 'c')[0], value: 9 },
-    ];
-    const next = describeControls({ count: { value: 4, max: 6 }, look: { options: ['a', 'z'] }, size: '#fff' }, 'c');
-    expect(keepControlValues(next, before).map((c) => c.value)).toEqual([6, undefined, undefined]);
+  it('drops values that the code no longer has a place for', async () => {
+    const before = change(describeControls({ count: 3, look: { options: ['a', 'b'] }, size: 5 }, 'c'), { count: 7, look: 'b', size: 9 });
+    const code = 'const c = controls({ count: { value: 3, max: 6 }, look: { options: ["a", "z"] }, size: "#fff" }); scene.create("rect", { name: Object.values(c).join() });';
+    expect((await scene(code, load(), { controls: before })).layers[0].name).toBe('6,a,#ffffff');
+  });
+
+  it('keeps what was changed while the script ran', () => {
+    const ran = change(describeControls({ count: 3, color: '#fff' }, 'c'), { count: 5 });
+    const values = (now: ScriptControl[] | undefined) => mergeControls(ran, now).map((c) => c.value);
+    expect(values(change(ran, { count: 6 }))).toEqual([6, undefined]);
+    expect(values(change(ran, { count: undefined as never }))).toEqual([undefined, undefined]);
+    expect(values(undefined)).toEqual([undefined, undefined]);
   });
 
   it('describes every kind of value', () => {

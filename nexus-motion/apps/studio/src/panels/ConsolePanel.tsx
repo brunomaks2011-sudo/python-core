@@ -1,8 +1,8 @@
 /** Console: script logs, runtime errors (click to jump to the line), engine and AI messages. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, Search, AlertTriangle, XCircle, Info } from 'lucide-react';
-import { editor } from '../state/editor';
 import { ui, useUI, type ConsoleLevel } from '../state/ui';
+import { showLine } from '../services/codeTabs';
 
 const LEVELS: ConsoleLevel[] = ['log', 'info', 'warn', 'error', 'debug'];
 
@@ -69,8 +69,8 @@ export function ConsolePanel() {
           <div
             key={e.id}
             className={`console-line ${e.level}${e.scriptId ? ' link' : ''}`}
-            onClick={() => e.scriptId && editor.openTab(e.scriptId)}
-            title={e.scriptId ? 'Open script' : undefined}
+            onClick={() => e.scriptId && showLine(e.scriptId, e.line, e.column)}
+            title={e.scriptId ? 'Show in the code panel' : undefined}
           >
             {e.level === 'error' ? <XCircle size={12} /> : e.level === 'warn' ? <AlertTriangle size={12} /> : e.level === 'info' ? <Info size={12} /> : <span style={{ width: 12 }} />}
             <span className="faint mono">{new Date(e.time).toLocaleTimeString([], { hour12: false })}</span>

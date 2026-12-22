@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easingFunction, easingToBezier, easingToString, evaluateEasing, listEasingNames, parseEasing, springEasing } from '../src';
+import { easingFunction, easingToBezier, easingToString, evaluateEasing, listEasingNames, parseEasing, registerEasing, sampleEasing, springEasing } from '../src';
 
 describe('easing', () => {
   it('every named easing starts at 0 and ends at 1', () => {
@@ -23,6 +23,22 @@ describe('easing', () => {
     const sampled = parseEasing((t: number) => t * t);
     expect(sampled.type).toBe('sampled');
     expect(evaluateEasing(sampled, 0.5)).toBeCloseTo(0.25, 3);
+  });
+
+  it('takes curves that plugins add by their name, and keeps them when the plugin is gone', () => {
+    const remove = registerEasing('my.kit/hop', sampleEasing((t) => t * t));
+    const hop = parseEasing('my.kit/hop');
+    expect(listEasingNames()).toContain('my.kit/hop');
+    remove();
+    expect(listEasingNames()).not.toContain('my.kit/hop');
+    expect(parseEasing('my.kit/hop')).toEqual({ type: 'linear' });
+    // what was used is stored as a curve
+    expect(evaluateEasing(hop, 0.5)).toBeCloseTo(0.25, 3);
+  });
+
+  it('samples curves that go wrong without breaking', () => {
+    expect(sampleEasing(() => NaN)[32]).toBe(0.5);
+    expect(sampleEasing((t) => 1 / (t - 0.5))[32]).toBe(0.5);
   });
 
   it('bezier ease is symmetric for an S-curve', () => {

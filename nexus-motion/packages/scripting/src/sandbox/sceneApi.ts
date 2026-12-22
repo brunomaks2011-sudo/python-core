@@ -54,10 +54,11 @@ import {
   type PathValue,
   type Project,
   type PropValue,
+  type ScriptControl,
   type PropertyDescriptor,
   type ValueType,
 } from '@nexus/core';
-import { controlValue, controlValues, describeControls } from '../controls';
+import { controlValues, describeControls, valueInForce } from '../controls';
 import { createHelpers, pointsPath } from './helpers';
 import type { Generator, PluginSet } from './plugins';
 import { chooseOption, coerce, describe, LAYER_OPTIONS, plain, ScriptError } from './values';
@@ -72,8 +73,8 @@ export interface SceneContext {
   log: (level: LogLevel, args: unknown[]) => void;
   limits?: Partial<SceneLimits>;
   plugins?: PluginSet;
-  /** Values of controls() that were changed outside the code. */
-  controls?: Record<string, PropValue>;
+  /** What controls() declared before, with the values that were changed outside the code. */
+  controls?: ScriptControl[];
 }
 
 export interface SceneLimits {
@@ -97,7 +98,7 @@ export interface SceneOutput {
   comp: CompPatch;
   warnings: string[];
   /** What the script lets the user change without touching the code. */
-  controls: PropertyDescriptor[];
+  controls: ScriptControl[];
 }
 
 const SHAPE_ALIASES: Record<string, string> = {
@@ -415,7 +416,7 @@ export class SceneBuilder {
   private readonly limits: SceneLimits;
   /** The composition with the settings this script has made so far. */
   readonly comp: Composition;
-  readonly controls: PropertyDescriptor[] = [];
+  readonly controls: ScriptControl[] = [];
   /** The generator whose layers are being made; positions count from its middle. */
   private inside: { prefix: string; depth: number; counters: Map<string, number> } | null = null;
   private readonly generated = new Map<Layer, GeneratorDescriptor>();
@@ -577,20 +578,13 @@ export class SceneBuilder {
     if (typeof spec === 'string' && !generator) throw new ScriptError(`controls(): there is no generator "${spec}"`);
     const list = generator?.descriptor.params ?? describeControls(spec, 'controls()');
     for (const d of list) if (this.controls.some((c) => c.key === d.key)) throw new ScriptError(`controls(): "${d.key}" is declared twice`);
-    this.controls.push(...list);
-    const changed = this.ctx.controls ?? {};
-    return Object.freeze(
-      Object.fromEntries(
-        list.map((d) => {
-          try {
-            return [d.key, changed[d.key] === undefined ? d.default : controlValue(d, changed[d.key], d.key)];
-          } catch {
-            // the code made it something else since it was changed
-            return [d.key, d.default];
-          }
-        }),
-      ),
-    );
+    const values: Record<string, PropValue> = {};
+    for (const d of list) {
+      const value = valueInForce(d, this.ctx.controls?.find((c) => c.key === d.key), !!generator);
+      this.controls.push(value === undefined ? d : { ...d, value });
+      values[d.key] = value ?? d.default;
+    }
+    return Object.freeze(values);
   }
 
   /** Where a new layer goes along the axes the script did not give. */

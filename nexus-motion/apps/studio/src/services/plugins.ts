@@ -9,7 +9,7 @@
  */
 import { create } from 'zustand';
 import type { CarriedPlugin, Project, Script } from '@nexus/core';
-import { registerEffectImpl, shaderEffect } from '@nexus/engine';
+import { compileUserShader, registerEffectImpl, shaderEffect } from '@nexus/engine';
 import {
   compareVersions,
   expressionSites,
@@ -86,6 +86,20 @@ const carried = (p: ActivePlugin): CarriedPlugin => ({ name: p.manifest.name, ve
 function register(m: PluginManifest): () => void {
   const undo = [registerPluginTypes(m), ...m.effects.map((e) => registerEffectImpl(pluginType(m.id, e.key), shaderEffect(e)))];
   return () => undo.forEach((fn) => fn());
+}
+
+/** The first mistake in the shaders of a plugin, at its place in the plugin's code. */
+export function shaderMistake(code: string, m: PluginManifest): ScriptDiagnostic | null {
+  for (const e of m.effects) {
+    for (const [i, pass] of e.passes.entries()) {
+      const [d] = compileUserShader(pass, 'effect').diagnostics;
+      if (!d) continue;
+      // shaders that are put together by code cannot be found in it
+      const at = code.indexOf(pass);
+      return { message: `effects.${e.key}${e.passes.length > 1 ? `, pass ${i + 1}` : ''}: ${d.message}`, line: at >= 0 && d.line ? code.slice(0, at).split('\n').length + d.line - 1 : undefined };
+    }
+  }
+  return null;
 }
 
 class PluginService {
@@ -166,7 +180,7 @@ class PluginService {
   private async choose(turn: number): Promise<void> {
     const found = this.find(doc.project);
     for (const f of found) if (f.scriptId) ui.setScript(f.scriptId, { running: true });
-    const results = await Promise.all(found.map((f) => this.read(f)));
+    const results = await Promise.all(found.map((f) => (f.scriptId ? this.check(f, f.name) : this.read(f))));
     if (turn !== this.turn) return; // there is a newer update
 
     const copies: PluginCopy[] = [];
@@ -259,6 +273,13 @@ class PluginService {
   /** Find out what code would add, without installing it. */
   inspect(source: PluginSource, name: string): Promise<RunResult<PluginManifest>> {
     return this.read({ ...source, name });
+  }
+
+  /** The same for code that is being written: mistakes in its shaders count as well. */
+  async check(source: PluginSource, name: string): Promise<RunResult<PluginManifest>> {
+    const r = await this.inspect(source, name);
+    const mistake = r.ok ? shaderMistake(source.code, r.value) : null;
+    return mistake ? { ok: false, error: mistake, logs: r.logs, durationMs: r.durationMs } : r;
   }
 
   /** Keep a plugin for every project, in place of another version of it. */

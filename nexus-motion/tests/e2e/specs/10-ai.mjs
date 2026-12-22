@@ -361,6 +361,55 @@ export default {
       near(await app.studio((s) => s.editor.comp().layers[0].transform.scale.value[0]), 2, 0.01, 'it covers the frame');
     },
 
+    'writes plugins, which have to work before they are proposed': withAI(async (app, ai) => {
+      const plugin = (line) => `// new: Paint kit (plugin)
+export default definePlugin({
+  id: "paint.kit", name: "Paint kit", version: "1.0.0",
+  effects: { green: { name: "Green", category: "Color", glsl: \`
+vec4 effect(vec2 uv) {
+  ${line}
+}\` } },
+});`;
+      ai.reply(js(plugin('retrun vec4(0.0, 1.0, 0.0, 1.0);'), 'Paints a layer green.'));
+      ai.reply(js(plugin('return vec4(0.0, 1.0, 0.0, 1.0);'), 'Corrected.'));
+      const answer = await ask(app, 'code', 'Make a plugin with an effect that paints layers green');
+      assert.equal(answer.state, 'done', JSON.stringify(answer.error));
+      assert.equal(ai.requests.length, 2);
+      assert.match(ai.requests[1].text, /effects\.green: /, 'the mistake in the shader is reported');
+      assert.match(ai.requests[1].text, /retrun vec4/, 'with its line');
+      await app.page.click('[data-testid=apply-change]');
+      await app.waitFor((s) => s.effectTypes().includes('paint.kit/green'), null, 'the effect of the plugin');
+      assert.equal((await scripts(app)).at(-1).kind, 'plugin');
+    }),
+
+    'ready-made scenes have settings outside their code': async (app) => {
+      const { page } = app;
+      await app.blank({ width: 640, height: 360, duration: 4 });
+      await app.panel('AI Hub');
+      await page.click('[data-template=title-reveal]');
+      await app.waitFor((s) => s.editor.comp().layers.length > 2, null, 'the title');
+      await app.studio((s) => s.editor.selectLayers([]));
+      await app.panel('Properties');
+      const field = page.locator('[data-control=headline] input');
+      await field.fill('CHANGED');
+      await field.press('Enter');
+      const says = (text) => app.waitFor((s, t) => s.editor.comp().layers.find((l) => l.name === 'Headline')?.props.text.value === t, text, `the headline ${text}`);
+      await says('CHANGED');
+      // other changes of the code leave it alone, a new value in the code wins
+      const edit = (from, to) =>
+        app.studio((s, [a, b]) => {
+          const x = s.project().scripts.at(-1);
+          s.actions.updateScript(x.id, { code: x.code.replace(a, b) });
+          s.scripts.codeChanged(x.id);
+        }, [from, to]);
+      await edit('subtitle: "Motion graphics, written in code"', 'subtitle: "Below"');
+      await app.waitFor((s) => s.editor.comp().layers.find((l) => l.name === 'Subtitle').props.text.value === 'Below', null, 'the subtitle');
+      await says('CHANGED');
+      await edit('headline: "NEXUS MOTION"', 'headline: "FROM CODE"');
+      await says('FROM CODE');
+      assert.equal(await field.inputValue(), 'FROM CODE');
+    },
+
     'builds ready-made scenes without any service': async (app) => {
       const { page } = app;
       await app.blank({ width: 1280, height: 720, duration: 4 });

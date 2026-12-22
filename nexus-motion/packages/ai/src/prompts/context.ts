@@ -139,6 +139,10 @@ export function projectContext(o: ContextOptions): string {
         if (rows.length > shown.length) lines.push(`… and ${rows.length - shown.length} more layers`);
       }
     }
+    for (const s of project.scripts) {
+      const set = s.compositionId === comp.id ? (s.controls ?? []).filter((c) => c.value !== undefined) : [];
+      if (set.length) lines.push(`Set by the user in the fields of the script ${JSON.stringify(s.name)}, instead of the values in its code: ${set.map((c) => `${c.key}: ${value(c.value)}`).join(', ')}`);
+    }
     if (comp.markers.length) lines.push(`Markers: ${comp.markers.slice(0, 40).map((m) => `${round(m.time, 2)}s ${JSON.stringify(m.label)}`).join(', ')}`);
   }
   const assets = project.assets.slice(0, 60);
@@ -153,6 +157,8 @@ export function projectContext(o: ContextOptions): string {
   if (others.length) lines.push(`Other compositions: ${others.map((c) => `${JSON.stringify(c.name)} (${c.width}x${c.height}, ${round(c.duration, 1)} s)`).join(', ')}`);
   const mods = project.scripts.filter((s) => s.kind === 'module').slice(0, 20);
   if (mods.length) lines.push(`Script modules: ${mods.map((s) => JSON.stringify(s.name)).join(', ')}`);
+  const own = project.scripts.filter((s) => s.kind === 'plugin').slice(0, 20);
+  if (own.length) lines.push(`Plugins written in this project: ${own.map((s) => JSON.stringify(s.name)).join(', ')}`);
   return lines.join('\n');
 }
 

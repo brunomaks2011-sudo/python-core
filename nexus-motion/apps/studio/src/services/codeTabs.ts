@@ -8,6 +8,8 @@ import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
+import { layout } from './layout';
+import { plugins } from './plugins';
 import { scripts } from './scripts';
 
 export type TabInfo =
@@ -54,6 +56,13 @@ export function tabCode(t: TabInfo): string {
   return t.kind === 'script' ? t.script.code : t.kind === 'prop' ? t.code : scripts.compositionCode(t.comp.id);
 }
 
+/** Open a tab in the code panel, at a line. */
+export function showLine(tab: string, line?: number, column = 1): void {
+  editor.openTab(tab);
+  layout.show('code');
+  if (line) useUI.setState({ reveal: { tab, line, column } });
+}
+
 /** What went wrong the last time this code ran. */
 export function tabProblem(t: TabInfo): CodeProblem | null {
   if (t.kind === 'prop') return shaderProblems(t.path, t.code)[0] ?? null;
@@ -76,7 +85,7 @@ export async function checkScript(script: Script, signal?: AbortSignal): Promise
     return r.ok ? null : r.error;
   }
   if (script.kind === 'plugin') {
-    const r = await scripts.runtime.readPlugin(script, script.name, { signal });
+    const r = await plugins.check(script, script.name);
     return r.ok ? null : r.error;
   }
   const syntax = await scripts.runtime.check(script.code, script.language, script.name);

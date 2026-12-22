@@ -1,10 +1,14 @@
 // title: Neon grid
 // about: Synthwave sunset over an endless grid, with a glowing title
-const TITLE = "NIGHT DRIVE";
-const GLOW = "#FF3DA5";
+const { title, glow, sky, grid } = controls({
+  title: "NIGHT DRIVE",
+  glow: "#FF3DA5",
+  sky: "#0B0420",
+  grid: "#2DE2FF",
+});
 
 scene.setDuration(8);
-scene.background("#0B0420");
+scene.background(sky);
 
 const { width: W, height: H } = scene;
 const u = Math.min(W, H) / 1080;
@@ -57,15 +61,16 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   col += uSunBottom * 0.55 * exp(-60.0 * abs(p.y));
   fragColor = vec4(col, 1.0);
 }`,
+  uSky: sky, uGrid: grid,
 });
 if (H > W) world.set({ uHorizon: 0.36, uSunHeight: 0.16, uSunSize: 0.34 });
 world.animate({ uSunHeight: world.get("uSunHeight"), from: { uSunHeight: -0.3 }, duration: 2.6, easing: "easeOutQuart" });
 
-const title = scene.create("text", {
-  name: "Title", text: TITLE, font: "Orbitron", fontWeight: 900, fontStyle: "italic", fontSize: 168 * u, fitWidth: W * 0.88, color: "#FFFFFF",
+const sign = scene.create("text", {
+  name: "Title", text: title, font: "Orbitron", fontWeight: 900, fontStyle: "italic", fontSize: 168 * u, fitWidth: W * 0.88, color: "#FFFFFF",
   x: W / 2, y: H * (H > W ? 0.24 : 0.2), revealStyle: "slide", revealOrder: "backward", reveal: 0,
 });
-title.animate({ reveal: 1, delay: 1.3, duration: 1.2, easing: "linear" });
-const neon = title.effect("glow", { color: GLOW, distance: 34 * u, outerStrength: 3 });
+sign.animate({ reveal: 1, delay: 1.3, duration: 1.2, easing: "linear" });
+const neon = sign.effect("glow", { color: glow, distance: 34 * u, outerStrength: 3 });
 // the sign flickers once, then stays on
 neon.keys("outerStrength", [[2.6, 3, "hold"], [2.66, 0.4, "hold"], [2.72, 4, "hold"], [2.8, 0.8, "hold"], [2.86, 3.4, "easeInOutSine"], [4.4, 2.2, "easeInOutSine"], [6, 3.4, "easeInOutSine"], [8, 2.6]]);

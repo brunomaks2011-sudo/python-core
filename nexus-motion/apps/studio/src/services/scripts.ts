@@ -3,7 +3,7 @@
  * merges the results into the project without destroying visual edits.
  */
 import { findComposition, generateCompositionCode, mergeScriptLayers, sameData, type Composition, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
-import { changedControls, keepControlValues, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
+import { changedControls, mergeControls, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
 import type { Draft } from 'immer';
 import type { EditPhase } from '../components/fields';
 import { doc, useDoc, type Recipe } from '../state/doc';
@@ -46,11 +46,11 @@ export function applySceneOutput(comp: Composition, scriptId: string, out: Scene
 }
 
 /** Everything a run of a scene script changes: its layers, composition settings and controls. */
-function applyRun(p: Draft<Project>, scriptId: string, out: SceneOutput) {
+export function applyRun(p: Draft<Project>, scriptId: string, out: SceneOutput) {
   const script = p.scripts.find((s) => s.id === scriptId);
   const comp = p.compositions.find((c) => c.id === script?.compositionId) as Composition | undefined;
   if (!script || !comp) return { added: 0, updated: 0, removed: 0 };
-  const controls = keepControlValues(out.controls, script.controls as ScriptControl[] | undefined);
+  const controls = mergeControls(out.controls, script.controls as ScriptControl[] | undefined);
   if (!sameData(controls, script.controls ?? [])) script.controls = controls;
   return applySceneOutput(comp, scriptId, out);
 }

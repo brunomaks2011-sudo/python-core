@@ -1385,6 +1385,17 @@ button.list-item {
   font-family: var(--mono);
   white-space: nowrap;
 }
+.code-status button.grow {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.code-status button.grow:hover {
+  text-decoration: underline;
+}
 .code-status .btn {
   height: 18px;
   flex: none;

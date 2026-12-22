@@ -17,7 +17,6 @@ import {
   type Project,
   type Script,
 } from '@nexus/core';
-import { changedControls } from '../controls';
 import { PLUGIN_CODE_LIMIT, readManifest, type ActivePlugin, type PluginManifest, type PluginSource } from '../plugins';
 import type { CommandCall, PluginFile } from '../protocol';
 import type { ScriptDiagnostic } from '../sandbox/compile';
@@ -155,7 +154,7 @@ export class ScriptRuntime {
     if (!comp) return { ok: false, error: { message: 'This scene script is not attached to a composition' }, logs: [], durationMs: 0 };
     const res = await this.once((w) =>
       w.request<'scene'>(
-        { type: 'scene', project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed, plugins: this.plugins, controls: changedControls(script.controls) },
+        { type: 'scene', project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed, plugins: this.plugins, controls: script.controls?.filter((c) => c.value !== undefined) },
         { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
       ),
     );

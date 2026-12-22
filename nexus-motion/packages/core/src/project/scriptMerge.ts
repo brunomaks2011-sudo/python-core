@@ -52,21 +52,34 @@ function copyLayerField(out: Layer, old: Layer, field: string): void {
   }
 }
 
-/** Reuse ids of effects/masks/objects that match by position and type, so selections,
- * diagnostics and override paths (which embed those ids) stay valid across runs. */
+/**
+ * Give items the ids of those they replace: the ones of the same kind and name, or else of
+ * the same kind in the same place. Returns new id → old id.
+ */
+function adoptIds<T extends { id: string; name?: string }>(now: T[], before: T[], kind: (x: T) => string): Map<string, string> {
+  const free = new Set(before);
+  const ids = new Map<string, string>();
+  const adopt = (x: T, o: T | undefined) => {
+    if (!o) return;
+    free.delete(o);
+    ids.set(x.id, o.id);
+  };
+  for (const x of now) adopt(x, before.find((o) => free.has(o) && kind(o) === kind(x) && o.name === x.name));
+  now.forEach((x, i) => {
+    const o = before[i];
+    if (!ids.has(x.id) && o && free.has(o) && kind(o) === kind(x)) adopt(x, o);
+  });
+  for (const x of now) x.id = ids.get(x.id) ?? x.id;
+  return ids;
+}
+
+/** Effects, masks and objects keep their ids across runs, so that selections, diagnostics
+ * and override paths (which embed those ids) stay valid. */
 function adoptChildIds(out: Layer, old: Layer): void {
-  out.effects.forEach((e, i) => {
-    const o = old.effects[i];
-    if (o && o.type === e.type) e.id = o.id;
-  });
-  out.masks.forEach((m, i) => {
-    const o = old.masks[i];
-    if (o) m.id = o.id;
-  });
-  out.objects?.forEach((obj, i) => {
-    const o = old.objects?.[i];
-    if (o && o.kind === obj.kind) obj.id = o.id;
-  });
+  adoptIds(out.effects, old.effects, (e) => e.type);
+  adoptIds(out.masks, old.masks, () => 'mask');
+  const ids = adoptIds(out.objects ?? [], old.objects ?? [], (o) => o.kind);
+  for (const o of out.objects ?? []) if (o.parentId) o.parentId = ids.get(o.parentId) ?? o.parentId;
 }
 
 function mergeLayer(old: Layer, gen: Layer): Layer {

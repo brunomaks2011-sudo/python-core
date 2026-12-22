@@ -112,18 +112,29 @@ export function controlValues(controls: PropertyDescriptor[], given: Record<stri
   return Object.fromEntries(controls.map((d) => [d.key, given[d.key] === undefined ? d.default : controlValue(d, given[d.key], `${what}.${d.key}`)]));
 }
 
-/** The controls a script declares now, with the changes made to those it had before. */
-export function keepControlValues(next: PropertyDescriptor[], before: ScriptControl[] | undefined): ScriptControl[] {
-  const old = new Map((before ?? []).map((c) => [c.key, c]));
-  return next.map((d) => {
-    const v = old.get(d.key);
-    if (v?.value === undefined || v.type !== d.type) return { ...d };
-    try {
-      return { ...d, value: controlValue(d, v.value, d.key) };
-    } catch {
-      // an option that no longer exists
-      return { ...d };
-    }
+/**
+ * The value of a control that was set outside the code, if it still counts. The last change
+ * wins: a new value in the code replaces one that was set for the value before it. The
+ * defaults of a generator are not the author's, so those (`always`) make no difference.
+ */
+export function valueInForce(d: PropertyDescriptor, before: ScriptControl | undefined, always = false): PropValue | undefined {
+  if (before?.value === undefined || before.type !== d.type) return undefined;
+  if (!always && JSON.stringify(before.default) !== JSON.stringify(d.default)) return undefined;
+  try {
+    return controlValue(d, before.value, d.key);
+  } catch {
+    // an option that no longer exists
+    return undefined;
+  }
+}
+
+/** The controls a run declared, with the newest values of those that were changed outside the code. */
+export function mergeControls(ran: ScriptControl[], now: ScriptControl[] | undefined): ScriptControl[] {
+  const newest = new Map((now ?? []).map((c) => [c.key, c]));
+  return ran.map(({ value, ...d }) => {
+    // the run knows whether a value still counts; it may have changed again since the run began
+    const kept = value === undefined ? undefined : valueInForce(d, newest.get(d.key), true);
+    return kept === undefined ? d : { ...d, value: kept };
   });
 }
 

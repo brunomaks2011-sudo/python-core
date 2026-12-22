@@ -4,9 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readManifest, type ActivePlugin, type CommandKind } from '../src/plugins';
 import { ExpressionEngine } from '../src/sandbox/expressions';
 import { commandFiles } from '../src/sandbox/files';
+import { runScript } from '../src/sandbox/compile';
 import { createMacroApi } from '../src/sandbox/macroApi';
 import { describePlugin, PluginSet } from '../src/sandbox/plugins';
+import { createSceneApi } from '../src/sandbox/sceneApi';
 import { pluginTypings } from '../src/typings';
+import { pluginStarter } from '../../../apps/studio/src/state/pluginStarter';
 import { check } from './check';
 
 const dir = new URL('../../../plugins/', import.meta.url);
@@ -73,9 +76,27 @@ const layerNamed = (comp: Composition, name: string) => {
 };
 const at = (l: Layer, prop: 'position' | 'scale' | 'opacity' | 'rotation', t: number) => evaluateProp(l.transform[prop]!, t - l.startTime, prop === 'opacity' || prop === 'rotation' ? 'number' : 'vec2') as never;
 
+describe('a new plugin', () => {
+  const source = { code: pluginStarter('my.plugin', 'My "first" plugin'), language: 'javascript' as const };
+
+  it('starts with an example of each part that works', async () => {
+    const manifest = readManifest(structuredClone(describePlugin(source, 'New', quiet)));
+    expect(manifest).toMatchObject({ id: 'my.plugin', name: 'My "first" plugin', version: '1.0.0' });
+    const own = new PluginSet([{ ...source, manifest }], quiet);
+    const ws = workspace(['A', 'B', 'C']);
+    const scene = createSceneApi({ project: ws.project, comp: ws.comp, scriptId: 's', log() {}, plugins: own });
+    await runScript({ code: 'scene.create("my.plugin/burst", { count: 5 });', language: 'javascript', name: 'Scene', scripts: [], globals: scene.globals, plugins: own });
+    expect(scene.builder.finish().layers.filter((l) => l.type === 'shape')).toHaveLength(5);
+    const api = createMacroApi({ project: ws.project, compId: ws.comp.id, selection: ws.comp.layers.map((l) => l.id), time: 0, log() {}, plugins: own });
+    expect(await own.run('my.plugin', 'commands', 'cascade', { ...api.globals, params: { step: 0.25 } })).toBe('3 layers, 0.25 s apart');
+    expect(ws.comp.layers.map((l) => l.startTime)).toEqual([0, 0.25, 0.5]);
+    own.dispose();
+  });
+});
+
 describe('bundled plugins', () => {
   it('have no mistakes that the code editor would mark', () => {
-    expect(check(pluginTypings(), sources)).toEqual([]);
+    expect(check(pluginTypings(), { ...sources, 'starter.js': pluginStarter('my.plugin', 'My plugin') })).toEqual([]);
   }, 60_000);
 
   it('describe themselves', () => {

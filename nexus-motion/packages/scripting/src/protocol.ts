@@ -1,5 +1,5 @@
 /** Messages between the host (UI thread) and the sandbox worker. */
-import type { Composition, Project, PropValue, Script } from '@nexus/core';
+import type { Composition, Project, PropValue, Script, ScriptControl } from '@nexus/core';
 import type { ActivePlugin, CommandKind, PluginSource } from './plugins';
 import type { ScriptDiagnostic } from './sandbox/compile';
 import type { CompExpressionResult } from './sandbox/expressions';
@@ -20,7 +20,7 @@ export interface CommandCall {
 }
 
 export type WorkerRequest =
-  | { id: number; type: 'scene'; project: Project; compId: string; scriptId: string; code: string; language: Script['language']; name: string; seed?: number | string; plugins?: ActivePlugin[]; controls?: Record<string, PropValue> }
+  | { id: number; type: 'scene'; project: Project; compId: string; scriptId: string; code: string; language: Script['language']; name: string; seed?: number | string; plugins?: ActivePlugin[]; controls?: ScriptControl[] }
   | { id: number; type: 'macro'; project: Project; compId: string | null; selection: string[]; time: number; code: string; language: Script['language']; name: string; plugins?: ActivePlugin[] }
   | { id: number; type: 'command'; project: Project; compId: string | null; selection: string[]; time: number; plugins: ActivePlugin[]; call: CommandCall }
   | ({ id: number; type: 'plugin'; name: string } & PluginSource)

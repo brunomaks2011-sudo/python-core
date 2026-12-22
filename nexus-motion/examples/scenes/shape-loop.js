@@ -1,6 +1,6 @@
 // title: Shape loop
 // about: One shape turns into the next, loops without a seam
-const STEP = 1.5; // seconds per shape
+const { step } = controls({ step: { value: 1.5, min: 0.4, max: 10, step: 0.1, unit: "s", label: "Time per shape" } });
 const LOOKS = [
   { back: "#FFD166", ink: "#EF476F" },
   { back: "#EF476F", ink: "#FFF1E0" },
@@ -8,7 +8,7 @@ const LOOKS = [
   { back: "#06D6A0", ink: "#073B4C" },
 ];
 
-scene.setDuration(STEP * LOOKS.length);
+scene.setDuration(step * LOOKS.length);
 const { width: W, height: H } = scene;
 const u = Math.min(W, H) / 1080;
 const R = 300 * u;
@@ -36,8 +36,8 @@ const layers = [3, 2, 1, 0].map((echo) => scene.create("path", { name: echo ? `E
 
 LOOKS.forEach((_, i) => {
   const next = (i + 1) % LOOKS.length;
-  const at = i * STEP + STEP * 0.4;
-  const duration = STEP * 0.5;
+  const at = i * step + step * 0.4;
+  const duration = step * 0.5;
   back.animate({ color: LOOKS[next].back, delay: at, duration, easing: "easeInOutCubic" });
   layers.forEach((layer, k) => {
     const lag = (3 - k) * 0.03;

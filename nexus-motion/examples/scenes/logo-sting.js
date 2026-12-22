@@ -1,12 +1,15 @@
 // title: Logo sting
 // about: Six blades slam together into a mark, then the name appears
-const NAME = "HEXA";
-const TAGLINE = "Design studio";
+const { name, tagline, background } = controls({
+  name: "HEXA",
+  tagline: "Design studio",
+  background: "#0B0A16",
+});
 const COLORS = ["#7C5CFF", "#5B7BFF", "#35A2FF", "#19C8F5", "#4F8DFF", "#6A6BFF"];
 const HIT = 1.15; // the moment the blades meet
 
 scene.setDuration(5);
-scene.background("#0B0A16");
+scene.background(background);
 
 const { width: W, height: H } = scene;
 const u = Math.min(W, H) / 1080;
@@ -34,7 +37,7 @@ const blades = COLORS.map((color, i) => {
   });
   return blade;
 });
-const core = scene.create("polygon", { name: "Core", sides: 6, radius: R * 0.42, color: "#0B0A16", x: cx, y: cy, scale: 0 });
+const core = scene.create("polygon", { name: "Core", sides: 6, radius: R * 0.42, color: background, x: cx, y: cy, scale: 0 });
 core.animate({ scale: 1, delay: HIT + 0.05, duration: 0.9, easing: "easeOutElastic" });
 
 const mark = scene.group("Mark", [...blades, core]);
@@ -47,14 +50,14 @@ for (const [i, delay] of [0, 0.12].entries()) {
   ring.animate({ radius: 1200 * u, strokeWidth: 1, opacity: 0, from: { opacity: 1 }, delay: HIT + delay, duration: 1.3, easing: "easeOutCubic" });
 }
 
-const name = scene.create("text", {
-  name: "Name", text: NAME, font: "Montserrat", fontWeight: 800, fontSize: 132 * u, letterSpacing: 26 * u, fitWidth: W * 0.84, color: "#FFFFFF",
+const word = scene.create("text", {
+  name: "Name", text: name, font: "Montserrat", fontWeight: 800, fontSize: 132 * u, letterSpacing: 26 * u, fitWidth: W * 0.84, color: "#FFFFFF",
   x: cx + 13 * u, y: cy + 310 * u, revealStyle: "rise", revealClip: true, revealOrder: "center", reveal: 0,
 });
-name.animate({ reveal: 1, delay: HIT + 0.35, duration: 0.9, easing: "linear" });
+word.animate({ reveal: 1, delay: HIT + 0.35, duration: 0.9, easing: "linear" });
 
-const tagline = scene.create("text", {
-  name: "Tagline", text: TAGLINE, fontWeight: 400, fontSize: 40 * u, letterSpacing: 10 * u, textCase: "upper", fitWidth: W * 0.84, color: "#9AA3C7",
+const line = scene.create("text", {
+  name: "Tagline", text: tagline, fontWeight: 400, fontSize: 40 * u, letterSpacing: 10 * u, textCase: "upper", fitWidth: W * 0.84, color: "#9AA3C7",
   x: cx + 5 * u, y: cy + 410 * u, revealStyle: "fade", revealOrder: "center", reveal: 0,
 });
-tagline.animate({ reveal: 1, delay: HIT + 0.8, duration: 0.9, easing: "linear" });
+line.animate({ reveal: 1, delay: HIT + 0.8, duration: 0.9, easing: "linear" });

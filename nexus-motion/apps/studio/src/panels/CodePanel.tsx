@@ -11,12 +11,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Code2, Download, FileCode2, Play, Plus, Puzzle, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
 import * as A from '../state/actions';
-import { useDoc } from '../state/doc';
+import { doc, useDoc } from '../state/doc';
 import { editor as ed, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { setOptions } from '../services/ai/threads';
-import { shaderProblems, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
+import { shaderProblems, showLine, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
 import { layout } from '../services/layout';
 import { plugins, usePlugins } from '../services/plugins';
 import { contents, installPlugin } from '../services/pluginTools';
@@ -243,29 +243,39 @@ function StatusLine({ info }: { info: TabInfo }) {
   const plugin = usePlugins((s) => s.copies.find((c) => c.scriptId === info.id)?.manifest);
   let text: React.ReactNode = null;
   let cls = '';
+  let show: (() => void) | undefined;
   if (info.kind === 'script') {
     if (status?.running) text = 'Running in sandbox…';
     else if (status?.error) {
       cls = 'err';
-      text = `${status.error.message}${status.error.line ? ` — line ${status.error.line}` : ''}`;
+      const { message, line, column, script } = status.error;
+      // it can be in a module that this script imports
+      const other = script && script !== info.script.name ? doc.project.scripts.find((s) => s.name === script) : undefined;
+      text = `${other ? `${other.name}, ` : ''}${line ? `line ${line}: ` : ''}${message}`;
+      if (line) show = () => showLine(other?.id ?? info.id, line, column);
     } else if (info.script.kind === 'plugin') text = plugin ? `✓ ${plugin.id} ${plugin.version} · adds ${contents(plugin)}` : 'Plugins run isolated in a sandbox worker (no network, no file access)';
     else if (status?.ok) text = `✓ ${status.layers ?? 0} layers · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${status.warnings.length} warning(s)` : ''}`;
     else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
   } else if (info.kind === 'prop') {
-    const problem =
-      shaderProblems(info.path, info.code)
-        .map((x) => (x.line ? `line ${x.line}: ${x.message}` : x.message))
-        .join(' · ') || diags[`layer:${info.layer.id}`];
+    const found = shaderProblems(info.path, info.code);
+    const problem = found.map((x) => (x.line ? `line ${x.line}: ${x.message}` : x.message)).join(' · ') || diags[`layer:${info.layer.id}`];
     if (problem) {
       cls = 'err';
       text = problem;
+      if (found[0]?.line) show = () => showLine(info.id, found[0].line);
     } else text = '✓ Shader compiled';
   } else text = 'Declarative composition code — edits are applied with Apply (Ctrl/Cmd+Enter)';
   return (
     <div className={`code-status ${cls}`}>
-      <span className="ellipsis grow" title={typeof text === 'string' ? text : undefined}>
-        {text}
-      </span>
+      {show ? (
+        <button className="ellipsis grow" title={`${text}\nClick to go there`} onClick={show} data-testid="show-problem">
+          {text}
+        </button>
+      ) : (
+        <span className="ellipsis grow" title={typeof text === 'string' ? text : undefined}>
+          {text}
+        </span>
+      )}
       {cls === 'err' ? (
         <button className="btn small ghost" onClick={() => askAbout(CODE_ACTIONS.find((a) => a.needsProblem)!.prompt)} data-testid="fix-with-ai">
           <Sparkles size={11} /> Fix with AI
@@ -366,6 +376,18 @@ function EditorHost({ info }: { info: TabInfo }) {
     openedOnce.current = true;
     checkSyntax(entry);
   }, [info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a place that the status line or the console wants to show
+  const reveal = useUI((s) => s.reveal);
+  useEffect(() => {
+    const e = editorRef.current;
+    if (!loaded || !e || reveal?.tab !== info.id) return;
+    const at = { lineNumber: Math.min(reveal.line, e.getModel()?.getLineCount() ?? 1), column: reveal.column };
+    e.setPosition(at);
+    e.revealPositionInCenter(at);
+    e.focus();
+    useUI.setState({ reveal: null });
+  }, [reveal, info.id, loaded]);
 
   // plugins add names that scripts can use
   const pluginVersion = usePlugins((s) => s.version);

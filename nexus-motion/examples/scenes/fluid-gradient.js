@@ -1,9 +1,15 @@
 // title: Fluid gradient
 // about: Flowing colours from a shader, repeats without a seam
-const SECONDS = 8; // length of one loop
+const { seconds, colorA, colorB, colorC, colorD } = controls({
+  seconds: { value: 8, min: 2, max: 60, step: 1, unit: "s", label: "Loop length" },
+  colorA: "#12082B",
+  colorB: "#6B2BFF",
+  colorC: "#FF4F9A",
+  colorD: "#FFC36B",
+});
 
-scene.setDuration(SECONDS);
-scene.background("#12082B");
+scene.setDuration(seconds);
+scene.background(colorA);
 
 const flow = scene.create("shader", {
   name: "Flow",
@@ -32,6 +38,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   col += 0.08 * pow(max(0.0, 1.0 - abs(r.y) * 2.2), 3.0);
   fragColor = vec4(col, 1.0);
 }`,
-  uLoop: SECONDS,
+  uLoop: seconds, uColorA: colorA, uColorB: colorB, uColorC: colorC, uColorD: colorD,
 });
 flow.effect("filmGrain", { amount: 0.045 });

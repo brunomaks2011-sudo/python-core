@@ -57,6 +57,18 @@ const style = {
   seconds: { value: 1.2, min: 0.1, max: 10, unit: "s", label: "Time to grow" },
 };
 
+/** A smooth line through points that never goes higher or lower than they do: [x, y, inX, inY, outX, outY]. */
+function smoothLine(spots) {
+  const slope = (i) => (spots[i + 1][1] - spots[i][1]) / (spots[i + 1][0] - spots[i][0]);
+  return spots.map(([x, y], i) => {
+    const [a, b] = [slope(Math.max(0, i - 1)), slope(Math.min(spots.length - 2, i))];
+    const m = a * b > 0 ? (2 * a * b) / (a + b) : 0;
+    const back = i ? (x - spots[i - 1][0]) / 3 : 0;
+    const on = i < spots.length - 1 ? (spots[i + 1][0] - x) / 3 : 0;
+    return [x, y, -back, -back * m, on, on * m];
+  });
+}
+
 /** Measures that both charts share. Charts start at the playhead and fill the picture. */
 function layout({ comp, time }, points) {
   const u = Math.min(comp.width, comp.height) / 1080;
@@ -133,9 +145,8 @@ export default definePlugin({
         const points = read(file, params.column);
         const l = layout(ctx, points);
         const spots = points.map((p, i) => [l.x(i), l.y(p.value)]);
-        const reach = params.smooth ? l.step * 0.42 : 0;
         const layers = [];
-        const wire = comp.add("path", { name: "Line", start: l.start, x: 0, y: 0, points: spots.map(([x, y]) => [x, y, -reach, 0, reach, 0]), fillEnabled: false, strokeEnabled: true, stroke: params.color, strokeWidth: 7 * l.u, lineCap: "round", lineJoin: "round" });
+        const wire = comp.add("path", { name: "Line", start: l.start, x: 0, y: 0, points: params.smooth && spots.length > 1 ? smoothLine(spots) : spots, fillEnabled: false, strokeEnabled: true, stroke: params.color, strokeWidth: 7 * l.u, lineCap: "round", lineJoin: "round" });
         wire.animate({ trimEnd: 1, from: { trimEnd: 0 }, at: l.start + 0.3, duration: params.seconds, easing: "easeInOutCubic" });
         layers.push(wire);
         const best = Math.max(...points.map((p) => p.value));
