@@ -13,6 +13,7 @@ import { ui } from '../state/ui';
 import { platform } from '../platform';
 import { engineHost } from './engineHost';
 import { plugins, usePlugins } from './plugins';
+import { sounds } from './sounds';
 import { createSandboxWorker } from './workers';
 
 export type JobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled';
@@ -173,9 +174,9 @@ function setJob(id: string, patch: Partial<JobState>) {
 
 async function run(id: string): Promise<boolean> {
   await plugins.ready();
-  const job = doc.project.renderQueue.find((j) => j.id === id);
+  const project = await sounds.complete(doc.project); // snapshot: edits during the render don't affect it
+  const job = project.renderQueue.find((j) => j.id === id);
   if (!job) return false;
-  const project = doc.project; // snapshot: edits during the render don't affect it
   const comp = findComposition(project, job.compositionId);
   if (!comp) {
     setJob(id, { status: 'failed', error: 'Composition no longer exists' });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createComposition, createLayer, groupLayers, type Composition, type LayerType } from '@nexus/core';
-import { buildRows, layerDropAt, ownProps, ROW_H, type RowOptions } from '../src/timeline/model';
+import { createAsset, createComposition, createLayer, groupLayers, writeLevels, type Composition, type LayerType } from '@nexus/core';
+import { buildRows, layerBeats, layerDropAt, ownProps, ROW_H, type RowOptions } from '../src/timeline/model';
 
 const options = (o: Partial<RowOptions> = {}): RowOptions => ({ expanded: {}, groups: {}, hideShy: false, animatedOnly: false, filter: '', ...o });
 
@@ -80,5 +80,32 @@ describe('dropping layers', () => {
   it('only reorders in a filtered list', () => {
     const { c, y } = scene();
     expect(layerDropAt(c, rowsOf(c, { filter: 'a' }), [y], 0, 0, false)).toEqual({ index: 2, y: 0, depth: 0, into: false });
+  });
+});
+
+describe('beats', () => {
+  const asset = createAsset({ name: 'song.mp3', kind: 'audio', uri: 'song', duration: 3, sound: { tempo: 60, beats: '0.5 1.5 2.5', hits: '', rate: 1, levels: writeLevels(new Uint8Array(48)) } });
+  const comp = createComposition();
+  const layer = { ...createLayer('audio', comp, { source: { assetId: asset.id } }), startTime: 2, inPoint: 3, outPoint: 9 };
+
+  it('are where they are heard in the composition', () => {
+    expect(layerBeats(layer, [asset], 0.1)).toEqual([3.5, 4.5]);
+    expect(layerBeats({ ...layer, stretch: 2 }, [asset], 0.1)).toEqual([3, 5, 7]);
+  });
+
+  it('are left out when they would be too close to each other', () => {
+    expect(layerBeats(layer, [asset], 1.2)).toEqual([]);
+    expect(layerBeats({ ...layer, stretch: 2 }, [asset], 1.2)).toHaveLength(3);
+  });
+
+  it('are none for other layers, and for files that nobody has listened to', () => {
+    expect(layerBeats(createLayer('shape', comp), [asset], 0.1)).toEqual([]);
+    expect(layerBeats(layer, [{ ...asset, sound: undefined }], 0.1)).toEqual([]);
+    expect(layerBeats(layer, [], 0.1)).toEqual([]);
+  });
+
+  it('are new when the file is replaced by another', () => {
+    expect(layerBeats(layer, [asset], 0.1)).toEqual([3.5, 4.5]);
+    expect(layerBeats(layer, [{ ...asset, sound: { ...asset.sound!, beats: '2' } }], 0.1)).toEqual([4]);
   });
 });

@@ -29,6 +29,7 @@ export * from './animation/easing';
 export * from './animation/interpolate';
 export * from './animation/keyframes';
 export * from './animation/evaluator';
+export * from './animation/sound';
 
 export * from './project/ops';
 export * from './project/hierarchy';

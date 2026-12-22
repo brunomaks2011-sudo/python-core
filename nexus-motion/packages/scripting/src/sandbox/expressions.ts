@@ -51,6 +51,7 @@ import {
   type PropValue,
   type ValueType,
 } from '@nexus/core';
+import { findSound, layerSound, type FoundSound } from './sound';
 
 export const exprKey = (layerId: string, path: string): string => `${layerId}|${path}`;
 
@@ -296,6 +297,8 @@ export class ExpressionEngine {
   private batchErrors: Record<string, string> = {};
   private skip = new Set<string>();
   private functions: Record<string, unknown> = {};
+  /** Found by audio() before, by composition and name or layer. */
+  private sounds = new Map<string, FoundSound | string>();
 
   /** What every expression has. */
   static names(): string[] {
@@ -325,6 +328,7 @@ export class ExpressionEngine {
     this.layers = new Map(project.compositions.map((c) => [c.id, new Map(c.layers.map((l) => [l.id, l]))]));
     this.forget();
     this.evaluators.clear();
+    this.sounds.clear();
   }
 
   /** Expressions that time out or crash the worker can be excluded by key. */
@@ -590,6 +594,10 @@ export class ExpressionEngine {
         return this.compRef(c, time, state);
       },
       layer: (nameOrIndex: string | number) => (thisComp() as { layer: (n: string | number) => unknown }).layer(nameOrIndex),
+      audio: (name?: unknown) => {
+        const what = unwrap(name);
+        return this.soundRef(`${comp.id}|${what === undefined ? '' : `=${String(what)}`}`, time, () => findSound(this.project!, comp.layers, what));
+      },
       effect: (nameOrIndex: string | number) => (thisLayer() as { effect: (n: string | number) => unknown }).effect(nameOrIndex),
       mask: (nameOrIndex: string | number) => (thisLayer() as { mask: (n: string | number) => unknown }).mask(nameOrIndex),
     };
@@ -865,6 +873,7 @@ export class ExpressionEngine {
     defineGetters(out, {
       ...tGetters,
       active: () => t >= layer.inPoint && t < layer.outPoint,
+      audio: () => this.soundRef(`${comp.id}|${layer.id}`, t, () => layerSound(this.project!, layer)),
       parent: () => {
         const p = layer.parentId ? this.layers.get(comp.id)?.get(layer.parentId) : undefined;
         return p ? this.layerRef(comp, p, t, state) : null;
@@ -875,6 +884,29 @@ export class ExpressionEngine {
       timeRemap: () => (layer.timeRemap ? refOf('timeRemap') : undefined),
     });
     return out;
+  }
+
+  /** A sound with the current time wherever none is given. */
+  private soundRef(key: string, t: number, find: () => FoundSound | string): unknown {
+    let found = this.sounds.get(key);
+    if (found === undefined) this.sounds.set(key, (found = find()));
+    if (typeof found === 'string') throw new ExpressionError(found);
+    const { sound } = found;
+    const num = (v: unknown) => Number(unwrap(v));
+    return {
+      name: sound.name,
+      duration: sound.duration,
+      tempo: sound.tempo,
+      get beats() {
+        return sound.beats;
+      },
+      get hits() {
+        return sound.hits;
+      },
+      level: (part: unknown = 'all', tt: unknown = t, fall: unknown = 0) => sound.level(unwrap(part) as 'all', num(tt), num(fall)),
+      pulse: (fade: unknown = 0.3, tt: unknown = t) => sound.pulse(num(fade), num(tt)),
+      beat: (tt: unknown = t) => sound.beat(num(tt)),
+    };
   }
 
   private effectRef(comp: Composition, layer: Layer, q: string | number, t: number, state: EvalState): unknown {

@@ -13,6 +13,7 @@ import { compileUserShader, registerEffectImpl, shaderEffect } from '@nexus/engi
 import {
   compareVersions,
   expressionSites,
+  mentionsPlugin,
   PLUGIN_API,
   pluginType,
   registerPluginTypes,
@@ -69,9 +70,6 @@ export const usePlugins = create<PluginState>(() => ({ copies: [], active: [], v
 
 const pluginScripts = (p: Project): Script[] => p.scripts.filter((s) => s.kind === 'plugin');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** Does this code name the plugin, as in "studio.hud/ring" or "plugin:studio.hud"? */
-export const mentionsPlugin = (code: string, id: string) => new RegExp(`["'\`](plugin:)?${escape(id)}(/|["'\`])`).test(code);
 
 /** Is there anything in the project that needs this plugin? */
 export function usesPlugin(project: Project, m: PluginManifest): boolean {

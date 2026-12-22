@@ -1,7 +1,22 @@
 /** Timeline row model: which rows are visible, and mapping between time and pixels. */
-import { isAnimated, hasExpression, shownLayerProps, withMembers, type AnimProp, type Composition, type Layer, type PropEntry, type PropertyDescriptor } from '@nexus/core';
+import { isAnimated, hasExpression, readSound, shownLayerProps, soundPlace, withMembers, type AnimProp, type Asset, type Composition, type Layer, type PropEntry, type PropertyDescriptor, type SoundFacts } from '@nexus/core';
 
 export const ROW_H = 24;
+
+const beatCache = new WeakMap<Layer, { sound: SoundFacts; beats: readonly number[] }>();
+
+/**
+ * The beats of the music in a layer, in seconds of the composition. None when they would be
+ * closer than `apart` seconds: too close to be seen, or to be hit.
+ */
+export function layerBeats(layer: Layer, assets: readonly Asset[], apart: number): readonly number[] {
+  if (layer.type !== 'audio' && layer.type !== 'video') return [];
+  const file = assets.find((a) => a.id === layer.source?.assetId);
+  if (!file?.sound?.tempo || (60 / file.sound.tempo) * layer.stretch < apart) return [];
+  let hit = beatCache.get(layer);
+  if (hit?.sound !== file.sound) beatCache.set(layer, (hit = { sound: file.sound, beats: readSound(file, [soundPlace(layer)]).beats }));
+  return hit.beats;
+}
 
 export type Row =
   | { kind: 'layer'; key: string; layer: Layer; depth: number; index: number }

@@ -15,24 +15,6 @@ async function movingBox(app, { duration = 1 } = {}) {
   await app.settle();
 }
 
-/** Queue one job and render it; resolves with the downloaded file. */
-async function render(app, settings, output) {
-  const download = app.page.waitForEvent('download', { timeout: 45000 });
-  const done = app.studio(
-    async (s, [o, name]) => {
-      const comp = s.editor.comp();
-      const id = s.render.addJob(comp.id, { ...s.render.defaultSettings(comp.id), ...o }, name);
-      await s.render.renderJob(id);
-      return s.render.state().jobs[id];
-    },
-    [settings, output],
-  );
-  const job = await Promise.race([done, download.then(() => done)]);
-  assert.equal(job.status, 'done', `render finished (${job.error ?? job.status})`);
-  const file = await (await download).path();
-  return { file, job, name: (await download).suggestedFilename() };
-}
-
 const isRed = (p) => p[0] > 180 && p[1] < 70 && p[2] < 70;
 
 function checkMovingBox(file, opts = {}) {
@@ -69,7 +51,7 @@ export default {
 
     'renders an MP4 with the best codec available': async (app) => {
       await movingBox(app);
-      const { file, job } = await render(app, { format: 'mp4' }, 'clip.mp4');
+      const { file, job } = await app.render({ format: 'mp4' }, 'clip.mp4');
       assertSignature(read(file), 'mp4');
       assert.equal(job.result.frames, 30);
       if (!hasFfmpeg) return;
@@ -80,7 +62,7 @@ export default {
 
     'renders a transparent WebM': async (app) => {
       await movingBox(app);
-      const { file } = await render(app, { format: 'webm', transparent: true, codec: 'vp9' }, 'alpha.webm');
+      const { file } = await app.render({ format: 'webm', transparent: true, codec: 'vp9' }, 'alpha.webm');
       assertSignature(read(file), 'webm');
       if (!hasFfmpeg) return;
       assert.ok(probe(file).video.alpha, 'the stream is marked as having alpha');
@@ -91,7 +73,7 @@ export default {
 
     'renders PNG sequences with alpha at a custom size and frame rate': async (app) => {
       await movingBox(app);
-      const { file } = await render(app, { format: 'png-sequence', transparent: true, width: 320, height: 180, fps: 10 }, 'frames.zip');
+      const { file } = await app.render({ format: 'png-sequence', transparent: true, width: 320, height: 180, fps: 10 }, 'frames.zip');
       const bytes = read(file);
       assertSignature(bytes, 'zip');
       const files = unzipSync(bytes);
@@ -118,7 +100,7 @@ export default {
 
     'renders an animated GIF': async (app) => {
       await movingBox(app);
-      const { file } = await render(app, { format: 'gif', width: 320, height: 180, fps: 10 }, 'clip.gif');
+      const { file } = await app.render({ format: 'gif', width: 320, height: 180, fps: 10 }, 'clip.gif');
       assertSignature(read(file), 'gif');
       if (!hasFfmpeg) return;
       const info = probe(file);
@@ -137,8 +119,8 @@ export default {
         const layerId = s.actions.addAssetLayer(assetId);
         s.actions.setLayerTiming([layerId], 'in', 0.5, false);
       }, wav.toString('base64'));
-      const video = await render(app, { format: 'webm', width: 160, height: 90, fps: 10 }, 'sound.webm');
-      const audio = await render(app, { format: 'wav' }, 'sound.wav');
+      const video = await app.render({ format: 'webm', width: 160, height: 90, fps: 10 }, 'sound.webm');
+      const audio = await app.render({ format: 'wav' }, 'sound.wav');
       assertSignature(read(audio.file), 'wav');
       if (!hasFfmpeg) return;
       for (const { file } of [video, audio]) {

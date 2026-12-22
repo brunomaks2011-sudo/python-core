@@ -3,13 +3,13 @@
  * merges the results into the project without destroying visual edits.
  */
 import { findComposition, generateCompositionCode, mergeScriptLayers, sameData, type Composition, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
-import { changedControls, mergeControls, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
+import { changedControls, mentionsPlugin, mergeControls, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
 import type { Draft } from 'immer';
 import type { EditPhase } from '../components/fields';
 import { doc, useDoc, type Recipe } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, type ConsoleLevel } from '../state/ui';
-import { mentionsPlugin, plugins } from './plugins';
+import { plugins } from './plugins';
 import { runtime } from './runtime';
 
 const LIVE_DELAY_MS = 350;

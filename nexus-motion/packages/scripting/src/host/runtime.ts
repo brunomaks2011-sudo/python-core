@@ -17,7 +17,7 @@ import {
   type Project,
   type Script,
 } from '@nexus/core';
-import { PLUGIN_CODE_LIMIT, readManifest, type ActivePlugin, type PluginManifest, type PluginSource } from '../plugins';
+import { mentionsPlugin, PLUGIN_CODE_LIMIT, readManifest, type ActivePlugin, type PluginManifest, type PluginSource } from '../plugins';
 import type { CommandCall, PluginFile } from '../protocol';
 import type { ScriptDiagnostic } from '../sandbox/compile';
 import type { SceneOutput } from '../sandbox/sceneApi';
@@ -27,6 +27,11 @@ export interface ScriptRuntimeOptions {
   createWorker: WorkerFactory;
   /** Wall-clock limit for scene scripts and macros. */
   timeoutMs?: number;
+  /**
+   * Called with all the code of a run before it starts: may wait until everything that it
+   * asks for is known about the files of the project.
+   */
+  complete?: (project: Project, code: string[]) => Promise<Project>;
 }
 
 export interface RunOptions {
@@ -146,8 +151,16 @@ export class ScriptRuntime {
     }
   }
 
+  /** The project as the code needs it: what is still being found out about its files may take a moment. */
+  private async complete(project: Project, code: string): Promise<Project> {
+    const modules = project.scripts.filter((s) => s.kind === 'module').map((s) => s.code);
+    const plugins = this.plugins.filter((p) => mentionsPlugin(code, p.manifest.id)).map((p) => p.code);
+    return (await this.opts.complete?.(project, [code, ...modules, ...plugins])) ?? project;
+  }
+
   /** Run a scene script; returns the layers it generates (not yet merged). */
   async runScene(project: Project, script: Script, opts: RunOptions & { seed?: number | string } = {}): Promise<RunResult<SceneOutput>> {
+    project = await this.complete(project, script.code);
     const compId = script.compositionId ?? project.activeCompositionId;
     const comp = project.compositions.find((c) => c.id === compId);
     if (!comp) return { ok: false, error: { message: 'This scene script is not attached to a composition' }, logs: [], durationMs: 0 };
@@ -172,6 +185,7 @@ export class ScriptRuntime {
     ctx: EditContext & { language?: Script['language']; name?: string },
     opts: RunOptions = {},
   ): Promise<RunResult<Project>> {
+    project = await this.complete(project, code);
     const res = await this.once((w) =>
       w.request<'macro'>(
         { type: 'macro', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, code, language: ctx.language ?? 'javascript', name: ctx.name ?? 'macro', plugins: this.plugins },
@@ -188,6 +202,7 @@ export class ScriptRuntime {
 
   /** Run a command or preset of a plugin on the project. */
   async runCommand(project: Project, call: CommandCall, ctx: EditContext, opts: RunOptions = {}): Promise<RunResult<CommandOutput>> {
+    project = await this.complete(project, `"${call.plugin}/${call.key}"`);
     const res = await this.once((w) =>
       w.request<'command'>(
         { type: 'command', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, plugins: this.plugins, call },

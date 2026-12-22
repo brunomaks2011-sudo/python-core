@@ -15,6 +15,7 @@ import { restoreJobs } from './services/ai/media';
 import { plugins } from './services/plugins';
 import { projectService } from './services/project';
 import { scripts } from './services/scripts';
+import { sounds } from './services/sounds';
 import { platform } from './platform';
 import { ui } from './state/ui';
 import { exposeDevHandle } from './devtools';
@@ -27,6 +28,7 @@ async function boot() {
   engineHost.init().catch((err) => ui.toast('The GPU renderer could not start', 'error', { detail: `${(err as Error)?.message ?? err}. NEXUS MOTION needs WebGL2.`, ms: 15000 }));
   scripts.prewarm();
   await plugins.start();
+  sounds.start();
   const startup = (await platform.startupProject?.()) ?? null;
   const recovered = await projectService.checkRecovery();
   const opened = !!startup && (await projectService.open(startup));

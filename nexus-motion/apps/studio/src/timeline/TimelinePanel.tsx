@@ -31,7 +31,7 @@ import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { LAYER_ICONS } from '../components/icons';
 import { ParentSelect } from '../components/ParentSelect';
 import { ValueEditor, displayValue, propEditHandler } from '../components/PropEditor';
-import { buildRows, layerDropAt, ownProps, ROW_H, rowKeyTimes, timeToX, xToTime, type LayerDrop, type Row, type TimeScale } from './model';
+import { buildRows, layerBeats, layerDropAt, ownProps, ROW_H, rowKeyTimes, timeToX, xToTime, type LayerDrop, type Row, type TimeScale } from './model';
 import { drawRuler, drawTracks } from './draw';
 import { GraphEditor } from './GraphEditor';
 import { keyMenu, layerMenu } from './menus';
@@ -62,6 +62,7 @@ function Timeline({ comp }: { comp: Composition }) {
   const tl = useEditor((s) => s.timeline);
   const selection = useEditor((s) => s.selection);
   const time = useEditor((s) => s.times[comp.id] ?? 0);
+  const assets = useDoc((s) => s.project.assets);
   const [filter, setFilter] = useState('');
   const [leftW, setLeftW] = useState(340);
   const root = useRef<HTMLDivElement>(null);
@@ -139,6 +140,7 @@ function Timeline({ comp }: { comp: Composition }) {
         selectedLayers: selLayers,
         selectedKeys: selKeys,
         peaks: (l) => (l.source?.assetId ? (engineHost.audio?.peaks(l.source.assetId, 100) ?? null) : null),
+        beats: (l) => layerBeats(l, assets, 6 / pxPerSec),
         marquee,
         snapX,
       });
@@ -163,12 +165,14 @@ function Timeline({ comp }: { comp: Composition }) {
   /* ------------------------------------------------------------ helpers */
 
   const quantize = (t: number) => Math.round(t * comp.fps) / comp.fps;
+  /** Beats to snap to, when there is room between them. */
+  const beatsOf = (l: Layer) => layerBeats(l, assets, 20 / pxPerSec);
   /** Times worth snapping to, without the keyframes and layers being dragged. */
   const snapTargets = (skip: { keys?: Set<string>; layers?: Set<string> } = {}): number[] => {
     const ts: number[] = [editor.time(), 0, comp.duration, comp.workArea[0], comp.workArea[1], ...comp.markers.map((m) => m.time)];
     for (const l of comp.layers) {
       if (skip.layers?.has(l.id)) continue;
-      ts.push(l.inPoint, l.outPoint);
+      ts.push(l.inPoint, l.outPoint, ...beatsOf(l));
       for (const en of listLayerProps(l)) for (const k of rowKeyTimes(l, en.prop)) if (!skip.keys?.has(A.keyId(l.id, en.path, k.id))) ts.push(k.t);
     }
     return ts;
@@ -229,7 +233,7 @@ function Timeline({ comp }: { comp: Composition }) {
   };
   const snapPlayhead = (t: number) => {
     const thr = 5 / pxPerSec;
-    for (const s of [0, comp.workArea[0], comp.workArea[1], ...comp.markers.map((m) => m.time), ...comp.layers.flatMap((l) => (selLayers.has(l.id) ? [l.inPoint, ...layerKeyframeTimes(l)] : []))]) {
+    for (const s of [0, comp.workArea[0], comp.workArea[1], ...comp.markers.map((m) => m.time), ...comp.layers.flatMap((l) => (selLayers.has(l.id) ? [l.inPoint, ...layerKeyframeTimes(l), ...beatsOf(l)] : beatsOf(l)))]) {
       if (Math.abs(s - t) < thr) return Math.round(s * comp.fps) / comp.fps;
     }
     return Math.round(t * comp.fps) / comp.fps;

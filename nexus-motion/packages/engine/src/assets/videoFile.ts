@@ -3,13 +3,13 @@
  * picture for renders, the sound, and facts that media elements do not tell. Files that
  * this runtime cannot read give null; media elements may still be able to play them.
  */
-import { AudioBufferSink, EncodedPacketSink, Input, MATROSKA, MP4, QTFF, UrlSource, VideoSampleSink, WEBM, type InputVideoTrack, type VideoSample } from 'mediabunny';
+import { ADTS, AudioBufferSink, EncodedPacketSink, FLAC, Input, MATROSKA, MP3, MP4, OGG, QTFF, UrlSource, VideoSampleSink, WAVE, WEBM, type InputVideoTrack, type VideoSample } from 'mediabunny';
 
 /** Reads only the parts of the file that are needed. */
 function openFile(url: string): Input {
   return new Input({
     source: new UrlSource(url, { getRetryDelay: (tries) => (tries < 3 ? 0.2 * 2 ** tries : null) }),
-    formats: [MP4, QTFF, WEBM, MATROSKA],
+    formats: [MP4, QTFF, WEBM, MATROSKA, MP3, WAVE, OGG, FLAC, ADTS],
   });
 }
 
@@ -124,6 +124,39 @@ export async function readSoundtrack(url: string): Promise<AudioBuffer | null> {
     return out;
   } catch {
     return null;
+  } finally {
+    input.dispose();
+  }
+}
+
+/**
+ * The sound of a file from beginning to end, piece by piece, one list of samples per channel.
+ * False when there is none that this runtime can decode.
+ */
+export async function eachSound(url: string, take: (piece: Float32Array[], sampleRate: number) => Promise<void> | void): Promise<boolean> {
+  const input = openFile(url);
+  try {
+    const track = await input.getPrimaryAudioTrack();
+    if (!track || !(await track.canDecode())) return false;
+    const rate = await track.getSampleRate();
+    const second = Math.round(rate);
+    /** Samples given so far. */
+    let given = 0;
+    for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers()) {
+      if (buffer.sampleRate !== rate) return false; // changes on the way
+      const off = Math.round(timestamp * rate) - given;
+      // files round their times: a little more or less is not a gap
+      const jump = !given || Math.abs(off) > second / 50 ? off : 0;
+      for (let gap = Math.min(jump, second * 3600); gap > 0; gap -= second) await take([new Float32Array(Math.min(gap, second))], rate);
+      const skip = Math.max(0, -jump);
+      given += Math.max(0, jump);
+      if (skip >= buffer.length) continue;
+      await take(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c).subarray(skip)), rate);
+      given += buffer.length - skip;
+    }
+    return given > 0;
+  } catch {
+    return false;
   } finally {
     input.dispose();
   }

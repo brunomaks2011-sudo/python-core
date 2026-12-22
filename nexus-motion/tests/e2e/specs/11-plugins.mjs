@@ -36,13 +36,6 @@ const drop = (app, name, text) =>
 
 const confirm = (app) => app.page.click('[data-testid=confirm-ok]');
 
-/** Type a number into a field that is dragged or clicked. */
-async function type(app, row, value) {
-  await row.locator('.num').first().click();
-  await row.locator('.num input').fill(String(value));
-  await app.page.keyboard.press('Enter');
-}
-
 const SMALL = (version, color) => `export default definePlugin({
   id: "test.paint", name: "Paint", version: "${version}", description: "Paints things.",
   effects: { flat: { name: "Flat Color", category: "Plugins", glsl: \`
@@ -70,7 +63,7 @@ export default {
       await app.waitFor((s) => s.editor.comp().layers.length === 13, null, 'a group with twelve dots');
       assert.equal(await app.page.locator('.tl-row.layer').count(), 1, 'the group is closed in the timeline');
       const count = app.page.locator('[data-control=count]');
-      await type(app, count, 20);
+      await app.setNumber(count, 20);
       await app.waitFor((s) => s.editor.comp().layers.length === 21, null, 'twenty dots');
       // dragging runs the script again and again, and is one step
       const steps = await app.studio((s) => s.docState().past.length);
@@ -98,7 +91,7 @@ export default {
       await app.studio((s) => s.editor.selectLayers(s.editor.comp().layers.map((l) => l.id)));
       await pluginMenu(app, 'My Plugin', 'Cascade Layers');
       const dialog = app.page.locator('[data-testid=dialog-plugin-tool]');
-      await type(app, dialog.locator('[data-param=step]'), 0.5);
+      await app.setNumber(dialog.locator('[data-param=step]'), 0.5);
       await dialog.locator('[data-testid=tool-run]').click();
       const starts = await app.waitFor((s) => {
         const t = s.editor.comp().layers.map((l) => l.startTime);
@@ -126,7 +119,7 @@ export default {
       const rows = () => app.sample([66, 78, 90, 102].map((y) => [320, y])).then((px) => px.map(([r]) => r));
       const [a, b, c, d] = await rows();
       assert.ok(a > 245 && b < 140 && c > 245 && d < 140, `stripes (${[a, b, c, d]})`);
-      await type(app, app.page.locator('[data-fx="my.plugin/stripes"] .prop-row').first(), 60);
+      await app.setNumber(app.page.locator('[data-fx="my.plugin/stripes"] .prop-row').first(), 60);
       assert.ok(Math.min(...(await rows()).slice(0, 2)) > 245, 'wide stripes');
       await editPlugin(app, 'step(0.5, fract(y / uSize))', '1.0');
       await app.waitFor(async (s) => {
@@ -351,7 +344,7 @@ export default {
         s.editor.setTime(2);
         s.actions.setProp([id], 'transform.opacity', 0);
       });
-      await app.page.click('[title^="Reveal animated properties"]');
+      await app.page.click('[title^="Show only animated properties"]');
       await app.settle();
       // below the layer and its group "Transform"
       await app.page.mouse.click(...(await app.trackPoint(1, 2)), { button: 'right' });

@@ -85,6 +85,7 @@ export class WorkerChannel {
 
   request<T extends WorkerRequest['type']>(payload: Payload<T>, opts: { timeoutMs?: number; onLog?: (l: RunLog) => void; signal?: AbortSignal } = {}): Promise<RunResult<ResultValues[T]>> {
     if (this.dead || !this.worker) return Promise.resolve({ ok: false, error: { message: 'Sandbox worker is not running' }, logs: [], durationMs: 0 });
+    if (opts.signal?.aborted) return Promise.resolve({ ok: false, error: { message: 'Cancelled' }, logs: [], durationMs: 0, cancelled: true });
     const id = this.nextId++;
     return new Promise((resolve) => {
       const p: Pending = { resolve: resolve as (r: RunResult<unknown>) => void, logs: [], onLog: opts.onLog, timer: null, started: performance.now() };

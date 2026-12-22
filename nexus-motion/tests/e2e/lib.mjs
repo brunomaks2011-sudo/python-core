@@ -230,6 +230,31 @@ export class App {
   panel(title) {
     return this.page.locator('.dv-tab', { hasText: title }).first().click();
   }
+
+  /** Type a number into the first number field of a row: one that is dragged, or clicked to type. */
+  async setNumber(row, value) {
+    await row.locator('.num').first().click();
+    await row.locator('.num input').fill(String(value));
+    await this.page.keyboard.press('Enter');
+  }
+
+  /** Queue one job and render it; resolves with the downloaded file. */
+  async render(settings, output) {
+    const download = this.page.waitForEvent('download', { timeout: 45000 });
+    const done = this.studio(
+      async (s, [o, name]) => {
+        const comp = s.editor.comp();
+        const id = s.render.addJob(comp.id, { ...s.render.defaultSettings(comp.id), ...o }, name);
+        await s.render.renderJob(id);
+        return s.render.state().jobs[id];
+      },
+      [settings, output],
+    );
+    const job = await Promise.race([done, download.then(() => done)]);
+    assert.equal(job.status, 'done', `render finished (${job.error ?? job.status})`);
+    const file = await (await download).path();
+    return { file, job, name: (await download).suggestedFilename() };
+  }
 }
 
 export const near = (actual, expected, tolerance, message = 'value') =>

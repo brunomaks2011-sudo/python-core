@@ -36,6 +36,12 @@ describe('API reference', () => {
     expect(systemPrompt('scene')).not.toContain('definePlugin');
   });
 
+  it('tells every assistant that writes code how to follow a sound', () => {
+    expect(sceneReference()).toContain('scene.create("audio", { asset');
+    expect(macroReference()).toContain('comp.add("audio", { asset');
+    for (const m of ['scene', 'animation', 'code'] as ChatMode[]) expect(systemPrompt(m), m).toContain('audio()');
+  });
+
   it('stays small enough to send with every conversation', () => {
     for (const m of ['scene', 'animation', 'effect', 'code'] as ChatMode[]) expect(systemPrompt(m).length, m).toBeLessThan(28_000);
   });
@@ -73,6 +79,16 @@ describe('project context', () => {
     expect(text).toContain('"logo.png" (image, 512x256)');
     expect(text).not.toContain('letterSpacing'); // still at its default
     expect(text).not.toContain(title.id);
+  });
+
+  it('gives the tempo of music, and not the data it came from', () => {
+    const { project, comp } = sample();
+    const levels = 'QUJD'.repeat(100);
+    project.assets.push(createAsset({ name: 'song.mp3', kind: 'audio', uri: 'song', duration: 61.04, sound: { tempo: 119.97, beats: '0.248 0.748', hits: '', rate: 30, levels } }));
+    project.assets.push(createAsset({ name: 'talk.mp3', kind: 'audio', uri: 'talk', duration: 5, sound: { tempo: 0, beats: '', hits: '1', rate: 30, levels } }));
+    const text = projectContext({ project, compId: comp.id, selection: [], time: 0 });
+    expect(text).toContain('"song.mp3" (audio, 61 s, 120 bpm from 0.25 s), "talk.mp3" (audio, 5 s)');
+    expect(text).not.toContain('QUJD');
   });
 
   it('keeps to its size limit, describing selected layers first', () => {

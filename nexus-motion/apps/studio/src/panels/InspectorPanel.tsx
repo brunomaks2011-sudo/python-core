@@ -303,7 +303,7 @@ function SourceEditor({ layer, comp }: { layer: Layer; comp: Composition }) {
         <>
           <span />
           <span className="faint" style={{ fontSize: 11 }}>
-            {[current.width && current.height ? `${current.width}×${current.height}` : '', current.duration ? `${current.duration.toFixed(2)} s` : '', current.mime].filter(Boolean).join(' · ')}
+            {[current.width && current.height ? `${current.width}×${current.height}` : '', current.duration ? `${current.duration.toFixed(2)} s` : '', current.sound?.tempo ? `${Math.round(current.sound.tempo)} bpm` : '', current.mime].filter(Boolean).join(' · ')}
           </span>
         </>
       ) : null}

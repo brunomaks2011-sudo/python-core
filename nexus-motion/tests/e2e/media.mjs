@@ -78,8 +78,8 @@ export function audioPeak(file, start = 0, length = 10) {
 
 export const read = (file) => readFileSync(file);
 
-/** A WAV file with a sine tone, for audio tests. */
-export function toneWav(seconds = 1, freq = 440, rate = 48000) {
+/** 16-bit mono WAV. `at` gives the sample at a time, from -1 to 1. */
+function wav(seconds, rate, at) {
   const n = Math.round(seconds * rate);
   const b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0, 'latin1');
@@ -94,8 +94,25 @@ export function toneWav(seconds = 1, freq = 440, rate = 48000) {
   b.writeUInt16LE(16, 34);
   b.write('data', 36, 'latin1');
   b.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((i / rate) * Math.PI * 2 * freq) * 16000), 44 + i * 2);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, at(i / rate))) * 32767), 44 + i * 2);
   return b;
+}
+
+/** A sine tone. */
+export const toneWav = (seconds = 1, freq = 440, rate = 48000) => wav(seconds, rate, (t) => 0.5 * Math.sin(t * Math.PI * 2 * freq));
+
+/** Drums: a bass drum on every beat and a hiss between them, beginning after `offset` seconds. */
+export function drumsWav({ bpm = 120, beats = 16, offset = 0.25, tail = 0 } = {}) {
+  const beat = 60 / bpm;
+  let seed = 7;
+  const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  return wav(offset + beats * beat + tail, 24000, (t) => {
+    const hiss = noise();
+    if (t < offset || t >= offset + beats * beat) return 0;
+    const since = (t - offset) % beat;
+    const between = (since + beat / 2) % beat;
+    return 0.8 * Math.sin(2 * Math.PI * (50 * since + 3 * (1 - Math.exp(-30 * since)))) * Math.exp(-12 * since) + 0.12 * hiss * Math.exp(-50 * between);
+  });
 }
 
 /** A PNG of one colour. */

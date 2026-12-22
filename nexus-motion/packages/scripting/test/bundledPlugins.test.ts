@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { createLayer, createProject, evaluateEasing, evaluateProp, type Composition, type Layer, type Project, type PropertyDescriptor, type PropValue } from '@nexus/core';
+import { createAsset, createLayer, createProject, evaluateEasing, evaluateProp, SOUND_VALUES, writeLevels, type Composition, type Layer, type Project, type PropertyDescriptor, type PropValue } from '@nexus/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readManifest, type ActivePlugin, type CommandKind } from '../src/plugins';
 import { ExpressionEngine } from '../src/sandbox/expressions';
@@ -40,6 +40,16 @@ function workspace(names: string[] = [], size: Partial<Composition> = {}) {
     return layer;
   });
   return { project, comp };
+}
+
+/** A sound of eight seconds with two beats a second. It is loud at first, then quiet for a second, and so on. */
+function addSong(ws: { project: Project; comp: Composition }, beats = Array.from({ length: 16 }, (_, i) => i / 2)): Layer {
+  const levels = Array.from({ length: 8 }, (_, i) => Array.from({ length: SOUND_VALUES }, () => (i % 2 ? 0 : 255))).flat();
+  const song = createAsset({ name: 'song.mp3', kind: 'audio', uri: 'song', duration: 8, sound: { tempo: beats.length ? 120 : 0, beats: beats.join(' '), hits: '0.1 0.6 4', rate: 1, levels: writeLevels(Uint8Array.from(levels)) } });
+  ws.project.assets.push(song);
+  const layer = createLayer('audio', ws.comp, { name: 'Music', source: { assetId: song.id } });
+  ws.comp.layers.push(layer);
+  return layer;
 }
 
 const defaults = (params: PropertyDescriptor[]) => Object.fromEntries(params.map((p) => [p.key, p.default]));
@@ -100,7 +110,7 @@ describe('bundled plugins', () => {
   }, 60_000);
 
   it('describe themselves', () => {
-    expect(plugins.map((p) => p.manifest.id).sort()).toEqual(['nexus.charts', 'nexus.hud', 'nexus.looks', 'nexus.motion', 'nexus.subtitles', 'nexus.web']);
+    expect(plugins.map((p) => p.manifest.id).sort()).toEqual(['nexus.charts', 'nexus.hud', 'nexus.looks', 'nexus.motion', 'nexus.music', 'nexus.subtitles', 'nexus.web']);
     for (const { manifest: m } of plugins) {
       expect(m.version, m.id).toMatch(/^\d+\.\d+\.\d+$/);
       expect(m.description, m.id).toBeTruthy();
@@ -134,10 +144,11 @@ describe('bundled plugins', () => {
   it.each(each((p) => p.manifest.generators).map(([id, g]) => [`${id}/${g.key}`, g.params] as const))('%s makes layers with any settings', async (type, params) => {
     for (const given of [{}, ...extremes(params)]) {
       const ws = workspace();
+      const song = addSong(ws);
       const api = createMacroApi({ ...ws, compId: ws.comp.id, selection: [], time: 0, log() {}, plugins: set });
       (api.globals.comp as { add(type: string, props: object): unknown }).add(type, given);
-      expect(ws.comp.layers.length).toBeGreaterThan(1);
-      expect(ws.comp.layers.filter((l) => !l.groupId)).toHaveLength(1);
+      expect(ws.comp.layers.length).toBeGreaterThan(2);
+      expect(ws.comp.layers.filter((l) => !l.groupId && l !== song)).toHaveLength(1);
       expect(expressionErrors(ws)).toEqual([]);
       expect(JSON.stringify(ws.comp.layers)).not.toMatch(/NaN|null,null/);
     }
@@ -150,7 +161,9 @@ describe('bundled plugins', () => {
     const text = ws.comp.layers[0];
     Object.assign(text, createLayer('text', ws.comp, { name: 'A' }), { id: text.id });
     const ext = part.file?.[0];
-    await run(ws, tool, { file: ext ? { name: `in.${ext}`, text: FILES[ext] } : undefined });
+    const selection = ws.comp.layers.map((l) => l.id);
+    addSong(ws);
+    await run(ws, tool, { selection, file: ext ? { name: `in.${ext}`, text: FILES[ext] } : undefined });
     expect(expressionErrors(ws)).toEqual([]);
   });
 });
@@ -215,6 +228,85 @@ describe('Motion Tools', () => {
     engine.setProject(ws.project);
     const at = (t: number) => Object.values(engine.evaluateComp(ws.comp.id, t).values)[0] as number;
     expect([0, 0.5, 1, 1.5].map((t) => Math.round(at(t) * 1000) / 1000)).toEqual([30, 40, 30, 20]);
+  });
+});
+
+describe('Music', () => {
+  /** A dot in a composition of 1000 px and what it is like at some times. */
+  async function follow(tool: string, params: Record<string, unknown>, times: number[], start = 0) {
+    const ws = workspace(['Dot'], { width: 1000, height: 1000 });
+    const [dot] = ws.comp.layers;
+    dot.transform.position = { value: [500, 500] };
+    const song = addSong(ws);
+    Object.assign(song, { startTime: start, inPoint: start });
+    await run(ws, tool, { params, selection: [dot.id] });
+    const engine = new ExpressionEngine();
+    engine.setFunctions(set.functions());
+    engine.setProject(ws.project);
+    const round = (v: unknown): unknown => (Array.isArray(v) ? v.map(round) : Math.round((v as number) * 1000) / 1000 + 0);
+    return times.map((t) => {
+      const { values, errors } = engine.evaluateComp(ws.comp.id, t);
+      expect(errors).toEqual({});
+      return round(Object.values(values)[0]);
+    });
+  }
+
+  it('follows the beat, or how loud it is', async () => {
+    const params = { fall: 0.5, strength: 0.5 };
+    expect(await follow('nexus.music/follow', params, [0, 0.25, 0.499, 0.5, 9])).toEqual([[1.5, 1.5], [1.125, 1.125], [1, 1], [1.5, 1.5], [1, 1]]);
+    expect(await follow('nexus.music/follow', { ...params, what: 'bass', fall: 0, property: 'position' }, [0, 0.5, 1])).toEqual([[500, 250], [500, 375], [500, 500]]);
+    expect(await follow('nexus.music/follow', { ...params, what: 'all', fall: 0, property: 'opacity', strength: 1 }, [0, 0.5, 1])).toEqual([1, 0.5, 0]);
+    expect(await follow('nexus.music/follow', { ...params, property: 'rotation', strength: 1 }, [0, 0.25])).toEqual([90, 22.5]);
+  });
+
+  it('turns on every beat, and not before the first', async () => {
+    expect(await follow('nexus.music/turn', { angle: 90 }, [0, 1.9, 2, 2.25, 2.5, 2.75, 3], 2)).toEqual([0, 0, 0, 90, 90, 180, 180]);
+  });
+
+  it('cuts to the beat', async () => {
+    const ws = workspace(['A', 'B', 'C'], { duration: 8 });
+    const [a, b, c] = ws.comp.layers;
+    Object.assign(b, { startTime: -1, inPoint: 1, outPoint: 3 });
+    addSong(ws);
+    const selection = [a.id, b.id, c.id];
+    const timing = () => [a, b, c].map((l) => [l.startTime, l.inPoint, l.outPoint]);
+    expect((await run(ws, 'nexus.music/cut', { selection, time: 0.3, params: { every: 2 } })).message).toBe('3 layers, each for 2 beats');
+    expect(timing()).toEqual([[0.5, 0.5, 1.5], [-0.5, 1.5, 2.5], [2.5, 2.5, 3.5]]);
+    await run(ws, 'nexus.music/cut', { selection, time: 7, params: { every: 1, order: 'bottom' } }).catch((e) => expect(e.message).toBe('After the playhead there are beats for 2 of 3 layers'));
+    await run(ws, 'nexus.music/cut', { selection, time: 6.5, params: { every: 1, order: 'bottom' } });
+    expect([c, b, a].map((l) => [l.inPoint, l.outPoint])).toEqual([[6.5, 7], [7, 7.5], [7.5, 8]]);
+  });
+
+  it('sets markers', async () => {
+    const ws = workspace([], { duration: 5 });
+    addSong(ws);
+    expect((await run(ws, 'nexus.music/markers', { params: { every: 4, first: 2 } })).message).toBe('3 markers');
+    expect(ws.comp.markers.map((m) => [m.time, m.label])).toEqual([[0.5, '1'], [2.5, '2'], [4.5, '3']]);
+    ws.comp.markers = [];
+    await run(ws, 'nexus.music/markers', { params: { at: 'hits', every: 1 } });
+    expect(ws.comp.markers.map((m) => m.time)).toEqual([0.1, 0.6, 4]);
+  });
+
+  it('shows the sound as bars that stand where they are', async () => {
+    const ws = workspace([], { width: 1000, height: 1000 });
+    addSong(ws);
+    const api = createMacroApi({ ...ws, compId: ws.comp.id, selection: [], time: 0, log() {}, plugins: set });
+    (api.globals.comp as { add(type: string, props: object): unknown }).add('nexus.music/bars', { shape: 'ground', count: 4, width: 400, height: 300, gap: 0.5, fall: 0 });
+    const bars = ws.comp.layers.filter((l) => l.type === 'shape');
+    expect(bars).toHaveLength(4);
+    const engine = new ExpressionEngine();
+    engine.setProject(ws.project);
+    const seen = (t: number) => bars.map((l) => [engine.evaluate(ws.comp.id, l.id, 'props.size', t), engine.evaluate(ws.comp.id, l.id, 'transform.anchor', t)]);
+    expect(seen(0)[0]).toEqual([[50, 300], [0, 150]]);
+    expect(seen(1)[3]).toEqual([[50, 50], [0, 25]]);
+  });
+
+  it('says what is missing', async () => {
+    const ws = workspace(['A']);
+    const selection = [ws.comp.layers[0].id];
+    await expect(run(ws, 'nexus.music/pulse', { selection })).rejects.toThrow('no layer of this composition has sound');
+    addSong(ws, []);
+    await expect(run(ws, 'nexus.music/pulse', { selection })).rejects.toThrow('There is no steady beat in this sound');
   });
 });
 

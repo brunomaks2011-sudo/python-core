@@ -32,6 +32,7 @@ interface Loaded {
 export interface PluginHost {
   animate: Fn;
   timeline: Fn;
+  audio: Fn;
 }
 
 export interface Generator {
@@ -71,7 +72,7 @@ export function describePlugin(source: PluginSource, name: string, console: unkn
     const none = (what: string) => () => {
       throw new ScriptError(`${what}() works inside create() and run() only`);
     };
-    const { definition } = load(source, name, { animate: none('animate'), timeline: none('timeline'), console });
+    const { definition } = load(source, name, { animate: none('animate'), timeline: none('timeline'), audio: none('audio'), console });
     for (const [kind, fn] of Object.entries(ENTRY)) {
       for (const [key, part] of Object.entries(definition[kind as CommandKind] ?? {})) {
         if (isObject(part) && typeof part[fn] !== 'function') throw new ScriptError(`${kind}.${key} needs a function ${fn}()`);
@@ -108,7 +109,7 @@ export class PluginSet implements PluginModules {
     this.names = new Map(plugins.map((p) => [safeName(sourceName(p)), sourceName(p)]));
   }
 
-  /** animate() and timeline() of plugin code now belong to this script or macro. */
+  /** animate(), timeline() and audio() of plugin code now belong to this script or macro. */
   bind(host: PluginHost): void {
     this.host = host;
   }
@@ -126,7 +127,7 @@ export class PluginSet implements PluginModules {
       if (!this.host) throw new ScriptError(`${what}() is not available here`);
       return this.host[what](...args);
     };
-    const loaded = load(plugin, sourceName(plugin), { animate: through('animate'), timeline: through('timeline'), console: this.console });
+    const loaded = load(plugin, sourceName(plugin), { animate: through('animate'), timeline: through('timeline'), audio: through('audio'), console: this.console });
     this.loaded.set(id, loaded);
     return loaded;
   }

@@ -8,7 +8,7 @@
  */
 import { create } from 'zustand';
 import { produce, setAutoFreeze, type Draft } from 'immer';
-import { createProject, type AIProjectConfig, type Project } from '@nexus/core';
+import { createProject, type AIProjectConfig, type Asset, type Project } from '@nexus/core';
 
 // Projects are large; freezing every produced tree costs more than it protects.
 setAutoFreeze(false);
@@ -116,6 +116,25 @@ export const doc = {
     const ai = produce(s.project.ai, recipe);
     if (ai === s.project.ai) return;
     useDoc.setState({ project: { ...s.project, ai }, version: s.version + 1, txn: s.txn && { ...s.txn, base: { ...s.txn.base, ai } } });
+  },
+
+  /**
+   * Something was found out about a file (see services/sounds.ts). It was always true, so
+   * every state in the history knows it from now on, and there is nothing new to save.
+   */
+  learn(uri: string, facts: Partial<Asset>): void {
+    const know = (p: Project): Project => (p.assets.some((a) => a.uri === uri) ? { ...p, assets: p.assets.map((a) => (a.uri === uri ? { ...a, ...facts } : a)) } : p);
+    const all = (entries: HistoryEntry[]) => entries.map((e) => ({ ...e, project: know(e.project) }));
+    const s = useDoc.getState();
+    const version = s.version + 1;
+    useDoc.setState({
+      project: know(s.project),
+      past: all(s.past),
+      future: all(s.future),
+      txn: s.txn && { ...s.txn, base: know(s.txn.base) },
+      version,
+      savedVersion: s.savedVersion === s.version ? version : s.savedVersion,
+    });
   },
 
   begin(label: string): void {

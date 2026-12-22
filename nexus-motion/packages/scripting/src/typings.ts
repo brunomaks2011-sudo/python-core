@@ -59,6 +59,20 @@ function propsInterface(name: string, descs: PropertyDescriptor[], extra = ''): 
 }
 
 const COMMON = `
+/** "all", or a part of the spectrum: bass (up to 180 Hz), mid (up to 2.8 kHz), treble, or a place in it from 0 (lowest) to 1 (highest). */
+type SoundPart = "all" | "bass" | "mid" | "treble" | number;
+interface SoundFacts {
+  /** Of the file. */
+  readonly name: string;
+  /** Of the file, in seconds. */
+  readonly duration: number;
+  /** Beats per minute, 0 without a steady rhythm. */
+  readonly tempo: number;
+  /** Times of the beats. */
+  readonly beats: readonly number[];
+  /** Times when something starts to sound: a drum, a word, a click. */
+  readonly hits: readonly number[];
+}
 /** [x, y], or one number for both. */
 type Vec2Like = readonly [number, number] | readonly number[] | number | { x: number; y: number };
 /** [x, y, z], or one number for all three. */
@@ -138,7 +152,7 @@ const CONTROLS = `
 interface ControlSpec {
   /** Value until it is changed. */
   value?: unknown;
-  type?: "number" | "angle" | "percent" | "boolean" | "color" | "string" | "text" | "vec2" | "vec3" | "choice" | "font" | "asset";
+  type?: "number" | "angle" | "percent" | "boolean" | "color" | "string" | "text" | "vec2" | "vec3" | "choice" | "font" | "asset" | (string & {});
   label?: string;
   description?: string;
   /** Heading that it is listed under. */
@@ -416,6 +430,19 @@ interface TimelineBuilder {
 /** Sequence animations one after another. */
 declare function timeline(start?: number): TimelineBuilder;
 declare function stagger(index: number, step: number, base?: number): number;
+interface Sound extends SoundFacts {
+  /** How loud it is at a time, 0..1. With fall it takes that many seconds to go down again. */
+  level(part: SoundPart, time: number, fall?: number): number;
+  /** 1 on every beat, then down to 0 within fade seconds. */
+  pulse(fade: number, time: number): number;
+  /** Beats so far with the part of the next one: 0 before the first, 1 on it, 1.5 half way to the second. */
+  beat(time: number): number;
+}
+/**
+ * What is heard: give a layer, or the name of a layer or file. Without one it is the first layer with sound.
+ * Times are those of the composition; for a file that no layer plays they count from its beginning.
+ */
+declare function audio(from?: LayerHandle | string): Sound;
 /** Seeded random: random() 0..1, random(max), random(min, max). Same result on every run. */
 declare function random(min?: number, max?: number): number;
 declare function randomInt(min: number, max: number): number;
@@ -699,6 +726,16 @@ interface LayerRef extends TransformGroup {
   fromComp(point: readonly number[], t?: number): [number, number];
   sourceTime(t?: number): number;
   readonly timeRemap: PropertyRef | undefined;
+  /** What is heard in this layer. */
+  readonly audio: SoundRef;
+}
+interface SoundRef extends SoundFacts {
+  /** How loud it is now, 0..1. With fall it takes that many seconds to go down again. */
+  level(part?: SoundPart, time?: number, fall?: number): number;
+  /** 1 on every beat, then down to 0 within fade seconds (0.3). */
+  pulse(fade?: number, time?: number): number;
+  /** Beats so far with the part of the next one: 0 before the first, 1 on it, 1.5 half way to the second. */
+  beat(time?: number): number;
 }
 interface CompRef {
   readonly name: string; readonly width: number; readonly height: number; readonly duration: number;
@@ -734,6 +771,8 @@ declare const hasParent: boolean;
 declare const name: string;
 declare function comp(name: string): CompRef;
 declare function layer(nameOrIndex: string | number): LayerRef;
+/** What is heard of a layer or file, by name; without a name of the first layer with sound. */
+declare function audio(name?: string): SoundRef;
 declare function effect(nameOrIndex: string | number): EffectRef;
 declare function mask(nameOrIndex: string | number): { readonly maskPath: PropertyRef; readonly maskFeather: PropertyRef; readonly maskOpacity: PropertyRef };
 /** linear(t, tMin, tMax, value1, value2) or linear(t, value1, value2) with t in 0..1. */

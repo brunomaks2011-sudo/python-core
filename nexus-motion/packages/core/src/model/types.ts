@@ -310,6 +310,22 @@ export interface Asset {
   ai?: AssetAIInfo | null;
   /** Small data-URL preview for the project panel. */
   thumbnail?: string;
+  /** For animation that follows the sound; found out when the file is imported. */
+  sound?: SoundFacts;
+}
+
+/** What can be heard in a file. Read with readSound(). */
+export interface SoundFacts {
+  /** Beats per minute, 0 without a steady rhythm. */
+  tempo: number;
+  /** Times of the beats: seconds with spaces between them. */
+  beats: string;
+  /** Times when something starts to sound. */
+  hits: string;
+  /** Moments per second whose loudness is known. */
+  rate: number;
+  /** Base64. For every moment SOUND_VALUES bytes: everything, bass, middle, treble, then the bands. */
+  levels: string;
 }
 
 /* ------------------------------------------------------------------ scripts */

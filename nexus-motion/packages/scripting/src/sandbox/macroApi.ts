@@ -27,7 +27,7 @@ import {
 } from '@nexus/core';
 import { ExpressionEngine } from './expressions';
 import type { PluginSet } from './plugins';
-import { animationGlobals, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
+import { animationGlobals, isApart, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
 import { chooseOption, coerce, describe, LAYER_OPTIONS, ScriptError } from './values';
 
 export interface MacroContext {
@@ -180,15 +180,21 @@ class MacroLayer extends LayerHandle {
     const engine = new ExpressionEngine();
     engine.setFunctions(this.ctx.plugins?.functions() ?? {});
     engine.setProject(this.ctx.project);
-    const targets = props.map((p) => [p, this.mb.target(this, p)] as const);
+    const at = (prop: string): ((time: number) => unknown) => {
+      if (isApart(this, prop)) {
+        const [x, y] = [at('x'), at('y')];
+        return (time) => [x(time), y(time)];
+      }
+      const { path, component } = this.mb.target(this, prop);
+      return (time) => {
+        const v = engine.evaluate(this.comp.id, this.layer.id, path, time);
+        return component !== undefined && Array.isArray(v) ? v[component] : v;
+      };
+    };
+    const seen = props.map((p) => [p, at(p)] as const);
     return times.map((t) => {
       const time = num(t, 'sample time');
-      const seen: Record<string, unknown> = { time };
-      for (const [prop, { path, component }] of targets) {
-        const v = engine.evaluate(this.comp.id, this.layer.id, path, time);
-        seen[prop] = component !== undefined && Array.isArray(v) ? v[component] : v;
-      }
-      return seen;
+      return { time, ...Object.fromEntries(seen.map(([prop, value]) => [prop, value(time)])) };
     });
   }
 
@@ -209,6 +215,10 @@ class MacroLayer extends LayerHandle {
     if (key === 'parent') return void this.parent(v as MacroLayer | string | null);
     if (key === 'group') return void this.joinGroup(v as MacroLayer | string | null);
     if (LAYER_OPTIONS.has(key)) return this.mb.applyProps(this, { [key]: v }, false);
+    if (isApart(this, key)) {
+      (coerce('vec2', v, `${this.layer.name}.position`) as number[]).forEach((n, i) => this.setOne(i ? 'y' : 'x', n, time));
+      return;
+    }
     const t = this.mb.target(this, key);
     const prop = getPropForEdit(this.layer, t.path, () => ({ value: 0 }));
     if (!prop) throw new ScriptError(`Cannot set "${key}"`);
@@ -226,6 +236,7 @@ class MacroLayer extends LayerHandle {
 
   /** Remove animation, keeping the value at `time`. */
   clearKeys(prop: string, time = this.now()): this {
+    if (isApart(this, prop)) return this.clearKeys('x', time).clearKeys('y', time);
     const t = this.mb.target(this, prop);
     const p = getPropForEdit(this.layer, t.path);
     if (p?.keyframes?.length) {
@@ -238,6 +249,7 @@ class MacroLayer extends LayerHandle {
   /** Remove an expression (pass null) or set one. */
   override expression(prop: string, code: string | null = null): this {
     if (code === null) {
+      if (isApart(this, prop)) return this.expression('x').expression('y');
       const t = this.mb.target(this, prop);
       const p = getPropForEdit(this.layer, t.path);
       if (p) {

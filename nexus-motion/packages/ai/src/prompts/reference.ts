@@ -131,10 +131,13 @@ const CONTROLS = `const { title, accent, dots, look } = controls({ title: "Hello
 
 const HELPERS = `Helpers (globals): random(), random(max), random(min,max), randomInt(min,max), pick(array), seed(value) — seeded, the same on every run; noise(x,y?,z?) in -1..1; lerp, clamp, map(v,inMin,inMax,outMin,outMax), range(n) or range(a,b,step); hsl(h 0-360, s 0-1, l 0-1, a?), rgb(r,g,b) 0-255, mixColor(a,b,t); path(points, closed), svgPath(d), polygon(sides, radius), starShape(points, outer, inner); deg, rad, PI, TAU; console.log. There is no DOM, network, timer or file access.`;
 
+const SOUND = `Sound: audio("file or layer name"), without a name the first layer with sound, tells what can be heard: tempo (bpm, 0 without a steady beat), beats (times of all beats), hits (times when anything starts to sound), level(part, time, fall = 0) from 0 to 1, how loud "all", "bass", "mid", "treble" or a tone from 0 (lowest) to 1 (highest) is, going down over fall seconds; pulse(fade, time) is 1 on every beat and fades, beat(time) counts beats with their fraction. Times are those of the composition, starting where the layer does. The file has to be among the assets. Put it into the composition with scene.create("audio", { asset: "song.mp3" }).
+Keyframes at the beats: for (const t of audio().beats) dot.keys("scale", [[t, 1.4], [t + 0.3, 1, "easeOut"]]); or as an expression, where time is the default: dot.expression("scale", "1 + 0.4 * audio().pulse(0.3)").`;
+
 const HANDLE = `A layer handle has:
 - animate({x, y, scale, rotation, opacity, any property..., from: {...}, duration, delay, easing, stagger, repeat, yoyo})
 - set({...}), key(prop, time, value, easing?), keys(prop, [[time, value, easing?], ...])
-- expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"), not x or y. scale is a multiplier, opacity 0..1.
+- expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"). scale is a multiplier, opacity 0..1.
 - effect(type, params) → handle with animate, key, keys, set, expression
 - x, y, z, position, anchor, scale, rotation, opacity (read or assign) and get(prop, time?). Everything else is changed with set(); assigning another property is an error.
 - mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's centre
@@ -176,13 +179,14 @@ Blend modes: ${BLEND_MODES.join(', ')}
 Fonts: ${fontReference()}
 ${EASING()}
 ${HELPERS}
+${SOUND}
 
 Shaders
 ${SHADER_REFERENCE}`;
 }
 
 /** What macros have instead of `scene`. */
-export const MACRO_GLOBALS = `Globals: comp (the open composition), selection (array of selected layer handles, may be empty), time (playhead seconds), project, animate(...), timeline(...). There is no "scene".
+export const MACRO_GLOBALS = `Globals: comp (the open composition), selection (array of selected layer handles, may be empty), time (playhead seconds), project, animate(...), timeline(...), audio(...). There is no "scene".
 comp: name, width, height, fps, duration, background, layers (array, first = top), layer(name or 1-based index), add(type, props) → layer handle, group(name, layers) → group handle, marker(time, label).
 project: compositions, comp(name), assets, createComposition({...}).
 Handles of existing layers also have: name, index, inPoint, outPoint, startTime (changing it slides the layer with its keyframes), visible, locked, blendMode, parentLayer, groupLayer, members, joinGroup(group or null), ungroup(), get(prop, time?), set(prop, value, time?) (adds a keyframe when the property is animated), clearKeys(prop), expression(prop, null) to remove an expression, effects, removeEffect(nameOrType), duplicate(), remove(), moveTo(index).
@@ -207,6 +211,7 @@ export const PLUGIN_REFERENCE = `export default definePlugin({
 
 /** Per-property expressions. */
 export const EXPRESSION_REFERENCE = `An expression is JavaScript evaluated for one property on every frame; its last value is the result. The API follows After Effects: time, value, index, inPoint, outPoint, fps, frame, thisLayer, thisComp, thisProperty, thisComp.layer("Name").position (or rotation, scale, opacity, effect("Glow")("outerStrength"), props.fontSize), parent, wiggle(freq, amp, octaves), loopOut("cycle"|"pingpong"|"offset"|"continue"), loopIn(...), valueAtTime(t), key(n), nearestKey(t), numKeys, velocity, linear / ease / easeIn / easeOut(t, tMin, tMax, v1, v2), clamp, lerp, random, seedRandom(seed, timeless), noise(x or [x,y,z]), posterizeTime(fps), lookAt, length, normalize, add, sub, mul, div, degreesToRadians, timeToFrames, hslToRgb, hexToRgb, layer.toComp(point).
+Sound of the first layer with sound, or of audio("file or layer name"): audio().level("all"|"bass"|"mid"|"treble"|0..1 for low to high tones, time, fallSeconds) from 0 to 1, audio().pulse(fadeSeconds) is 1 on every beat and fades, audio().beat() counts the beats with their fraction, audio().beats are their times.
 Differences from After Effects: scale is a multiplier ([1, 1] = 100%), opacity is 0..1, colours are [r, g, b, a] in 0..1. Expressions must be fast and depend only on time and other properties.`;
 
 /** The macro API (edits what is already in the project). */
@@ -230,5 +235,6 @@ ${effectReference()}
 Blend modes: ${BLEND_MODES.join(', ')}
 Fonts: ${fontReference()}
 ${EASING()}
-${HELPERS}`;
+${HELPERS}
+${SOUND.replace('scene.create', 'comp.add')}`;
 }

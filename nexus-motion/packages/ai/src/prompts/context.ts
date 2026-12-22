@@ -12,6 +12,7 @@ import {
   layerPropDescriptors,
   object3DDescriptors,
   TRANSFORM_PROPS,
+  type Asset,
   type AnimProp,
   type Composition,
   type Layer,
@@ -149,7 +150,7 @@ export function projectContext(o: ContextOptions): string {
   if (assets.length) {
     lines.push(
       `Assets: ${assets
-        .map((a) => `${JSON.stringify(a.name)} (${[a.kind, a.width && a.height ? `${a.width}x${a.height}` : '', a.duration ? `${round(a.duration, 1)} s` : ''].filter(Boolean).join(', ')})`)
+        .map((a) => `${JSON.stringify(a.name)} (${[a.kind, a.width && a.height ? `${a.width}x${a.height}` : '', a.duration ? `${round(a.duration, 1)} s` : '', beat(a)].filter(Boolean).join(', ')})`)
         .join(', ')}${project.assets.length > assets.length ? ` and ${project.assets.length - assets.length} more` : ''}`,
     );
   }
@@ -161,6 +162,9 @@ export function projectContext(o: ContextOptions): string {
   if (own.length) lines.push(`Plugins written in this project: ${own.map((s) => JSON.stringify(s.name)).join(', ')}`);
   return lines.join('\n');
 }
+
+/** "120 bpm from 0.25 s", for files with music. */
+const beat = ({ sound }: Asset) => (sound?.tempo ? `${round(sound.tempo, 1)} bpm from ${round(parseFloat(sound.beats), 2)} s` : '');
 
 /** Current value of a property, for prompts about one property. */
 export function describeProperty(layer: Layer, path: string, prop: AnimProp, compTime: number): string {

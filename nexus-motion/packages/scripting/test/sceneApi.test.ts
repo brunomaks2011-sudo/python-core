@@ -106,6 +106,28 @@ describe('scene API', () => {
     expect(at(l, 'transform.scale', 0.5)).toEqual([1, 1]);
   });
 
+  it('reads and sets the position of layers whose x and y move separately', async () => {
+    const { out, logs } = await run(`
+      const make = () => { const c = scene.create("circle", { x: 100, y: 200 }); animate(c, { x: 300, duration: 1 }); return c; };
+      const [a, b, c, d] = [make(), make(), make(), make()];
+      console.log(JSON.stringify([a.get("position", 1), a.position]));
+      a.key("position", 2, [500, 600]);
+      b.set({ position: [10, 20] });
+      c.expression("position", "add(value, [0, 5])");
+      d.expression("y", "value + index");
+      scene.create("circle", { name: "Only x" }).expression("x", "time * 100");
+    `);
+    expect(logs).toEqual(['[[300,200],[100,200]]']);
+    const [only, d, c, b, a] = out.layers;
+    expect([at(a, 'transform.positionX', 2), at(a, 'transform.positionY', 2)]).toEqual([500, 600]);
+    expect([b.transform.positionX, b.transform.positionY]).toEqual([{ value: 10 }, { value: 20 }]);
+    // an expression for both needs them in one property again
+    expect(c).toMatchObject({ separatePosition: false, transform: { position: { expression: 'add(value, [0, 5])' } } });
+    expect(at(c, 'transform.position', 1)).toEqual([300, 200]);
+    expect(d.transform.positionY.expression).toBe('value + index');
+    expect(only).toMatchObject({ separatePosition: true, transform: { positionX: { expression: 'time * 100' } } });
+  });
+
   it('supports from-only, stagger, repeat/yoyo and zero-duration sets', async () => {
     const { out } = await run(`
       const dots = range(3).map(i => scene.create("circle", { name: "d" + i, x: 100 + i * 50, y: 200, opacity: 1 }));

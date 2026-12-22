@@ -211,6 +211,9 @@ export function effectParams(passes: string[]): ShaderParam[] {
 /** "<plugin id>/<name>": how scripts and projects refer to what a plugin adds. */
 export const pluginType = (id: string, key: string) => `${id}/${key}`;
 
+/** Does this code name the plugin, as in "studio.hud/ring" or "plugin:studio.hud"? */
+export const mentionsPlugin = (code: string, id: string) => new RegExp(`["'\`](plugin:)?${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/|["'\`])`).test(code);
+
 export function effectDescriptors(m: PluginManifest): Array<EffectDescriptor & { plugin: string }> {
   return m.effects.map((e) => ({ type: pluginType(m.id, e.key), name: e.name, category: e.category, description: e.description, keywords: e.keywords, params: effectParams(e.passes), plugin: m.id }));
 }

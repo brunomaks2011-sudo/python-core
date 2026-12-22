@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   buildComposition,
   CompositionEvaluator,
+  createAsset,
   createLayer,
   createProject,
   createScript,
@@ -14,6 +15,8 @@ import {
   parseProject,
   parseShaderParams,
   serializeProject,
+  SOUND_VALUES,
+  writeLevels,
   type DeclCompositionSpec,
   type Script,
 } from '@nexus/core';
@@ -69,6 +72,14 @@ function mistakes(typings: string, some: Listing[]): string[] {
   return check(typings, Object.fromEntries(some.map((l) => [`${l.at.replace(':', '_')}.${l.language === 'typescript' ? 'ts' : 'js'}`, `${l.code}\nexport {};`])));
 }
 
+/** A project with the file that examples about sound use. */
+function withSong() {
+  const project = createProject();
+  const beats = Array.from({ length: 16 }, (_, i) => i / 2).join(' ');
+  project.assets.push(createAsset({ name: 'song.mp3', kind: 'audio', uri: 'song', duration: 8, sound: { tempo: 120, beats, hits: beats, rate: 1, levels: writeLevels(new Uint8Array(8 * SOUND_VALUES).fill(200)) } }));
+  return project;
+}
+
 describe('examples in the documentation', () => {
   it('are there, and of kinds that are tested', () => {
     expect(of('scene').length).toBeGreaterThan(10);
@@ -87,7 +98,7 @@ describe('examples in the documentation', () => {
 
   for (const l of of('scene')) {
     it(`${l.at} makes a scene`, async () => {
-      const project = createProject();
+      const project = withSong();
       const script = createScript({ kind: 'scene', name: 'Example', code: l.code, language: l.language });
       project.scripts.push(script, ...modules);
       const comp = project.compositions[0];
@@ -142,11 +153,11 @@ describe('examples in the documentation', () => {
 
   for (const l of of('expression')) {
     it(`${l.at} gives a value`, () => {
-      const project = createProject();
+      const project = withSong();
       const comp = project.compositions[0];
       const box = createLayer('shape', comp, { name: 'Box' });
       const other = createLayer('null', comp, { name: 'Controller' });
-      comp.layers.push(box, other);
+      comp.layers.push(box, other, createLayer('audio', comp, { name: 'Music', source: { assetId: project.assets[0].id } }));
       const path = l.name.startsWith('Listing') ? 'transform.position' : l.name;
       const layer = path.startsWith('props.text') ? createLayer('text', comp, { name: 'Text' }) : box;
       if (layer !== box) comp.layers.push(layer);

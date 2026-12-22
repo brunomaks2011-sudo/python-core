@@ -73,6 +73,8 @@ export interface TrackDrawInput {
   selectedLayers: Set<string>;
   selectedKeys: Set<string>;
   peaks: (layer: Layer) => WaveformPeaks | null;
+  /** Times of the beats to mark on a layer. */
+  beats: (layer: Layer) => readonly number[];
   marquee?: { x0: number; y0: number; x1: number; y1: number } | null;
   snapX?: number | null;
 }
@@ -135,6 +137,13 @@ export function drawTracks(ctx: CanvasRenderingContext2D, d: TrackDrawInput): vo
       // waveform
       const pk = L.type === 'audio' || L.type === 'video' ? d.peaks(L) : null;
       if (pk && x1 - x0 > 8) drawWave(ctx, pk, L, scale, x0, x1, y + 4, ROW_H - 8, width);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      for (const t of d.beats(L)) {
+        const x = Math.round(timeToX(scale, t));
+        if (x < Math.max(0, x0 + 1) || x > Math.min(width, x1 - 2)) continue;
+        ctx.fillRect(x, y + 4, 1, 4);
+        ctx.fillRect(x, y + ROW_H - 8, 1, 4);
+      }
       // name
       if (x1 - x0 > 40) {
         ctx.save();

@@ -88,7 +88,7 @@ scene.create("star", { x: 700, y: 300, points: 5, radius: 120, fill: false, stro
 scene.create("line", { points: [[-200, 0], [0, -80], [200, 0]], closed: false, x: 1100, y: 300, fill: false, stroke: { color: "#00E5FF", width: 6, dash: 24, gap: 12 } });
 scene.create("path", { d: "M0 0 L120 0 L60 100 Z", x: 1450, y: 300, color: "#FF4F6A" });
 
-// two to five colours, linear or radial
+// two to five colors, linear or radial
 scene.create("circle", { x: 300, y: 750, radius: 140, gradient: ["#FF7A18", "#AF002D", "#319197"] });
 scene.create("rect", { x: 700, y: 750, width: 300, height: 260, gradient: { type: "radial", from: "#FFFFFF", to: "#2B2F77" } });
 
@@ -186,9 +186,9 @@ sun.expression("rotation", "time * 90");
 
 ```js scene
 const words = scene.create("text", { x: 960, y: 540, text: "MATTE", fontSize: 420, fontWeight: 900, color: "#FFFFFF" });
-const colours = scene.create("rect", { x: 960, y: 540, width: 1920, height: 700, gradient: ["#00E5FF", "#7C5CFF", "#FF4FD8"] });
-colours.matte(words);
-animate(colours, { gradientOffset: 2, duration: 4, easing: "linear" });
+const colors = scene.create("rect", { x: 960, y: 540, width: 1920, height: 700, gradient: ["#00E5FF", "#7C5CFF", "#FF4FD8"] });
+colors.matte(words);
+animate(colors, { gradientOffset: 2, duration: 4, easing: "linear" });
 
 const window = scene.create("solid", { color: "#FFB020", width: 1920, height: 1080 });
 window.mask({ circle: 120, x: 700, y: -380, feather: 12 });
@@ -236,9 +236,46 @@ animate(knot, { rotation: [180, 360, 0], duration: scene.duration, easing: "line
 
 GLTF models are objects too: import a `.glb` file and use `space.object("model", { asset: "robot.glb" })`.
 
+## Sound
+
+The studio listens to every imported file with sound, in the background, and finds its tempo, its beats, and how loud it is at any moment. `audio()` hands this to a script:
+
+```js scene
+const music = scene.create("audio", { asset: "song.mp3" });
+const { tempo, beats } = audio(music);
+console.log(`${beats.length} beats at ${tempo} bpm`);
+
+// one dot after the other, each on its beat
+const colors = ["#00E5FF", "#7C5CFF", "#FF4FD8", "#FFB020"];
+beats.forEach((time, i) => {
+  const dot = scene.create("circle", { name: `Dot ${i + 1}`, x: 330 + (i % 8) * 180, y: 400, radius: 60, color: colors[i % 4], start: time });
+  animate(dot, { from: { scale: 0 }, scale: 1, delay: time, duration: 0.3, easing: "easeOutBack" });
+});
+
+// a line as wide as the bass is loud
+const line = scene.create("rect", { name: "Bass", x: 960, y: 700, width: 1500, height: 24, radius: 12, color: "#FFFFFF" });
+line.expression("scale", '[audio().level("bass", time, 0.3), 1]');
+```
+
+`audio()` takes a layer, or the name of a layer or of a file; without a name it is the first layer with sound. Its times are those of the composition: when the layer is moved, trimmed, stretched or looped, the beats go with it. They count from the beginning of the file only if no layer plays it.
+
+| `audio(…)` | |
+|---|---|
+| `tempo` | Beats per minute, or 0 if there is no steady beat, as in speech |
+| `beats` | The time of every beat |
+| `hits` | The times when something starts to sound: a drum, a note, a word |
+| `level(part, time, fall)` | How loud it is, from 0 to 1. `part` is `"all"`, `"bass"`, `"mid"`, `"treble"`, or a number from 0 for the lowest tones to 1 for the highest. `fall` is the time in seconds that loud moments take to die away |
+| `pulse(fade, time)` | 1 on every beat, going down to 0 within `fade` seconds |
+| `beat(time)` | Which beat it is, with a fraction: 2.5 is half way from the second to the third |
+| `name`, `duration` | Name and length of the file |
+
+In [expressions](EXPRESSIONS.md) the time can be left out: `audio().pulse(0.3)`. The volume of the layer makes no difference, and neither does time remapping.
+
+The timeline marks the beats on the layer, and the playhead, layers and keyframes snap to them. Without any code, the plugin **Music** (in **Window ▸ Plugins**) lets layers follow a sound, cuts pictures to the beat, sets markers, and draws the sound as bars.
+
 ## Values outside the code
 
-`controls()` puts values into the Properties panel, where they can be changed without touching the code. The type follows from the value: a slider for a number, a colour field, a switch.
+`controls()` puts values into the Properties panel, where they can be changed without touching the code. The type follows from the value: a slider for a number, a color field, a switch.
 
 ```js scene
 const { text, count, color, soft } = controls({

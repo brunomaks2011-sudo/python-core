@@ -133,6 +133,8 @@ Media is referenced, not included. `uri` says where a file is:
 
 The other fields describe the file: `kind`, `mime`, `bytes`, `width`, `height`, `duration`, `fps`, `hasAudio`, a small `thumbnail`. For generated files, `ai` has the service, the model and the prompt.
 
+`sound` is what was heard in a file with sound: its `tempo`, its `beats` and `hits` as times in seconds, and how loud it is `rate` times a second (`levels`, 16 bytes for each moment in base64: all, bass, middle, treble, and twelve bands from low to high). It can be left out; the studio then listens again.
+
 Addresses on the internet are refused. A project must not be able to tell another computer that it was opened.
 
 **To take a project elsewhere,** use **File ▸ Collect Project and Media…** on the desktop, which copies everything into one folder, or **File ▸ Export Project File (.nexus)…** in the browser, which includes the media in the file (files up to 64 MB each).

@@ -1,5 +1,8 @@
-/** Decoding sound files and the sound of videos, and writing WAV files. */
-import { readSoundtrack } from './videoFile';
+/** Decoding sound files and the sound of videos, listening to them, and writing WAV files. */
+import type { SoundFacts } from '@nexus/core';
+import { Listener } from '../audio/listen';
+import { nextTask } from '../gl/wait';
+import { eachSound, readSoundtrack } from './videoFile';
 
 /** Everything that can be heard in a file, at the rate of `ctx`. */
 export async function decodeSound(url: string, video: boolean, ctx: BaseAudioContext): Promise<AudioBuffer> {
@@ -10,6 +13,44 @@ export async function decodeSound(url: string, video: boolean, ctx: BaseAudioCon
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ctx.decodeAudioData(await res.arrayBuffer());
+}
+
+/** Milliseconds of work before other tasks get their turn. */
+const SLICE = 6;
+
+/**
+ * Find out what can be heard in a file, little by little in the background. Null when there
+ * is nothing to hear, or nothing that this runtime can decode.
+ */
+export async function listenTo(url: string, video: boolean, signal?: AbortSignal): Promise<SoundFacts | null> {
+  let listener: Listener | null = null;
+  let since = performance.now();
+  const rest = async () => {
+    if (performance.now() - since < SLICE) return;
+    await nextTask();
+    signal?.throwIfAborted();
+    since = performance.now();
+  };
+  const take = (piece: Float32Array[], rate: number) => {
+    listener ??= new Listener(rate);
+    listener.push(piece);
+    return rest();
+  };
+  if (!(await eachSound(url, take))) {
+    signal?.throwIfAborted();
+    listener = null;
+    const whole = await decodeSound(url, video, new OfflineAudioContext(1, 1, 24000)).catch(() => null);
+    if (!whole) return null;
+    const channels = Array.from({ length: whole.numberOfChannels }, (_, c) => whole.getChannelData(c));
+    for (let at = 0; at < whole.length; at += 4096) await take(channels.map((c) => c.subarray(at, at + 4096)), whole.sampleRate);
+  }
+  signal?.throwIfAborted();
+  const steps = (listener as Listener | null)?.finishing();
+  for (let step = steps?.next(); step; step = steps!.next()) {
+    if (step.done) return step.value.facts;
+    await rest();
+  }
+  return null;
 }
 
 /** Encode an AudioBuffer as a 16-bit PCM WAV file. */

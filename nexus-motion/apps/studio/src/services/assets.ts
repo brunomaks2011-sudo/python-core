@@ -176,7 +176,7 @@ export async function replaceMedia(id: string): Promise<boolean> {
     const next = await readMedia(file, asset.kind);
     doc.apply(`Replace ${asset.name}`, (p) => {
       const a = p.assets.find((x) => x.id === id);
-      if (a) Object.assign(a, { width: undefined, height: undefined, duration: undefined, hasAudio: undefined, thumbnail: undefined }, next);
+      if (a) Object.assign(a, { width: undefined, height: undefined, duration: undefined, hasAudio: undefined, thumbnail: undefined, sound: undefined }, next);
     });
     return true;
   } catch (err) {

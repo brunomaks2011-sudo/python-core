@@ -7,6 +7,7 @@
  * A document in good order comes out exactly as it went in.
  */
 import { inferValueType } from '../animation/interpolate';
+import { isSoundFacts } from '../animation/sound';
 import { createComposition, createTransform, defaultRenderSettings } from '../model/factory';
 import { isBlendMode } from '../model/blend';
 import { nowIso, uid } from '../model/ids';
@@ -295,6 +296,7 @@ function repairAssets(v: unknown): Asset[] {
     may(a, 'ai', (x) => x === null || (isObj(x) && isText(x.provider) && isText(x.model) && isText(x.prompt)));
     // a preview is part of the project; it must not lead to another computer
     may(a, 'thumbnail', (t) => isText(t) && t.startsWith('data:image/'));
+    may(a, 'sound', isSoundFacts);
     need(a, 'createdAt', isText, nowIso);
   }
   return assets;

@@ -55,12 +55,14 @@ import {
   type Project,
   type PropValue,
   type ScriptControl,
+  type Sound,
   type PropertyDescriptor,
   type ValueType,
 } from '@nexus/core';
 import { controlValues, describeControls, valueInForce } from '../controls';
 import { createHelpers, pointsPath } from './helpers';
 import type { Generator, PluginSet } from './plugins';
+import { findSound, layerSound } from './sound';
 import { chooseOption, coerce, describe, LAYER_OPTIONS, plain, ScriptError } from './values';
 
 export type LogLevel = 'log' | 'info' | 'warn' | 'error';
@@ -150,6 +152,9 @@ interface Target {
 }
 
 const isHandle = (v: unknown): v is LayerHandle => v instanceof LayerHandle;
+
+/** A layer with separate X and Y has no position of its own: what is asked of it goes to both. */
+export const isApart = (h: LayerHandle, prop: string): boolean => prop === 'position' && !!h.layer.separatePosition;
 
 /** A shader's code comes before the properties it declares, in whatever order they are written. */
 const codeFirst = (props: Record<string, unknown>) => Object.entries(props).sort(([a], [b]) => Number(b === 'code') - Number(a === 'code'));
@@ -248,6 +253,7 @@ export class LayerHandle {
 
   /** Current value of a property at a composition time (default: the layer's start). */
   get(prop: string, time = this.layer.inPoint): unknown {
+    if (isApart(this, prop)) return [this.get('x', time), this.get('y', time)];
     const t = this.b.target(this, prop);
     const p = getPropForEdit(this.layer, t.path);
     if (!p) return undefined;
@@ -738,6 +744,12 @@ export class SceneBuilder {
   }
 
   keyframe(h: LayerHandle, prop: string, time: number, v: unknown, easing?: unknown): void {
+    if (isApart(h, prop)) {
+      const [x, y] = coerce('vec2', v, `${h.name}.position`) as number[];
+      this.keyframe(h, 'x', time, x, easing);
+      this.keyframe(h, 'y', time, y, easing);
+      return;
+    }
     if (prop === 'x' || prop === 'y') this.ensureSeparate(h);
     this.keyframeTarget(h, this.target(h, prop), time, v, easing);
   }
@@ -751,6 +763,8 @@ export class SceneBuilder {
   }
 
   expression(h: LayerHandle, prop: string, code: string): void {
+    if (prop === 'x' || prop === 'y') this.ensureSeparate(h);
+    else if (isApart(h, prop)) setSeparatePosition(h.layer, false);
     this.expressionTarget(h, this.target(h, prop), code);
   }
 
@@ -808,6 +822,10 @@ export class SceneBuilder {
       if (v === undefined) continue;
       if (k === 'x' || k === 'y') {
         if (layer.separatePosition) this.setStatic(h, this.target(h, k), v);
+        continue;
+      }
+      if (isApart(h, k)) {
+        (coerce('vec2', v, `${layer.name}.position`) as number[]).forEach((n, i) => this.setStatic(h, this.target(h, i ? 'y' : 'x'), n));
         continue;
       }
       if (LAYER_OPTIONS.has(k)) {
@@ -1038,6 +1056,16 @@ export class SceneBuilder {
     if (!a) throw new ScriptError(`Asset ${describe(v)} not found. Import it in the Project panel first. Assets: ${assets.map((x) => x.name).join(', ') || '(none)'}`);
     if (!kinds.includes(a.kind)) throw new ScriptError(`Asset "${a.name}" is ${a.kind}; expected ${kinds.join(' or ')}`);
     return a;
+  }
+
+  /** audio(): the sound of a layer in seconds of the composition, or of a file. */
+  audio(what: unknown): Sound {
+    // the layers of this script as they are now, then those that others made
+    const layers = () => [...this.handles.map((h) => h.layer), ...this.comp.layers.filter((l) => l.script?.scriptId !== this.ctx.scriptId)];
+    const found = isHandle(what) ? layerSound(this.ctx.project, what.layer) : findSound(this.ctx.project, layers(), what);
+    if (typeof found === 'string') throw new ScriptError(found);
+    if (!found.file.sound) throw new ScriptError(`audio(): "${found.file.name}" could not be listened to. Is there sound in it?`);
+    return found.sound;
   }
 
   /* ---------------------------------------------------------------- effects, masks, objects */
@@ -1272,7 +1300,7 @@ export interface SceneApi {
   builder: SceneBuilder;
 }
 
-/** animate() and timeline(), for scene scripts and macros alike. */
+/** animate(), timeline() and audio(), for scene scripts and macros alike. */
 export function animationGlobals(b: SceneBuilder) {
   const animate = (target: Animatable | Animatable[], opts: Record<string, unknown>) => b.animate(target, opts);
   const timeline = (start = 0) => {
@@ -1303,7 +1331,7 @@ export function animationGlobals(b: SceneBuilder) {
     };
     return tl;
   };
-  return { animate, timeline };
+  return { animate, timeline, audio: (what?: unknown) => b.audio(what) };
 }
 
 /** Build the objects visible to a scene script. */

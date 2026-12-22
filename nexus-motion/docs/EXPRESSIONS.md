@@ -80,6 +80,16 @@ const swing = Math.sin(t * 18) * Math.exp(-5 * t) * 0.1;
 return mul(value, 1 + swing);
 ```
 
+**Follow music.** A little larger on every beat, and a quarter turn from beat to beat:
+
+```js expression transform.scale
+mul(value, 1 + 0.2 * audio().pulse(0.3))
+```
+
+```js expression transform.rotation
+Math.floor(audio().beat()) * 90
+```
+
 An expression can have several statements. Its result is the value of the last one, or what it returns.
 
 ## What an expression can use
@@ -109,6 +119,16 @@ An expression can have several statements. Its result is the value of the last o
 | `….toComp([x, y])` | Where a point of the layer is in the composition |
 | `parent`, `hasParent` | The layer that this one follows |
 | `thisComp.width`, `.height`, `.duration`, `.marker` | The composition and its markers |
+
+| About sound | |
+|---|---|
+| `audio()` | What is heard in the first layer with sound |
+| `audio("song.mp3")`, `thisComp.layer("Music").audio` | What is heard of a file, or in one layer |
+| `….level("bass")`, `….level("all", time, 0.3)` | How loud it is, from 0 to 1: `"all"`, `"bass"`, `"mid"`, `"treble"`, or a number from 0 (low tones) to 1 (high ones); the third value lets it die away slowly |
+| `….pulse(0.3)`, `….beat()` | 1 on every beat and then fading; the number of the beat, with a fraction |
+| `….beats`, `….hits`, `….tempo` | All beats, all moments when something starts to sound, beats per minute |
+
+[Scripting](SCRIPTING.md#sound) has more about it.
 
 | Calculating | |
 |---|---|
