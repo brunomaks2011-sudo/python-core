@@ -48,6 +48,8 @@ export interface TimelineSettings {
   groups: Record<string, boolean>;
   graph: boolean;
   hideShy: boolean;
+  /** Only properties with keyframes or an expression, of all layers. */
+  animatedOnly: boolean;
   snapping: boolean;
 }
 
@@ -76,7 +78,7 @@ export const useEditor = create<EditorState>(() => ({
   loop: true,
   tool: 'select',
   viewer: { zoom: 'fit', pan: [0, 0], resolution: 'auto', grid: false, safe: false, checker: false, motionPaths: true, maskMode: false },
-  timeline: { pxPerSec: null, scrollX: 0, scrollY: 0, expanded: {}, groups: {}, graph: false, hideShy: false, snapping: true },
+  timeline: { pxPerSec: null, scrollX: 0, scrollY: 0, expanded: {}, groups: {}, graph: false, hideShy: false, animatedOnly: false, snapping: true },
   openTabs: [],
   activeTab: null,
   compTrail: [],

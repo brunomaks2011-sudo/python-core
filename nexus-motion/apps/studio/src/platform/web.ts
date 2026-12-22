@@ -22,6 +22,10 @@ interface VersionRecord {
   json: string;
 }
 
+const MB = 1024 * 1024;
+/** Media in an exported project file; a text cannot be of any length in a browser. */
+const MAX_EMBEDDED = { each: 64 * MB, together: 256 * MB };
+
 function download(data: Blob, name: string) {
   const url = URL.createObjectURL(data);
   const a = document.createElement('a');
@@ -132,17 +136,22 @@ export class WebPlatform implements Platform {
     for (const v of await idb.byIndex<VersionRecord>('versions', 'projectId', id)) await idb.delete('versions', v.key);
   }
 
-  async exportProjectFile(project: Project): Promise<string | null> {
+  async exportProjectFile(project: Project): Promise<{ name: string; left: string[] }> {
     // embed idb:// assets so the file is self-contained
     const copy: Project = JSON.parse(JSON.stringify(project));
+    const left: string[] = [];
+    let room = MAX_EMBEDDED.together;
     for (const a of copy.assets) {
       if (!a.uri.startsWith('idb://')) continue;
       const blob = await idb.get<Blob>('blobs', a.uri.slice(6));
-      if (blob && blob.size < 64 * 1024 * 1024) a.uri = await blobToDataUrl(blob);
+      if (blob && blob.size <= Math.min(room, MAX_EMBEDDED.each)) {
+        a.uri = await blobToDataUrl(blob);
+        room -= blob.size;
+      } else left.push(a.name);
     }
     const name = `${safeName(project.name)}.nexus`;
     download(new Blob([serializeProject(copy)], { type: 'application/json' }), name);
-    return name;
+    return { name, left };
   }
 
   /* ------------------------------------------------------------ recovery + versions */

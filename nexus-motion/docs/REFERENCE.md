@@ -1188,6 +1188,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Show Motion Paths |  |
 | Zoom Timeline In | `=` |
 | Zoom Timeline Out | `-` |
+| Show Only Animated Properties | `U` |
 | Fit Timeline | `Shift+;` |
 
 ### Code commands

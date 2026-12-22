@@ -177,6 +177,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       cmd('view.timelineZoomIn'),
       cmd('view.timelineZoomOut'),
       cmd('view.timelineFit'),
+      cmd('view.animatedOnly'),
       SEP,
       { label: 'Tools', submenu: [cmd('tool.select'), cmd('tool.hand'), cmd('tool.zoom'), cmd('tool.rotate'), cmd('tool.anchor'), cmd('tool.rect'), cmd('tool.pen'), cmd('tool.text'), cmd('tool.orbit')] },
       SEP,

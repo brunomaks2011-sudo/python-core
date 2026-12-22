@@ -75,6 +75,23 @@ export default {
       near(keys[0].time, 0, 1e-6, 'other keyframe unchanged');
     },
 
+    'shows only animated properties with U': async (app) => {
+      await app.blank({ width: 400, height: 300, fps: 30, duration: 2 });
+      await app.studio((s) => {
+        const moving = s.actions.addLayer('shape', { name: 'moving' });
+        s.actions.addLayer('shape', { name: 'still' });
+        s.actions.toggleStopwatch(moving, 'transform.rotation');
+      });
+      const names = () => app.page.locator('.tl-row.prop[data-prop]').evaluateAll((rows) => rows.map((r) => r.dataset.prop));
+      await app.page.locator('[data-testid=tracks]').hover();
+      await app.page.keyboard.press('u');
+      await app.settle();
+      assert.deepEqual(await names(), ['transform.rotation']);
+      await app.page.keyboard.press('u');
+      await app.settle();
+      assert.deepEqual(await names(), []);
+    },
+
     'edits values and easing in the graph editor': async (app) => {
       await animated(app);
       await app.page.click('[data-testid=graph-toggle]');

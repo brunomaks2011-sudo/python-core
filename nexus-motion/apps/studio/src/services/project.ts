@@ -172,8 +172,16 @@ export const projectService = {
 
   async exportProjectFile(): Promise<void> {
     await plugins.ready();
-    const name = await platform.exportProjectFile(plugins.packed(useDoc.getState().project));
-    if (name) ui.toast(`Exported ${name}`, 'success');
+    const done = await platform.exportProjectFile(plugins.packed(useDoc.getState().project));
+    if (!done) return;
+    const { name, left } = done;
+    if (!left.length) {
+      ui.toast(`Exported ${name}`, 'success');
+      return;
+    }
+    const why = platform.kind === 'web' ? 'They are too large for a project file and stay in this browser. Import them again where you open the project.' : 'They were not found.';
+    ui.log('warn', `Exported ${name} without ${left.join(', ')}. ${why}`, 'project');
+    ui.toast(`Exported ${name} without ${left.length === 1 ? `“${left[0]}”` : `${left.length} files`}`, 'warn', { detail: why, ms: 12_000 });
   },
 
   /** Ask to restore unsaved work after a crash. Returns true when restored. */

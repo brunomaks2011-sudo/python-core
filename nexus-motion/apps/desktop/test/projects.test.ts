@@ -200,11 +200,11 @@ describe('media', () => {
     await writeFile(secret, 'never opened');
     answer = docs;
     const json = projectWith(a, b, a, secret);
-    const dir = await files.collect(json);
-    expect(dir).toBe(join(docs, 'Demo'));
-    expect((await readdir(join(dir!, 'media'))).sort()).toEqual(['pic 2.png', 'pic.png']);
-    expect(uris(await readFile(join(dir!, 'Demo.nexus'), 'utf8'))).toEqual(['./media/pic.png', './media/pic%202.png', './media/pic.png', uriOf(secret)]);
-    expect(await files.collect(json)).toBe(join(docs, 'Demo 2'));
+    const dir = join(docs, 'Demo');
+    expect(await files.collect(json)).toEqual({ name: dir, left: ['secret.png'] });
+    expect((await readdir(join(dir, 'media'))).sort()).toEqual(['pic 2.png', 'pic.png']);
+    expect(uris(await readFile(join(dir, 'Demo.nexus'), 'utf8'))).toEqual(['./media/pic.png', './media/pic%202.png', './media/pic.png', uriOf(secret)]);
+    expect(await files.collect(json)).toMatchObject({ name: join(docs, 'Demo 2') });
     answer = null;
     expect(await files.collect(json)).toBeNull();
   });

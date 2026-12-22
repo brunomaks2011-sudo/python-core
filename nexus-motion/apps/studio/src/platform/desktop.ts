@@ -94,7 +94,7 @@ export class DesktopPlatform implements Platform {
     await this.bridge.invoke('project:forget', id);
   }
 
-  exportProjectFile(project: Project): Promise<string | null> {
+  exportProjectFile(project: Project): Promise<{ name: string; left: string[] } | null> {
     return this.bridge.invoke('project:collect', serializeProject(project));
   }
 

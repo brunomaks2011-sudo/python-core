@@ -85,8 +85,11 @@ export interface Platform {
   /** Open a project file that was dropped on the window or picked with the media importer. */
   readProjectFile(file: File): Promise<OpenedProject>;
   deleteProject(id: string): Promise<void>;
-  /** Web: download the project with its media in one file. Desktop: copy both into a new folder. */
-  exportProjectFile(project: Project): Promise<string | null>;
+  /**
+   * Web: download the project with its media in one file. Desktop: copy both into a new folder.
+   * `left` names the files that could not go along.
+   */
+  exportProjectFile(project: Project): Promise<{ name: string; left: string[] } | null>;
 
   /* crash recovery + versions */
   writeRecovery(project: Project, meta: { id?: string | null; path?: string | null }): Promise<void>;

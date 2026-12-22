@@ -238,6 +238,7 @@ register([
   { id: 'view.motionPaths', label: 'Show Motion Paths', category: 'View', run: () => editor.viewer({ motionPaths: !useEditor.getState().viewer.motionPaths }), checked: () => useEditor.getState().viewer.motionPaths },
   { id: 'view.timelineZoomIn', label: 'Zoom Timeline In', category: 'View', shortcut: '=', run: () => timelineZoom(1.5) },
   { id: 'view.timelineZoomOut', label: 'Zoom Timeline Out', category: 'View', shortcut: '-', run: () => timelineZoom(1 / 1.5) },
+  { id: 'view.animatedOnly', label: 'Show Only Animated Properties', category: 'View', shortcut: 'U', run: () => editor.timeline({ animatedOnly: !useEditor.getState().timeline.animatedOnly }), checked: () => useEditor.getState().timeline.animatedOnly },
   { id: 'view.timelineFit', label: 'Fit Timeline', category: 'View', shortcut: 'Shift+;', run: () => editor.timeline({ pxPerSec: null, scrollX: 0 }) },
 
   // Scripts

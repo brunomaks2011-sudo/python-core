@@ -4,7 +4,19 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildComposition, createLayer, createProject, createScript, declarativeApi, parseShaderParams, type DeclCompositionSpec, type Script } from '@nexus/core';
+import {
+  buildComposition,
+  CompositionEvaluator,
+  createLayer,
+  createProject,
+  createScript,
+  declarativeApi,
+  parseProject,
+  parseShaderParams,
+  serializeProject,
+  type DeclCompositionSpec,
+  type Script,
+} from '@nexus/core';
 import { readManifest, registerPluginTypes } from '../src/plugins';
 import { runScript } from '../src/sandbox/compile';
 import { ExpressionEngine } from '../src/sandbox/expressions';
@@ -60,7 +72,7 @@ function mistakes(typings: string, some: Listing[]): string[] {
 describe('examples in the documentation', () => {
   it('are there, and of kinds that are tested', () => {
     expect(of('scene').length).toBeGreaterThan(10);
-    expect([...new Set(listings.map((l) => l.kind))].filter((k) => !['scene', 'module', 'macro', 'plugin', 'expression', 'composition', 'effect'].includes(k))).toEqual([]);
+    expect([...new Set(listings.map((l) => l.kind))].filter((k) => !['scene', 'module', 'macro', 'plugin', 'expression', 'composition', 'effect', 'project'].includes(k))).toEqual([]);
   });
 
   it('have no mistakes that the code editor would mark', () => {
@@ -157,6 +169,20 @@ describe('examples in the documentation', () => {
       const api = { ...declarativeApi, composition: (s: DeclCompositionSpec) => (spec = s) };
       new Function(...Object.keys(api), l.code)(...Object.values(api));
       expect(buildComposition(spec!).layers.length).toBeGreaterThan(0);
+    });
+  }
+
+  for (const l of of('project')) {
+    it(`${l.at} opens and has everything it says`, () => {
+      const has = (whole: unknown, part: unknown, at: string): void => {
+        if (!part || typeof part !== 'object') expect(whole, at).toBe(part);
+        else for (const [k, v] of Object.entries(part)) has((whole as Record<string, unknown>)[k], v, `${at}.${k}`);
+      };
+      const opened = parseProject(l.code);
+      has(opened, JSON.parse(l.code), 'project');
+      expect(serializeProject(parseProject(serializeProject(opened)))).toBe(serializeProject(opened));
+      const { layers } = opened.compositions[0];
+      expect(new CompositionEvaluator(opened, opened.compositions[0]).renderableLayers(0, new Set())).toHaveLength(layers.length);
     });
   }
 

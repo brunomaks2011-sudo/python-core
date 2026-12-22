@@ -237,7 +237,7 @@ export class ProjectFiles {
   }
 
   /** Copy the project and all of its media into one new folder. */
-  async collect(json: string): Promise<string | null> {
+  async collect(json: string): Promise<{ name: string; left: string[] } | null> {
     const data = readData(json);
     const parent = await this.opts.dialogs.folder({ title: 'Choose where to put the project folder', button: 'Collect here', path: await this.lastFolder() });
     if (!parent) return null;
@@ -246,9 +246,14 @@ export class ProjectFiles {
     const media = join(dir, 'media');
     await mkdir(media, { recursive: true });
     const copies = new Map<string, string>();
+    const left: string[] = [];
     for (const a of assetsOf(data)) {
+      if (typeof a.uri === 'string' && a.uri.startsWith('data:')) continue;
       const from = filePath(a.uri);
-      if (!from || !this.opts.access.mayShow(from) || !(await exists(from))) continue;
+      if (!from || !this.opts.access.mayShow(from) || !(await exists(from))) {
+        left.push(a.name || fileNameOf(String(a.uri)));
+        continue;
+      }
       let to = copies.get(from);
       if (!to) {
         const used = new Set(copies.values());
@@ -259,7 +264,7 @@ export class ProjectFiles {
       a.uri = relativeReference(to, dir)!;
     }
     await writeAtomic(join(dir, `${name}.nexus`), `${JSON.stringify(data, null, 2)}\n`);
-    return dir;
+    return { name: dir, left };
   }
 
   /* ------------------------------------------------------------ media */

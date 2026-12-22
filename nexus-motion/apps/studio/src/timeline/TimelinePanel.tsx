@@ -63,7 +63,6 @@ function Timeline({ comp }: { comp: Composition }) {
   const selection = useEditor((s) => s.selection);
   const time = useEditor((s) => s.times[comp.id] ?? 0);
   const [filter, setFilter] = useState('');
-  const [animatedOnly, setAnimatedOnly] = useState(false);
   const [leftW, setLeftW] = useState(340);
   const root = useRef<HTMLDivElement>(null);
   const trackHost = useRef<HTMLDivElement>(null);
@@ -79,8 +78,8 @@ function Timeline({ comp }: { comp: Composition }) {
   const [, setPeaksTick] = useState(0);
 
   const rows = useMemo(
-    () => buildRows(comp, { expanded: tl.expanded, groups: tl.groups, hideShy: tl.hideShy, animatedOnly, filter }),
-    [comp, tl.expanded, tl.groups, tl.hideShy, animatedOnly, filter],
+    () => buildRows(comp, { expanded: tl.expanded, groups: tl.groups, hideShy: tl.hideShy, animatedOnly: tl.animatedOnly, filter }),
+    [comp, tl.expanded, tl.groups, tl.hideShy, tl.animatedOnly, filter],
   );
 
   const trackW = size[0];
@@ -549,7 +548,7 @@ function Timeline({ comp }: { comp: Composition }) {
             <Search />
             <input className="input" placeholder="Filter layers" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ height: 22 }} />
           </div>
-          <button className={`icon-btn${animatedOnly ? ' on' : ''}`} title="Reveal animated properties (U)" onClick={() => setAnimatedOnly(!animatedOnly)}>
+          <button className={`icon-btn${tl.animatedOnly ? ' on' : ''}`} title="Show only animated properties (U)" onClick={() => run('view.animatedOnly')}>
             <AnimIcon />
           </button>
           <button className={`icon-btn${tl.hideShy ? ' on' : ''}`} title="Hide shy layers" onClick={() => editor.timeline({ hideShy: !tl.hideShy })}>
