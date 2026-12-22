@@ -70,7 +70,7 @@ export default definePlugin({
               ...(params.outline ? { strokeEnabled: true, stroke: "#000000", strokeWidth: fontSize * 0.14 } : {}),
             }),
           );
-        comp.group("Subtitles", layers);
+        comp.group("Subtitles", layers).collapsed = true;
         return `${layers.length} subtitles from ${file.name}`;
       },
     },

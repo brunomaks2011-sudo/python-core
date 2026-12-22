@@ -113,6 +113,12 @@ class MacroLayer extends LayerHandle {
   set shy(v: boolean) {
     this.layer.shy = !!v;
   }
+  get collapsed(): boolean {
+    return !!this.layer.collapsed;
+  }
+  set collapsed(v: boolean) {
+    this.layer.collapsed = !!v;
+  }
   get blendMode(): string {
     return this.layer.blendMode;
   }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { near, nearAll } from '../lib.mjs';
 
 async function box(app, props = {}) {
   await app.blank();
@@ -39,6 +40,114 @@ export default {
         await app.studio((s) => s.run('edit.undo'));
       }
       assert.deepEqual(bad, []);
+    },
+
+    'effects stay in place when a layer is partly outside or turned': async (app) => {
+      await app.blank({ width: 480, height: 270 });
+      // a picture with something different everywhere
+      await app.studio((s) => {
+        s.actions.addLayer('shape', { name: 'Box', transform: { position: [240, 135] }, props: { shape: 'rect', size: [200, 120], fillType: 'linear', gradientCount: 3, fill: '#ff3010', fill2: '#20e060', fill3: '#2040ff', gradientAngle: 30 } });
+      });
+      const points = [[-80, -40], [-30, 20], [10, -50], [45, 30], [90, 5]];
+      const look = (x, y, turn = 0) =>
+        app
+          .studio((s, [px, py, r]) => {
+            const { id } = s.editor.comp().layers[0];
+            s.actions.setProp([id], 'transform.position', [px, py]);
+            s.actions.setProp([id], 'transform.rotation', r);
+          }, [x, y, turn])
+          .then(() => app.sample(points.map(([dx, dy]) => (turn === 90 ? [x - dy - 1, y + dx] : [x + dx, y + dy]))));
+      const types = ['waveWarp', 'twirl', 'bulge', 'halftone', 'pixelate', 'kaleidoscope', 'turbulentDisplace', 'vignette', 'linearWipe', 'gradientOverlay', 'crt', 'lightRays'];
+      for (const type of types) {
+        await app.studio((s, t) => s.actions.addEffect(t, [s.editor.comp().layers[0].id]), type);
+        const whole = await look(240, 135);
+        const seen = points.map(([dx, dy]) => 40 + dx > 1 && 20 + dy > 1);
+        const cut = await look(40, 20);
+        const turned = await look(240, 135, 90);
+        points.forEach((p, i) => {
+          if (seen[i]) nearAll(cut[i], whole[i], 3, `${type} at ${p}, partly outside`);
+          nearAll(turned[i], whole[i], 3, `${type} at ${p}, turned`);
+        });
+        await app.studio((s) => s.actions.removeEffect(s.editor.comp().layers[0].id, s.editor.comp().layers[0].effects[0].id));
+      }
+    },
+
+    'adjustment layers leave no gaps at the edges of the picture': async (app) => {
+      await app.blank({ width: 480, height: 270 });
+      await app.studio((s) => {
+        s.actions.addLayer('solid', { name: 'Back', props: { color: '#ffffff' } });
+        s.actions.addLayer('adjustment', { name: 'All' });
+      });
+      const edge = [[0, 0], [240, 0], [479, 0], [479, 135], [479, 269], [0, 135], [0, 269]];
+      for (const type of ['blur', 'directionalBlur', 'radialBlur', 'zoomBlur', 'tiltShift', 'waveWarp', 'turbulentDisplace']) {
+        await app.studio((s, t) => s.actions.addEffect(t, [s.editor.comp().layers[0].id]), type);
+        const px = await app.sample(edge);
+        px.forEach((p, i) => near(p[0], 255, 2, `${type} at ${edge[i]}`));
+        await app.studio((s) => s.actions.removeEffect(s.editor.comp().layers[0].id, s.editor.comp().layers[0].effects[0].id));
+      }
+    },
+
+    'edge pixels are repeated when asked for, and shapes with effects stay smooth': async (app) => {
+      await app.blank({ width: 480, height: 270 });
+      await app.studio((s) => {
+        s.actions.addLayer('solid', { name: 'Back', props: { color: '#ffffff' } });
+        s.actions.addEffect('blur', [s.editor.comp().layers[0].id]);
+      });
+      const set = (key, v) => app.studio((s, [k, value]) => s.actions.setProp([s.editor.comp().layers[0].id], `effects.${s.editor.comp().layers[0].effects[0].id}.${k}`, value), [key, v]);
+      await set('amount', 40);
+      const corner = async () => (await app.sample([[0, 0]]))[0][0];
+      assert.ok((await corner()) < 150, 'a blur thins out at the edge of its layer');
+      await set('repeatEdges', true);
+      near(await corner(), 255, 2, 'closed');
+
+      // a slanted edge has pixels in between, with and without an effect
+      await app.studio((s) => {
+        s.actions.deleteLayers([s.editor.comp().layers[0].id]);
+        s.actions.addLayer('shape', { name: 'Slanted', transform: { position: [240, 135], rotation: 11 }, props: { shape: 'rect', size: [200, 100], fill: '#ffffff' } });
+      });
+      const between = async () => {
+        const row = await app.sample(Array.from({ length: 200 }, (_, i) => [140 + i, 90]));
+        return row.filter(([r]) => r > 30 && r < 225).length;
+      };
+      const plain = await between();
+      assert.ok(plain >= 2, `${plain} pixels between dark and light`);
+      await app.studio((s) => s.actions.addEffect('hueSaturation', [s.editor.comp().layers[0].id]));
+      assert.ok((await between()) >= plain - 1, 'as smooth with an effect');
+    },
+
+    'gradients fill shapes in any direction, and cover text': async (app) => {
+      await app.blank({ width: 480, height: 270 });
+      await app.studio((s) =>
+        s.actions.addLayer('shape', { name: 'Box', transform: { position: [240, 135] }, props: { shape: 'rect', size: [200, 100], fillType: 'linear', gradientCount: 3, fill: '#ff0000', fill2: '#00ff00', fill3: '#0000ff' } }),
+      );
+      const set = (key, v) => app.studio((s, [k, value]) => s.actions.setProp([s.editor.comp().layers[0].id], k, value), [key, v]);
+      const [left, right, top, bottom, middle] = [[142, 135], [337, 135], [240, 86], [240, 183], [240, 135]];
+      const colors = async (...at) => (await app.sample(at)).map(([r, g, b]) => (r > 200 ? 'red' : g > 200 ? 'green' : b > 200 ? 'blue' : `${[r, g, b]}`)).join(' ');
+      assert.equal(await colors(left, middle, right), 'red green blue');
+      await set('props.gradientAngle', 180);
+      assert.equal(await colors(left, middle, right), 'blue green red');
+      await set('props.gradientAngle', -90);
+      assert.equal(await colors(bottom, middle, top), 'red green blue');
+      await set('props.gradientAngle', -45); // from the lower left to the upper right
+      assert.equal(await colors([142, 183], middle, [337, 86]), 'red green blue');
+      await set('props.gradientOffset', 1);
+      assert.equal(await colors([142, 183], middle, [337, 86]), 'blue green red');
+      await set('props.fillType', 'radial');
+      await set('props.gradientOffset', 0);
+      assert.equal(await colors(middle, [289, 135], right), 'red green blue');
+
+      await app.studio((s) => {
+        s.actions.deleteLayers([s.editor.comp().layers[0].id]);
+        s.actions.addLayer('text', { name: 'Text', transform: { position: [240, 135] }, props: { text: 'HHHHHH', fontSize: 90, fill: '#ffffff' } });
+        s.actions.addEffect('gradientOverlay', [s.editor.comp().layers[0].id]);
+      });
+      const bright = async (x0, x1) => {
+        const px = (await app.sample(Array.from({ length: 60 }, (_, i) => [x0 + ((x1 - x0) * i) / 60, 135]))).filter(([r, g, b]) => r + g + b > 200);
+        assert.ok(px.length, `letters between ${x0} and ${x1}`);
+        return px[0];
+      };
+      const [a, b] = [await bright(20, 110), await bright(380, 460)];
+      assert.ok(a[1] > b[1] + 60, `from cyan to violet (${a} to ${b})`);
     },
 
     'compiles a custom shader live and reports its errors': async (app) => {

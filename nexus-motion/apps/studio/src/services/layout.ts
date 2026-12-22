@@ -90,4 +90,8 @@ export const layout = {
   isOpen(id: string): boolean {
     return !!api?.getPanel(id);
   },
+  /** Can it be seen right now, or is it closed or behind another tab? */
+  isVisible(id: string): boolean {
+    return !!api?.getPanel(id)?.api.isVisible;
+  },
 };

@@ -56,6 +56,43 @@ describe('scene API', () => {
     expect(comp.layers).toHaveLength(0);
   });
 
+  it('fills shapes with gradients that fit, or that go from one point to another', async () => {
+    const { out, logs } = await run(`
+      const five = ["#f00", "#0f0", "#00f", "#fff", "#000"];
+      scene.create("rect", { name: "list", gradient: five });
+      scene.create("circle", { name: "set", gradient: { type: "radial", from: "white", to: "transparent", offset: 0.5 } });
+      scene.create("rect", { name: "points", gradient: { colors: ["#f00", "#00f"], angle: 30, start: [-50, 10] } });
+      const none = scene.create("rect", { name: "none", color: "#123456", gradient: ["#f00", "#00f"] });
+      none.set({ gradient: false });
+      scene.create("rect", { name: "many", gradient: ["#000000", "#ffffff", "#000000", "#ffffff", "#000000", "#ffffff", "#000000", "#ffffff", "#000000"] });
+    `);
+    const props = (name: string) => Object.fromEntries(Object.entries(out.layers.find((l) => l.name === name)!.props).map(([k, p]) => [k, p.value]));
+    expect(props('list')).toMatchObject({ fillType: 'linear', gradientCount: 5, fill: '#ff0000', fill2: '#00ff00', fill3: '#0000ff', fill4: '#ffffff', fill5: '#000000', gradientFit: true });
+    expect(props('set')).toMatchObject({ fillType: 'radial', gradientCount: 2, fill: '#ffffff', fill2: '#00000000', gradientOffset: 0.5, gradientFit: true });
+    // a line through the middle, as only its start is given
+    expect(props('points')).toMatchObject({ gradientAngle: 30, gradientFit: false, gradientStart: [-50, 10], gradientEnd: [50, -10] });
+    expect(props('none').fillType).toBe('solid');
+    // every second colour of nine
+    expect(props('many')).toMatchObject({ gradientCount: 5, fill: '#000000', fill2: '#000000', fill5: '#000000' });
+    expect(logs).toEqual([expect.stringMatching(/warn:.*up to 5 colors.*9 of "many"/)]);
+  });
+
+  it('covers text, pictures and groups with gradients by an effect', async () => {
+    const { out, logs } = await run(`
+      const title = scene.create("text", { text: "Hi", gradient: ["#f00", "#00f"] });
+      title.set({ gradient: { colors: ["#fff", "#888", "#000"], angle: 90 } });
+      const solid = scene.create("solid", { name: "bg", gradient: ["#111", "#222"] });
+      solid.set({ gradient: false });
+      scene.group("all", [title], { gradient: { type: "radial", colors: ["#fff", "#000"], start: [0, 0] } });
+      scene.create("camera", { gradient: ["#f00", "#00f"] });
+    `);
+    const fx = (type: string) => out.layers.find((l) => l.type === type)!.effects.map((e) => ({ type: e.type, name: e.name, ...Object.fromEntries(Object.entries(e.params).map(([k, p]) => [k, p.value])) }));
+    expect(fx('text')).toEqual([expect.objectContaining({ type: 'gradientOverlay', name: 'Gradient', kind: 'linear', count: 3, color1: '#ffffff', color3: '#000000', angle: 90 })]);
+    expect(fx('solid')).toEqual([]);
+    expect(fx('group')).toEqual([expect.objectContaining({ kind: 'radial', count: 2 })]);
+    expect(logs).toEqual([expect.stringMatching(/warn:all: start and end/), expect.stringMatching(/warn:camera layers cannot have a gradient/)]);
+  });
+
   it('composes x/y and vector components animated together', async () => {
     const { out } = await run(`
       const a = scene.create("rect", { x: 100, y: 100 });

@@ -246,6 +246,41 @@ void main() {
   finalColor = vec4(mix(src.rgb, uColor * src.a, uAlpha), src.a);
 }`,
 
+  gradientOverlay: `${H}
+${NOISE_GLSL}
+uniform vec4 uColor1;
+uniform vec4 uColor2;
+uniform vec4 uColor3;
+uniform vec4 uColor4;
+uniform vec4 uColor5;
+uniform float uCount;
+uniform float uRadial;
+uniform float uAngle;
+uniform float uOffset;
+uniform float uScale;
+uniform vec2 uCenter;
+uniform float uMix;
+vec4 stop(int i) {
+  vec4 c = i <= 0 ? uColor1 : i == 1 ? uColor2 : i == 2 ? uColor3 : i == 3 ? uColor4 : uColor5;
+  return vec4(c.rgb * c.a, c.a);
+}
+void main() {
+  vec4 src = nxSample(vTextureCoord);
+  if (src.a <= 0.0) { finalColor = src; return; }
+  vec2 size = nxSize();
+  vec2 p = (nxLocal() - uCenter) * size;
+  vec2 dir = vec2(cos(uAngle), sin(uAngle));
+  float t = uRadial > 0.5
+    ? length(p) / (0.5 * max(size.x, size.y) * uScale)
+    : dot(p, dir) / (dot(size, abs(dir)) * uScale) + 0.5;
+  t = nxMirrored(vec2(clamp(t, 0.0, 1.0) - uOffset, 0.0)).x * (uCount - 1.0);
+  int i = int(min(floor(t), uCount - 2.0));
+  vec4 c = mix(stop(i), stop(i + 1), t - float(i)) * uMix;
+  // less than one step of a colour, so that slow gradients show no bands
+  float grain = (nxHash12(floor(nxPixel())) - 0.5) / 255.0;
+  finalColor = vec4(clamp(src.rgb * (1.0 - c.a) + (c.rgb + grain) * src.a, 0.0, src.a), src.a);
+}`,
+
   gradientMap: `${H}
 uniform vec3 uShadows;
 uniform vec3 uMidtones;

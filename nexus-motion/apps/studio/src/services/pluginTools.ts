@@ -47,10 +47,34 @@ export function findTool(ref: ToolRef): Tool | undefined {
   return allTools(ref.kind).find((t) => t.plugin === ref.plugin && t.key === ref.key);
 }
 
-/** Tools that open files with this name. */
-export function toolsFor(fileName: string): Tool[] {
-  const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
-  return allTools('commands').filter((t) => t.tool.file?.includes(extension));
+const extensionOf = (fileName: string) => fileName.split('.').pop()?.toLowerCase() ?? '';
+
+/** Commands of a plugin that open files of a type. */
+const openers = (m: PluginManifest, extension: string) => m.commands.filter((t) => t.file?.includes(extension));
+
+/** The types of files that plugins open, also those that come with the app and were not added yet. */
+export async function toolFileTypes(): Promise<string[]> {
+  const manifests = [...usePlugins.getState().active, ...(await bundledPlugins().catch(() => []))].map((p) => p.manifest);
+  return [...new Set(manifests.flatMap((m) => m.commands.flatMap((t) => t.file ?? [])))];
+}
+
+/** Open a file with the plugin that knows its type. False when there is none. */
+export async function openWithTool(file: File): Promise<boolean> {
+  const extension = extensionOf(file.name);
+  const installed = allTools('commands').find((t) => t.tool.file?.includes(extension));
+  if (installed) {
+    await startTool(installed, file);
+    return true;
+  }
+  const known = usePlugins.getState().copies.map((c) => c.manifest?.id);
+  const other = (await bundledPlugins().catch(() => [])).find((p) => openers(p.manifest, extension).length && !known.includes(p.manifest.id));
+  if (!other) return false;
+  const m = other.manifest;
+  if (!(await ui.confirm(`Add ${m.name}?`, `${file.name} is opened by the plugin ${m.name}, which comes with NEXUS MOTION. It adds ${contents(m)}.`, { confirmLabel: 'Add and Open' }))) return true;
+  await plugins.install(other.source, m);
+  scripts.runScenesWith([m.id]);
+  await startTool({ plugin: m.id, kind: 'commands', key: openers(m, extension)[0].key }, file);
+  return true;
 }
 
 /** Id of the command that starts a tool. */
@@ -190,7 +214,7 @@ export async function installPlugin(source: PluginSource, name: string): Promise
 async function keep(source: PluginSource, m: PluginManifest): Promise<void> {
   await plugins.install(source, m);
   scripts.runScenesWith([m.id]);
-  ui.toast(`${m.name} is installed`, 'success', { detail: `It adds ${contents(m)}.`, action: { label: 'Show', run: () => layout.show('plugins') } });
+  ui.toast(`${m.name} is installed`, 'success', { detail: `It adds ${contents(m)}.`, action: layout.isVisible('plugins') ? undefined : { label: 'Show', run: () => layout.show('plugins') } });
 }
 
 /** Install from files, chosen here unless they were dropped on the window. */

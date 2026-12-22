@@ -5,12 +5,12 @@ import { platform } from '../platform';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { ui } from '../state/ui';
-import { allTools, installPluginFiles, isCodeFile, startTool, toolsFor } from './pluginTools';
+import { installPluginFiles, isCodeFile, openWithTool, toolFileTypes } from './pluginTools';
 
 const ACCEPTED = 'image/*,video/*,audio/*,.glb,.gltf,.ttf,.otf,.woff,.woff2,.nexus,.js,.mjs,.ts';
 
-/** What can be imported, including the files that tools of plugins open. */
-export const importAccept = () => [ACCEPTED, ...new Set(allTools('commands').flatMap((t) => (t.tool.file ?? []).map((x) => `.${x}`)))].join(',');
+/** What can be imported, including the files that plugins open. */
+const importAccept = async () => [ACCEPTED, ...(await toolFileTypes()).map((x) => `.${x}`)].join(',');
 
 export function kindOf(name: string, mime: string): AssetKind {
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
@@ -127,13 +127,6 @@ async function openCode(file: File): Promise<boolean> {
   return true;
 }
 
-/** Files that a plugin opens, such as subtitles or data. */
-async function openWithTool(file: File): Promise<boolean> {
-  const [tool] = toolsFor(file.name);
-  if (tool) await startTool(tool, file);
-  return !!tool;
-}
-
 /** Import files into the project. Returns the new asset ids. A .nexus file is opened instead. */
 export async function importFiles(files: File[]): Promise<string[]> {
   const projectFile = files.find((f) => /\.nexus$/i.test(f.name));
@@ -173,7 +166,7 @@ const ACCEPT: Partial<Record<AssetKind, string>> = { image: 'image/*', video: 'v
 export async function replaceMedia(id: string): Promise<boolean> {
   const asset = doc.project.assets.find((a) => a.id === id);
   if (!asset) return false;
-  const [file] = await platform.pickFiles(ACCEPT[asset.kind] ?? importAccept(), false);
+  const [file] = await platform.pickFiles(ACCEPT[asset.kind] ?? (await importAccept()), false);
   if (!file) return false;
   if (kindOf(file.name, file.type) !== asset.kind) {
     ui.toast(`${file.name} cannot replace ${asset.name}`, 'warn', { detail: `Choose another ${asset.kind} file.` });
@@ -211,6 +204,6 @@ export async function addGeneratedAsset(name: string, data: Blob, mime: string, 
 }
 
 export async function pickAndImport(): Promise<string[]> {
-  const files = await platform.pickFiles(importAccept(), true);
+  const files = await platform.pickFiles(await importAccept(), true);
   return files.length ? importFiles(files) : [];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatColor, isColorString, normalizeColor, parseColor } from '../src';
+import { formatColor, isColorString, lerpColor, normalizeColor, parseColor } from '../src';
 
 describe('colours', () => {
   it.each([
@@ -15,6 +15,14 @@ describe('colours', () => {
   it.each(['', '#', '#12', '#12345', '#ggg', 'redd', 'rgb(1, 2)', 'rgb(1 2 3 4 5)', 'rgb(a, b, c)', 'hsl()', 'url(#a)', 'toString', '__proto__'])('knows that %j is none', (css) => {
     expect(isColorString(css)).toBe(false);
     expect(formatColor(parseColor(css))).toBe('#000000');
+  });
+
+  it('fades into "transparent" without getting dark, and mixes the rest evenly', () => {
+    expect(lerpColor('#ffcc00', 'transparent', 0.5)).toBe('#ffcc0080');
+    expect(lerpColor('transparent', '#ffcc00', 0.25)).toBe('#ffcc0040');
+    expect(lerpColor('#000000', '#ffffff', 0.5)).toBe('#808080');
+    expect(lerpColor('#ff000080', '#0000ff80', 0.5)).toBe('#80008080');
+    expect([0, 1].map((t) => lerpColor('#ff0000', '#0000ff00', t))).toEqual(['#ff0000', '#0000ff00']);
   });
 
   it('hands out copies, so nobody can change a cached colour', () => {

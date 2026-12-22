@@ -7,6 +7,7 @@ export * as Mat from './math/matrix';
 export type { Mat2D } from './math/matrix';
 export * from './math/color';
 export * from './math/bezier';
+export * from './math/gradient';
 export * from './math/path';
 export * from './math/random';
 export * from './math/noise';

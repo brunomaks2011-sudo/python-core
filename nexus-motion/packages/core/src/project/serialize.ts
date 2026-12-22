@@ -8,6 +8,7 @@
 import { createComposition, createTransform } from '../model/factory';
 import { uid, nowIso } from '../model/ids';
 import { normalizeGroups } from './hierarchy';
+import { effectParamDescriptors } from '../registry/effects';
 import { getLayerType } from '../registry/layerTypes';
 import { PROJECT_FORMAT, PROJECT_VERSION, type AIProjectConfig, type AnimProp, type Composition, type CarriedPlugin, type Layer, type Project } from '../model/types';
 
@@ -88,6 +89,7 @@ function repairLayer(l: Record<string, unknown>, comp: Composition): Layer {
     e.id ||= uid('fx');
     e.enabled ??= true;
     e.params = isObj(e.params) ? e.params : {};
+    for (const d of effectParamDescriptors(e)) e.params[d.key] = repairAnim(e.params[d.key], d.default);
   }
   for (const m of layer.masks) {
     m.id ||= uid('mask');

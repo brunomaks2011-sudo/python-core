@@ -105,15 +105,18 @@ export function colorAlpha(input: string): number {
   return parseColor(input)[3];
 }
 
+/**
+ * From one colour to another. The less a colour shows, the less it counts: like in CSS, a colour
+ * that turns "transparent" (which is a clear black) gets clear and not dark.
+ */
+export function mixColors(a: RGBA, b: RGBA, t: number): RGBA {
+  const alpha = a[3] + (b[3] - a[3]) * t;
+  const k = alpha > 0 ? (b[3] * t) / alpha : t;
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, alpha];
+}
+
 export function lerpColor(a: string, b: string, t: number): ColorString {
-  const ca = parseColor(a);
-  const cb = parseColor(b);
-  return formatColor([
-    ca[0] + (cb[0] - ca[0]) * t,
-    ca[1] + (cb[1] - ca[1]) * t,
-    ca[2] + (cb[2] - ca[2]) * t,
-    ca[3] + (cb[3] - ca[3]) * t,
-  ]);
+  return formatColor(mixColors(parseColor(a), parseColor(b), t));
 }
 
 export function hslToRgb(h: number, s: number, l: number): [number, number, number] {

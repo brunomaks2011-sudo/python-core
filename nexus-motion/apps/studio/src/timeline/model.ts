@@ -1,5 +1,5 @@
 /** Timeline row model: which rows are visible, and mapping between time and pixels. */
-import { isAnimated, hasExpression, listLayerProps, withMembers, type AnimProp, type Composition, type Layer, type PropEntry, type PropValue, type PropertyDescriptor } from '@nexus/core';
+import { isAnimated, hasExpression, shownLayerProps, withMembers, type AnimProp, type Composition, type Layer, type PropEntry, type PropertyDescriptor } from '@nexus/core';
 
 export const ROW_H = 24;
 
@@ -18,17 +18,6 @@ export interface RowOptions {
 
 /** Twirling a group open shows its members; this key in `groups` tells whether its own properties show too. */
 export const ownProps = (groupId: string) => `${groupId}|own`;
-
-function visibleEntries(layer: Layer): PropEntry[] {
-  const values: Record<string, PropValue> = {};
-  for (const [k, p] of Object.entries(layer.props)) values[k] = p.value;
-  return listLayerProps(layer).filter((e) => {
-    if (e.descriptor.hidden) return false;
-    if (e.descriptor.type === 'code') return false;
-    if (e.path.startsWith('props.') && e.descriptor.showIf && !e.descriptor.showIf(values)) return false;
-    return true;
-  });
-}
 
 export function buildRows(comp: Composition, o: RowOptions): Row[] {
   const rows: Row[] = [];
@@ -63,7 +52,7 @@ export function buildRows(comp: Composition, o: RowOptions): Row[] {
     rows.push({ kind: 'layer', key: layer.id, layer, depth, index });
     const open = o.animatedOnly || (layer.type === 'group' ? !!o.groups[ownProps(layer.id)] : !!o.expanded[layer.id]);
     if (!open) return;
-    let entries = visibleEntries(layer);
+    let entries = shownLayerProps(layer).filter((e) => e.descriptor.type !== 'code');
     if (o.animatedOnly) entries = entries.filter((e) => isAnimated(e.prop) || hasExpression(e.prop));
     const groups = new Map<string, PropEntry[]>();
     for (const e of entries) {

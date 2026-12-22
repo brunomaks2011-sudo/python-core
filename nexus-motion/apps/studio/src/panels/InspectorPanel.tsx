@@ -16,7 +16,7 @@ import {
   findComposition,
   findLayer,
   layerTypeRegistry,
-  listLayerProps,
+  shownLayerProps,
   slideLayer,
   type BlendMode,
   type Composition,
@@ -26,7 +26,6 @@ import {
   type MatteMode,
   type Project,
   type PropEntry,
-  type PropValue,
 } from '@nexus/core';
 import type { Draft } from 'immer';
 import { ParentSelect } from '../components/ParentSelect';
@@ -62,19 +61,9 @@ export function InspectorPanel() {
 
 /* ================================================================== layer */
 
-function visible(layer: Layer, e: PropEntry): boolean {
-  if (e.descriptor.hidden) return false;
-  if (e.path.startsWith('props.') && e.descriptor.showIf) {
-    const values: Record<string, PropValue> = {};
-    for (const [k, p] of Object.entries(layer.props)) values[k] = p.value;
-    return e.descriptor.showIf(values);
-  }
-  return true;
-}
-
 function LayerInspector({ comp, layer, count, others }: { comp: Composition; layer: Layer; count: number; others: string[] }) {
   const ids = [layer.id, ...others];
-  const entries = useMemo(() => listLayerProps(layer).filter((e) => visible(layer, e)), [layer]);
+  const entries = useMemo(() => shownLayerProps(layer), [layer]);
   const desc = layerTypeRegistry.get(layer.type);
   const Icon = LAYER_ICONS[layer.type];
   const transform = entries.filter((e) => e.path.startsWith('transform.'));
@@ -334,7 +323,7 @@ export function effectMenuItems(onPick: (type: string) => void): MenuItem[] {
 
 function EffectsSection({ layer }: { layer: Layer }) {
   const plugins = usePlugins((s) => s.version);
-  const entries = useMemo(() => listLayerProps(layer), [layer, plugins]);
+  const entries = useMemo(() => shownLayerProps(layer), [layer, plugins]);
   const selectedEffect = useEditor((s) => s.selection.effect);
   return (
     <Section
@@ -493,7 +482,7 @@ function MasksSection({ layer }: { layer: Layer }) {
 /* ================================================================== 3D objects */
 
 function ObjectsSection({ layer }: { layer: Layer }) {
-  const entries = useMemo(() => listLayerProps(layer), [layer]);
+  const entries = useMemo(() => shownLayerProps(layer), [layer]);
   const selectedObject = useEditor((s) => s.selection.object);
   const project = useDoc((s) => s.project);
   const objects = layer.objects ?? [];

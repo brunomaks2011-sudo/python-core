@@ -1,6 +1,7 @@
 /**
  * Built-in layer types and their properties.
  */
+import { MAX_GRADIENT_COLORS } from '../math/gradient';
 import { parseShaderParams } from '../shaders/annotations';
 import type { Layer, PropValue } from '../model/types';
 import { layerTypeRegistry, P, type LayerTypeDescriptor, type PropertyDescriptor } from './descriptors';
@@ -21,6 +22,7 @@ export const TRANSFORM_PROPS: PropertyDescriptor[] = [
 const isShape = (...kinds: string[]) => (v: Record<string, PropValue>) => kinds.includes(String(v.shape));
 const on = (key: string) => (v: Record<string, PropValue>) => !!v[key];
 const fillGradient = (v: Record<string, PropValue>) => !!v.fillEnabled && v.fillType !== 'solid';
+const fillColors = (n: number) => (v: Record<string, PropValue>) => fillGradient(v) && Number(v.gradientCount ?? 2) >= n;
 
 const SHAPE_PROPS: PropertyDescriptor[] = [
   P.enum('shape', 'Shape', 'rectangle', ['rectangle', 'ellipse', 'polygon', 'star', 'path'], { group: 'Geometry' }),
@@ -40,10 +42,17 @@ const SHAPE_PROPS: PropertyDescriptor[] = [
   },
   P.bool('fillEnabled', 'Fill', true, { group: 'Fill' }),
   P.enum('fillType', 'Fill Type', 'solid', [['solid', 'Solid'], ['linear', 'Linear Gradient'], ['radial', 'Radial Gradient']], { group: 'Fill', showIf: on('fillEnabled') }),
+  P.num('gradientCount', 'Colors', 2, { min: 2, max: MAX_GRADIENT_COLORS, step: 1, animatable: false, group: 'Fill', showIf: fillGradient, description: 'How many colors the gradient has. They are evenly spread.' }),
   P.color('fill', 'Fill Color', '#00E5FF', { group: 'Fill', showIf: on('fillEnabled') }),
-  P.color('fill2', 'Gradient End', '#7C4DFF', { group: 'Fill', showIf: fillGradient }),
-  P.vec2('gradientStart', 'Gradient Start', [-120, 0], { unit: 'px', group: 'Fill', showIf: fillGradient }),
-  P.vec2('gradientEnd', 'Gradient End Point', [120, 0], { unit: 'px', group: 'Fill', showIf: fillGradient }),
+  P.color('fill2', 'Color 2', '#7C4DFF', { group: 'Fill', showIf: fillGradient }),
+  P.color('fill3', 'Color 3', '#FF4FA3', { group: 'Fill', showIf: fillColors(3) }),
+  P.color('fill4', 'Color 4', '#FFB547', { group: 'Fill', showIf: fillColors(4) }),
+  P.color('fill5', 'Color 5', '#FFF3C4', { group: 'Fill', showIf: fillColors(5) }),
+  P.angle('gradientAngle', 'Gradient Angle', 0, { group: 'Fill', showIf: (v) => fillGradient(v) && v.fillType === 'linear' && v.gradientFit !== false, description: '0 runs to the right, 90 down.' }),
+  P.pct('gradientOffset', 'Gradient Offset', 0, { min: -100, max: 100, group: 'Fill', showIf: fillGradient, description: 'Moves the colors along. 200 % is a full round.' }),
+  P.bool('gradientFit', 'Fit to Shape', true, { group: 'Fill', showIf: fillGradient }),
+  P.vec2('gradientStart', 'Gradient Start', [-120, 0], { unit: 'px', group: 'Fill', showIf: (v) => fillGradient(v) && v.gradientFit === false }),
+  P.vec2('gradientEnd', 'Gradient End', [120, 0], { unit: 'px', group: 'Fill', showIf: (v) => fillGradient(v) && v.gradientFit === false }),
   P.pct('fillOpacity', 'Fill Opacity', 1, { group: 'Fill', showIf: on('fillEnabled') }),
   P.bool('strokeEnabled', 'Stroke', false, { group: 'Stroke' }),
   P.color('stroke', 'Stroke Color', '#FFFFFF', { group: 'Stroke', showIf: on('strokeEnabled') }),

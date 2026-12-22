@@ -199,7 +199,25 @@ interface CommonCreateProps {
   motionBlur?: boolean;
   visible?: boolean;
   label?: string;
+  /** Groups: show one row in the timeline, not the members. */
+  collapsed?: boolean;
   matte?: LayerHandle | { layer: LayerHandle | string; mode?: MatteMode };
+  /** Two to five colors that are evenly spread: a list of them, or settings. false takes the gradient away. */
+  gradient?: readonly ColorLike[] | Gradient | false;
+}
+interface Gradient {
+  type?: "linear" | "radial" | (string & {});
+  colors?: readonly ColorLike[];
+  /** Two colors, instead of the list. */
+  from?: ColorLike;
+  to?: ColorLike;
+  /** Direction of a linear gradient in degrees: 0 runs to the right, 90 down. */
+  angle?: number;
+  /** Moves the colors along; 2 is a full round. To animate it: gradientOffset of a shape, or offset of effect("gradientOverlay"). */
+  offset?: number;
+  /** Shapes only: where it starts and ends, in pixels from the middle of the layer. Without them it fits the shape. */
+  start?: Vec2Like;
+  end?: Vec2Like;
 }
 type MatteMode = "alpha" | "alphaInverted" | "luma" | "lumaInverted";
 
@@ -222,7 +240,6 @@ interface ShapeProps extends PaintProps {
   closed?: boolean;
   /** SVG path data, e.g. "M0 0 L100 0 L50 80 Z". */
   d?: string;
-  gradient?: { type?: "linear" | "radial" | (string & {}); colors?: readonly ColorLike[]; from?: ColorLike; to?: ColorLike; start?: Vec2Like; end?: Vec2Like };
 }
 /** What A offers, as B describes it where both do. */
 type With<A, B> = Omit<A, keyof B> & B;
@@ -452,6 +469,8 @@ declare class MacroLayer extends LayerHandle {
   locked: boolean;
   solo: boolean;
   shy: boolean;
+  /** Groups: only one row in the timeline. */
+  collapsed: boolean;
   blendMode: string;
   label: string;
   readonly parentLayer: MacroLayer | null;

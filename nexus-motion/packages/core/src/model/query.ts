@@ -10,7 +10,7 @@
  *   objects.<objectId>.<key>   scene3d object property
  *   timeRemap                  layer.timeRemap
  */
-import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, Project, ValueType } from './types';
+import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, Project, PropValue, ValueType } from './types';
 import { effectParamDescriptors } from '../registry/effects';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
 import { object3DDescriptors } from '../registry/objects3d';
@@ -187,6 +187,19 @@ export function listLayerProps(layer: Layer): PropEntry[] {
   }
   if (layer.timeRemap?.enabled) out.push({ path: 'timeRemap', prop: layer.timeRemap, descriptor: TIME_REMAP_DESCRIPTOR, group: 'Time' });
   return out;
+}
+
+/** The entries that matter with the settings the layer has: no corner radius for a circle, for example. */
+export function shownLayerProps(layer: Layer): PropEntry[] {
+  const all = listLayerProps(layer);
+  const owner = (path: string) => path.slice(0, path.lastIndexOf('.'));
+  const values = new Map<string, Record<string, PropValue>>();
+  for (const e of all) {
+    const o = owner(e.path);
+    if (!values.has(o)) values.set(o, {});
+    values.get(o)![e.descriptor.key] = e.prop.value;
+  }
+  return all.filter((e) => !e.descriptor.hidden && (!e.descriptor.showIf || e.descriptor.showIf(values.get(owner(e.path))!)));
 }
 
 export function findEffect(layer: Layer, id: string): Effect | undefined {

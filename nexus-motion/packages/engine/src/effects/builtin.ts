@@ -7,7 +7,7 @@ import { AdvancedBloomFilter } from 'pixi-filters/advanced-bloom';
 import { DropShadowFilter } from 'pixi-filters/drop-shadow';
 import { GlowFilter } from 'pixi-filters/glow';
 import { OutlineFilter } from 'pixi-filters/outline';
-import { colorToNumber, degToRad, hash01, type PropValue } from '@nexus/core';
+import { colorToNumber, degToRad, hash01, MAX_GRADIENT_COLORS, type PropValue } from '@nexus/core';
 import { ShaderFilter, type UniformSpec } from '../gl/filters';
 import { SHADERS } from './shaders';
 import { createCustomEffect } from './custom';
@@ -328,6 +328,20 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
     s.set('uColor', str(p.color, '#7C4DFF'));
     s.set('uAlpha', num(p.alpha, 1));
   }),
+  gradientOverlay: glsl(
+    'gradientOverlay',
+    { ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`uColor${i}`, { type: 'vec4<f32>', value: [1, 1, 1, 1] } as const])), uCount: f32(2), uRadial: f32(0), uAngle: f32(0), uOffset: f32(0), uScale: f32(1), uCenter: v2([0.5, 0.5]), uMix: f32(1) },
+    (s, p) => {
+      for (let i = 1; i <= MAX_GRADIENT_COLORS; i++) s.set(`uColor${i}`, str(p[`color${i}`], '#FFFFFF'));
+      s.set('uCount', Math.max(2, Math.min(MAX_GRADIENT_COLORS, Math.round(num(p.count, 2)))));
+      s.set('uRadial', p.kind === 'radial');
+      s.set('uAngle', degToRad(num(p.angle)));
+      s.set('uOffset', num(p.offset));
+      s.set('uScale', Math.max(0.001, num(p.size, 1)));
+      s.set('uCenter', vec(p.center, [0.5, 0.5]));
+      s.set('uMix', num(p.mix, 1));
+    },
+  ),
   colorLook: {
     key: (p) => str(p.look, 'grayscale'),
     create(p) {

@@ -108,7 +108,7 @@ function showcase(): Project {
   pre.layers.push(star);
   project.compositions.push(pre);
 
-  const bg = addLayer(comp, 'shape', { name: 'BG', props: { shape: 'rectangle', size: [1280, 720], fillType: 'radial', fill: '#1B2A55', fill2: '#05070F', gradientStart: [0, 0], gradientEnd: [700, 0] } });
+  const bg = addLayer(comp, 'shape', { name: 'BG', props: { shape: 'rectangle', size: [1280, 720], fillType: 'radial', fill: '#1B2A55', fill2: '#05070F', gradientFit: false, gradientStart: [0, 0], gradientEnd: [700, 0] } });
   void bg;
   const image = addLayer(comp, 'image', { name: 'Image', source: { assetId: img.id }, transform: { position: [200, 200] } });
   image.masks.push(createMask({ path: ellipsePath(110, 110), feather: 12 }));
@@ -186,7 +186,7 @@ async function effectsGrid(engine: Engine) {
     const project = createProject({ width: tw, height: th - 16, fps: 30, duration: 2 });
     const comp = project.compositions[0];
     comp.background = '#202840';
-    addLayer(comp, 'shape', { props: { shape: 'rectangle', size: [150, 90], fillType: 'linear', fill: '#FF4FA3', fill2: '#4F8BFF', gradientStart: [-75, 0], gradientEnd: [75, 0] } });
+    addLayer(comp, 'shape', { props: { shape: 'rectangle', size: [150, 90], fillType: 'linear', fill: '#FF4FA3', fill2: '#4F8BFF' } });
     const top = addLayer(comp, 'text', { props: { text: 'Fx', fontSize: 48, fill: '#FFFFFF' } });
     // Transitions act on one layer; everything else runs on an adjustment layer over both
     // (exercises adjustment layers and shows distortions across the whole frame).

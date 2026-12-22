@@ -118,7 +118,7 @@ export default definePlugin({
           layers.push(text);
         });
         frame(ctx, l, points, layers);
-        comp.group("Bar chart", layers);
+        comp.group("Bar chart", layers).collapsed = true;
         return `Bar chart with ${points.length} values`;
       },
     },
@@ -153,7 +153,7 @@ export default definePlugin({
           layers.push(text);
         });
         frame(ctx, l, points, layers);
-        comp.group("Line chart", layers);
+        comp.group("Line chart", layers).collapsed = true;
         return `Line chart with ${points.length} values`;
       },
     },

@@ -17,8 +17,10 @@ import {
   createObject3D,
   ellipsePath,
   evaluateProp,
+  formatColor,
   getEffectDescriptor,
   getLayerType,
+  gradientColor,
   getPropForEdit,
   getPropType,
   isBlendMode,
@@ -26,6 +28,8 @@ import {
   layerPropDescriptors,
   object3DDescriptors,
   OBJECT3D_KINDS,
+  MAX_GRADIENT_COLORS,
+  parseColor,
   parseEasing,
   parseSvgPath,
   rectPath,
@@ -499,7 +503,7 @@ export class SceneBuilder {
     // in the middle of the picture unless it says otherwise, like any layer
     const middle = own.position === undefined && own.parent === undefined && !this.inside ? { x: this.comp.width / 2, y: this.comp.height / 2 } : {};
     const first = this.handles.length;
-    const group = this.create('group', { ...middle, name: `${label} ${this.count(generator.descriptor.type)}`, ...own }, [0, 0]);
+    const group = this.create('group', { ...middle, name: `${label} ${this.count(generator.descriptor.type)}`, collapsed: true, ...own }, [0, 0]);
     this.generated.set(group.layer, generator.descriptor);
     const outer = this.inside;
     this.inside = { prefix: `${group.layer.script!.key}/`, depth, counters: new Map() };
@@ -924,6 +928,9 @@ export class SceneBuilder {
       case 'shy':
         layer.shy = !!v;
         break;
+      case 'collapsed':
+        layer.collapsed = !!v;
+        break;
       case 'label':
         layer.label = String(v);
         break;
@@ -970,20 +977,53 @@ export class SceneBuilder {
     }
   }
 
+  /** A shape is filled with the gradient, everything else gets it as an effect that covers its colours. */
   private applyGradient(h: LayerHandle, v: unknown): void {
-    if (h.layer.type !== 'shape') {
-      this.warn('gradient only applies to shape layers');
+    const { layer } = h;
+    const onShape = layer.type === 'shape';
+    if (!onShape && !getLayerType(layer.type)?.effects) {
+      this.warn(`${layer.type} layers cannot have a gradient`);
       return;
     }
-    const g = (v ?? {}) as { type?: string; colors?: unknown[]; from?: unknown; to?: unknown; start?: unknown; end?: unknown };
-    const colors = Array.isArray(g.colors) ? g.colors : [g.from ?? '#00E5FF', g.to ?? '#7C4DFF'];
-    h.layer.props.fillEnabled = { value: true };
-    h.layer.props.fillType = { value: g.type === 'radial' ? 'radial' : 'linear' };
-    this.setStatic(h, { path: 'props.fill', type: 'color' }, colors[0]);
-    this.setStatic(h, { path: 'props.fill2', type: 'color' }, colors[colors.length - 1]);
-    if (colors.length > 2) this.warn('Gradients support two colors; extra colors are ignored');
-    if (g.start !== undefined) this.setStatic(h, { path: 'props.gradientStart', type: 'vec2' }, g.start);
-    if (g.end !== undefined) this.setStatic(h, { path: 'props.gradientEnd', type: 'vec2' }, g.end);
+    const overlay = layer.effects.find((e) => e.type === 'gradientOverlay');
+    if (v === false || v === null || v === 'none') {
+      if (onShape) layer.props.fillType = { value: 'solid' };
+      else if (overlay) layer.effects.splice(layer.effects.indexOf(overlay), 1);
+      return;
+    }
+    const g = (Array.isArray(v) ? { colors: v } : typeof v === 'object' ? v : {}) as { type?: unknown; colors?: unknown; from?: unknown; to?: unknown; angle?: unknown; offset?: unknown; start?: unknown; end?: unknown };
+    let colors = (Array.isArray(g.colors) ? g.colors : [g.from ?? '#00E5FF', g.to ?? '#7C4DFF']).map((c) => coerce('color', c, `${h.name}.gradient`) as string);
+    if (!colors.length) colors = ['#00E5FF', '#7C4DFF'];
+    if (colors.length === 1) colors = [colors[0], colors[0]];
+    if (colors.length > MAX_GRADIENT_COLORS) {
+      const all = colors.map((c) => parseColor(c));
+      colors = Array.from({ length: MAX_GRADIENT_COLORS }, (_, i) => formatColor(gradientColor(all, i / (MAX_GRADIENT_COLORS - 1))));
+      this.warn(`A gradient has up to ${MAX_GRADIENT_COLORS} colors; the ${all.length} of "${h.name}" were blended into that many`);
+    }
+    const radial = g.type === 'radial';
+    if (!onShape) {
+      const e = overlay ? Object.seal(new EffectHandle(this, h, overlay)) : this.addEffect(h, 'gradientOverlay', { name: 'Gradient' });
+      e.set({ kind: radial ? 'radial' : 'linear', count: colors.length, ...Object.fromEntries(colors.map((c, i) => [`color${i + 1}`, c])), angle: g.angle ?? 0, offset: g.offset ?? 0 });
+      if (g.start !== undefined || g.end !== undefined) this.warn(`${h.name}: start and end of a gradient work on shapes only. Use angle here.`);
+      return;
+    }
+    const set = (key: string, type: ValueType, value: unknown) => this.setStatic(h, { path: `props.${key}`, type }, value);
+    set('fillEnabled', 'boolean', true);
+    layer.props.fillType = { value: radial ? 'radial' : 'linear' };
+    set('gradientCount', 'number', colors.length);
+    colors.forEach((c, i) => set(i ? `fill${i + 1}` : 'fill', 'color', c));
+    set('gradientAngle', 'number', g.angle ?? 0);
+    set('gradientOffset', 'number', g.offset ?? 0);
+    const fit = g.start === undefined && g.end === undefined;
+    set('gradientFit', 'boolean', fit);
+    if (fit) return;
+    // one end alone: a radial gradient begins in the middle, a linear one runs through it
+    const at = (p: unknown) => coerce('vec2', p, `${h.name}.gradient`) as number[];
+    const across = (p: number[]) => [-p[0], -p[1]];
+    const start = g.start !== undefined ? at(g.start) : radial ? [0, 0] : across(at(g.end));
+    const end = g.end !== undefined ? at(g.end) : radial ? [start[0] + 120, start[1]] : across(start);
+    set('gradientStart', 'vec2', start);
+    set('gradientEnd', 'vec2', end);
   }
 
   resolveLayer(v: unknown, what: string): LayerHandle {

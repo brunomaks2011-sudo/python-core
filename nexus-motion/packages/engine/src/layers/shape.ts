@@ -1,8 +1,9 @@
-import { FillGradient, Graphics, Matrix } from 'pixi.js';
+import { Graphics, Matrix, type FillInput } from 'pixi.js';
 import {
-  dashPolyline, degToRad, ellipsePath, flattenPath, isPathValue, parseColor, polygonPath, rectPath, starPath, trimPolyline,
+  dashPolyline, degToRad, ellipsePath, flattenPath, gradientSpan, isPathValue, MAX_GRADIENT_COLORS, parseColor, pathBounds, polygonPath, rectPath, starPath, trimPolyline,
   type PathValue, type PropValue, type Vec2,
 } from '@nexus/core';
+import { ShapeGradient } from './gradient';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
 const num = (v: PropValue | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -47,8 +48,7 @@ const colorNum = (c: string) => {
 export class ShapeContent implements LayerContent {
   readonly view = new Graphics();
   private key = '';
-  private gradient: FillGradient | null = null;
-  private gradientKey = '';
+  private gradient: ShapeGradient | null = null;
   private localBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
   update(frame: ContentFrame): void {
@@ -59,28 +59,27 @@ export class ShapeContent implements LayerContent {
     this.rebuild(p, frame.worldScale * frame.viewScale);
   }
 
-  private fillStyle(p: Record<string, PropValue>, alphaMul: number) {
-    const fillType = String(p.fillType ?? 'solid');
-    const fill = colorNum(String(p.fill ?? '#00E5FF'));
-    const opacity = num(p.fillOpacity, 1) * alphaMul;
-    if (fillType === 'solid') return { color: fill.color, alpha: fill.alpha * opacity };
-    const s = vec(p.gradientStart, [-120, 0]);
-    const e = vec(p.gradientEnd, [120, 0]);
-    const c2 = String(p.fill2 ?? '#7C4DFF');
-    const gk = `${fillType}|${p.fill}|${c2}|${s}|${e}`;
-    if (gk !== this.gradientKey) {
-      this.gradient?.destroy();
-      const stops = [
-        { offset: 0, color: String(p.fill ?? '#00E5FF') },
-        { offset: 1, color: c2 },
-      ];
-      this.gradient =
-        fillType === 'radial'
-          ? new FillGradient({ type: 'radial', center: { x: s[0], y: s[1] }, innerRadius: 0, outerCenter: { x: s[0], y: s[1] }, outerRadius: Math.max(1, Math.hypot(e[0] - s[0], e[1] - s[1])), colorStops: stops, textureSpace: 'global' })
-          : new FillGradient({ type: 'linear', start: { x: s[0], y: s[1] }, end: { x: e[0], y: e[1] }, colorStops: stops, textureSpace: 'global' });
-      this.gradientKey = gk;
+  /** The fill of every copy of the shape, given where the copy is and how much of it is seen. */
+  private filling(p: Record<string, PropValue>, path: PathValue): (copy: Matrix, alphaMul: number) => FillInput {
+    const opacity = num(p.fillOpacity, 1);
+    if (p.fillType !== 'linear' && p.fillType !== 'radial') {
+      const { color, alpha } = colorNum(String(p.fill ?? '#00E5FF'));
+      return (_, alphaMul) => ({ color, alpha: alpha * opacity * alphaMul });
     }
-    return { fill: this.gradient!, alpha: opacity };
+    const kind = p.fillType;
+    if (this.gradient?.kind !== kind) {
+      this.gradient?.destroy();
+      this.gradient = new ShapeGradient(kind);
+    }
+    const count = Math.max(2, Math.min(MAX_GRADIENT_COLORS, Math.round(num(p.gradientCount, 2))));
+    const [from, to] =
+      p.gradientFit === false
+        ? [vec(p.gradientStart, [-120, 0]), vec(p.gradientEnd, [120, 0])]
+        : gradientSpan(kind, pathBounds(path), num(p.gradientAngle, 0), p.shape === 'ellipse');
+    const colors = ['fill', 'fill2', 'fill3', 'fill4', 'fill5'].slice(0, count).map((k) => String(p[k] ?? '#FFFFFF'));
+    this.gradient.look({ colors, offset: num(p.gradientOffset, 0), from, to });
+    const gradient = this.gradient;
+    return (copy, alphaMul) => ({ fill: gradient.on(copy), alpha: opacity * alphaMul });
   }
 
   private rebuild(p: Record<string, PropValue>, screenScale: number) {
@@ -88,6 +87,7 @@ export class ShapeContent implements LayerContent {
     g.clear();
     const path = shapePath(p);
     const fillOn = p.fillEnabled !== false;
+    const fillStyle = this.filling(p, path);
     const strokeOn = p.strokeEnabled === true && num(p.strokeWidth, 6) > 0;
     const trimStart = num(p.trimStart, 0);
     const trimEnd = num(p.trimEnd, 1);
@@ -128,10 +128,11 @@ export class ShapeContent implements LayerContent {
     // AE repeater composites copies below the original
     for (let i = count - 1; i >= 0; i--) {
       const alphaMul = count > 1 ? 1 + (endOpacity - 1) * (i / (count - 1)) : 1;
+      const fill = fillStyle(matrices[i], alphaMul);
       g.setTransform(matrices[i]);
       if (!pieces) {
         drawBezier(g, path);
-        if (fillOn && path.closed) g.fill(this.fillStyle(p, alphaMul));
+        if (fillOn && path.closed) g.fill(fill);
         if (strokeOn) g.stroke(strokeStyle(alphaMul));
         continue;
       }
@@ -139,7 +140,7 @@ export class ShapeContent implements LayerContent {
         for (const piece of pieces) {
           if (piece.length < 3) continue;
           g.poly(piece.flatMap((q) => [q[0], q[1]]), true);
-          g.fill(this.fillStyle(p, alphaMul));
+          g.fill(fill);
         }
       }
       if (strokeOn) {

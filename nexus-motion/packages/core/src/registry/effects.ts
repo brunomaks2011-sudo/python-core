@@ -1,6 +1,7 @@
 /**
  * Built-in effect catalog (descriptors). Implementations live in @nexus/engine.
  */
+import { MAX_GRADIENT_COLORS } from '../math/gradient';
 import { parseShaderParams } from '../shaders/annotations';
 import type { Effect } from '../model/types';
 import { effectRegistry, P, type EffectDescriptor } from './descriptors';
@@ -144,6 +145,19 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
   {
     type: 'fill', name: 'Fill (Color Overlay)', category: 'Color', keywords: ['tint', 'overlay', 'solid'],
     params: [P.color('color', 'Color', '#7C4DFF'), P.pct('alpha', 'Opacity', 1)],
+  },
+  {
+    type: 'gradientOverlay', name: 'Gradient Overlay', category: 'Color', keywords: ['ramp', 'gradient', 'overlay', 'four color', 'text'],
+    params: [
+      P.enum('kind', 'Type', 'linear', [['linear', 'Linear'], ['radial', 'Radial']]),
+      P.num('count', 'Colors', 2, { min: 2, max: MAX_GRADIENT_COLORS, step: 1, animatable: false, description: 'How many colors the gradient has. They are evenly spread.' }),
+      ...['#00E5FF', '#7C4DFF', '#FF4FA3', '#FFB547', '#FFF3C4'].map((c, i) => P.color(`color${i + 1}`, `Color ${i + 1}`, c, { showIf: (v) => i < 2 || Number(v.count ?? 2) > i })),
+      P.angle('angle', 'Angle', 0, { showIf: (v) => v.kind !== 'radial', description: '0 runs to the right, 90 down.' }),
+      P.pct('offset', 'Offset', 0, { min: -100, max: 100, description: 'Moves the colors along. 200 % is a full round.' }),
+      P.pct('size', 'Size', 1, { min: 0.01, max: 100 }),
+      center(),
+      P.pct('mix', 'Opacity', 1),
+    ],
   },
   {
     type: 'colorLook', name: 'Color Look (Presets)', category: 'Color', keywords: ['sepia', 'grayscale', 'vintage', 'black and white', 'film look', 'lut'],
