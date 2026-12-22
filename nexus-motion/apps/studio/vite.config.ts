@@ -33,9 +33,18 @@ function csp(): Plugin {
   };
 }
 
+/** The policy of the script sandbox comes with the file: from `vite preview`, or from hosts that read `_headers`. */
 function sandboxPolicy(): Plugin {
   return {
     name: 'nexus-sandbox-policy',
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const file = Object.keys(bundle).find((name) => isSandboxFile(`/${name}`));
+        if (!file) return this.error('The script sandbox is missing from the build.');
+        this.emitFile({ type: 'asset', fileName: '_headers', source: `/${file}\n  Content-Security-Policy: ${SANDBOX_POLICY}\n` });
+      },
+    },
     configurePreviewServer: (server) =>
       void server.middlewares.use((req, res, next) => {
         if (isSandboxFile(new URL(req.url ?? '/', 'http://x').pathname)) res.setHeader('content-security-policy', SANDBOX_POLICY);

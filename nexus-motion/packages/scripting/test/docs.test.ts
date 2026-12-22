@@ -2,7 +2,7 @@
  * The examples in docs/ are part of the test suite, so the guides cannot promise what does not work.
  * The word after the language says what a listing is: ```js scene, ```js macro, ```js plugin…
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildComposition, createLayer, createProject, createScript, declarativeApi, parseShaderParams, type DeclCompositionSpec, type Script } from '@nexus/core';
 import { readManifest, registerPluginTypes } from '../src/plugins';
@@ -177,8 +177,7 @@ describe('links in the documentation', () => {
     it(`${file} points at things that exist`, () => {
       for (const [, target] of read(file).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
         const [path, anchor] = target.split('#');
-        const at = new URL(path || file, DOCS);
-        expect(() => readFileSync(at), target).not.toThrow();
+        expect(existsSync(new URL(path || file, DOCS)), target).toBe(true);
         if (anchor) expect(anchors(read(path || file)), target).toContain(anchor);
       }
     });

@@ -63,7 +63,7 @@ Only `id` is required. It is made of lower-case letters and digits, separated by
 
 ## Parameters
 
-Generators, commands and presets have `params`. They are written like the [controls of a script](SCRIPTING.md#controls): a plain value, or an object with more about it.
+Generators, commands and presets have `params`. They are written like the [controls of a script](SCRIPTING.md#values-outside-the-code): a plain value, or an object with more about it.
 
 ```js plugin
 export default definePlugin({
