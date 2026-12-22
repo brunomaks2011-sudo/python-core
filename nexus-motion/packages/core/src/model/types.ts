@@ -293,9 +293,7 @@ export interface Asset {
    *  - file:///abs/path   (desktop, referenced in place)
    *  - ./media/clip.mp4    (in saved projects: next to the project file)
    *  - idb://<id>          (web build, stored in IndexedDB)
-   *  - data:...            (small embedded assets)
-   *  - https://...         (remote)
-   *  - builtin://...       (bundled samples)
+   *  - data:...            (embedded in the project)
    */
   uri: string;
   mime?: string;
@@ -308,7 +306,7 @@ export interface Asset {
   folder?: string | null;
   tags?: string[];
   createdAt: string;
-  origin?: 'import' | 'ai' | 'generated' | 'sample';
+  origin?: 'import' | 'ai' | 'generated';
   ai?: AssetAIInfo | null;
   /** Small data-URL preview for the project panel. */
   thumbnail?: string;

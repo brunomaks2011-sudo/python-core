@@ -85,14 +85,13 @@ export function sanitizeSceneOutput(output: SceneOutput, comp: Composition, scri
   };
 }
 
-/** A project that was edited in the sandbox: checked, and with what the sandbox never saw. */
+/**
+ * A project that was edited in the sandbox. Only what macros are there to change is taken
+ * from it, and checked; files, scripts and settings stay as they were, whatever comes back.
+ */
 function takeBack(project: Project, data: Project): Project {
-  const edited = migrateProject(data);
-  const assets = new Map(project.assets.map((a) => [a.id, a]));
-  edited.assets = edited.assets.map((a) => ({ ...a, thumbnail: assets.get(a.id)?.thumbnail, ai: assets.get(a.id)?.ai ?? a.ai }));
-  edited.ai = project.ai;
-  edited.renderQueue = project.renderQueue;
-  edited.plugins = project.plugins;
+  const { name, compositions, activeCompositionId } = migrateProject({ format: PROJECT_FORMAT, version: PROJECT_VERSION, name: data.name, compositions: data.compositions, activeCompositionId: data.activeCompositionId });
+  const edited: Project = { ...project, name, compositions, activeCompositionId };
   // edits to script-generated layers have to survive the next run of their script
   const scripted = project.compositions.filter((c) => c.layers.some((l) => l.script));
   if (scripted.length) {

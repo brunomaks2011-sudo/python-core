@@ -1,5 +1,5 @@
 /** Canvas rendering of the timeline ruler and tracks. */
-import { hasExpression, layerKeyframeTimes, type Composition, type Layer } from '@nexus/core';
+import { hasExpression, isContinuous, layerKeyframeTimes, type Composition, type Layer, type ValueType } from '@nexus/core';
 import type { WaveformPeaks } from '@nexus/engine';
 import { ROW_H, rowKeyTimes, rulerStep, timeToX, type Row, type TimeScale } from './model';
 
@@ -29,6 +29,9 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y, x + w, y, rr);
   ctx.closePath();
 }
+
+/** Texts, switches and choices change at their keyframe, whatever its easing. */
+const keyShape = (type: ValueType, easing: string | undefined) => (isContinuous(type) ? easing : 'hold');
 
 export function drawKey(ctx: CanvasRenderingContext2D, x: number, y: number, easing: string | undefined, selected: boolean, size = 5) {
   ctx.fillStyle = selected ? C.keySel : C.key;
@@ -170,7 +173,7 @@ export function drawTracks(ctx: CanvasRenderingContext2D, d: TrackDrawInput): vo
             if (seen.has(x) || x < -6 || x > width + 6) continue;
             seen.add(x);
             ctx.globalAlpha = 0.7;
-            drawKey(ctx, x, cy, k.easing, false, 3.5);
+            drawKey(ctx, x, cy, keyShape(e.descriptor.type, k.easing), false, 3.5);
             ctx.globalAlpha = 1;
           }
         }
@@ -193,7 +196,7 @@ export function drawTracks(ctx: CanvasRenderingContext2D, d: TrackDrawInput): vo
       for (const k of keys) {
         const x = timeToX(scale, k.t);
         if (x < -8 || x > width + 8) continue;
-        drawKey(ctx, Math.round(x) + 0.5, cy, k.easing, d.selectedKeys.has(`${L.id}|${row.path}|${k.id}`));
+        drawKey(ctx, Math.round(x) + 0.5, cy, keyShape(row.d.type, k.easing), d.selectedKeys.has(`${L.id}|${row.path}|${k.id}`));
       }
     }
     ctx.fillStyle = C.line;

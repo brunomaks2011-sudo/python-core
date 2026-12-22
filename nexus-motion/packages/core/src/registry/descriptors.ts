@@ -11,6 +11,7 @@ export interface PropertyDescriptor {
   label: string;
   type: ValueType;
   default: PropValue;
+  /** Hard limits: values beyond them count as the limit, wherever they come from (see withinLimits). */
   min?: number;
   max?: number;
   step?: number;
@@ -21,6 +22,7 @@ export interface PropertyDescriptor {
   /** Show value * 100 with a % sign (opacity, scale...). */
   display?: 'percent';
   options?: Array<{ value: string; label: string }>;
+  /** Can have keyframes and an expression. By default everything can except code, files and fonts. */
   animatable?: boolean;
   group?: string;
   hidden?: boolean;
@@ -37,8 +39,35 @@ export interface PropertyDescriptor {
 
 export function isAnimatableDescriptor(d: PropertyDescriptor): boolean {
   if (d.animatable !== undefined) return d.animatable;
-  return !['code', 'asset', 'font', 'layer', 'enum', 'boolean', 'string', 'text'].includes(d.type);
+  return !['code', 'asset', 'font', 'layer'].includes(d.type);
 }
+
+/**
+ * As far as a number can go without limits of its own. What is seen no longer changes beyond
+ * that, but a line of a billion pixels would use up the memory of the computer.
+ */
+const FARTHEST = 1e9;
+const FARTHEST_PIXEL = 1e6;
+
+/**
+ * A number, point or direction as its property allows it. Scripts, expressions and easings
+ * that overshoot are free to calculate what they like; this is where it ends.
+ */
+export function withinLimits(v: PropValue, d: PropertyDescriptor): PropValue {
+  const numeric = d.type === 'number' || d.type === 'angle' || d.type === 'percent';
+  if (!numeric && d.type !== 'vec2' && d.type !== 'vec3') return v;
+  const far = d.unit === 'px' || !numeric ? FARTHEST_PIXEL : FARTHEST;
+  const min = d.min ?? -far;
+  const max = d.max ?? far;
+  if (numeric) return typeof v === 'number' && v >= min && v <= max ? v : limit(v, min, max, d.default as number);
+  const list = Array.isArray(v) ? (v as number[]) : [];
+  const count = d.type === 'vec2' ? 2 : 3;
+  let ok = list.length >= count;
+  for (let i = 0; ok && i < list.length; i++) ok = list[i] >= min && list[i] <= max;
+  return ok ? v : (Array.from({ length: count }, (_, i) => limit(list[i], min, max, (d.default as number[])[i])) as PropValue);
+}
+
+const limit = (v: unknown, min: number, max: number, fallback: number): number => (typeof v === 'number' && !Number.isNaN(v) ? Math.min(max, Math.max(min, v)) : fallback);
 
 export interface LayerTypeDescriptor {
   type: Layer['type'];

@@ -5,6 +5,7 @@
  */
 import { migrateProject, parseProject, serializeProject, uid, versionsToDrop, type Asset, type Project } from '@nexus/core';
 import { CREDENTIALS, localServerOf, WebAccess } from '@nexus/ai';
+import { REMOTE_FILE } from './assetUrl';
 import { idb } from './idb';
 import type { ImportedFile, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
 
@@ -183,9 +184,9 @@ export class WebPlatform implements Platform {
 
   assetUrl(asset: Asset): string | Promise<string> {
     if (asset.uri.startsWith('idb://')) return this.resolveUri(asset.uri);
-    if (asset.uri.startsWith('builtin://')) return new URL(`./samples/${asset.uri.slice(10)}`, document.baseURI).href;
-    if (asset.uri.startsWith('file://') || asset.uri.startsWith('./')) throw new Error('This file is on the computer where the project was saved. Import it again, or open the project in the desktop app');
-    return asset.uri;
+    if (/^(data|blob):/.test(asset.uri)) return asset.uri;
+    // a project must not be able to call other computers
+    throw new Error(/^https?:/.test(asset.uri) ? REMOTE_FILE : 'This file is on the computer where the project was saved. Import it again, or open the project in the desktop app');
   }
 
   /* ------------------------------------------------------------ export */

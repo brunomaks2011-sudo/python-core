@@ -54,6 +54,40 @@ export default {
       assert.equal(lost, 0, 'typed letters stand where they stay');
     },
 
+    'the words themselves change over time, by keyframes or by an expression': async (app) => {
+      await text(app, { text: '3' });
+      await app.select('Text');
+      await app.time(0);
+      const field = app.page.locator('[data-panel="inspector"] [data-prop="props.text"]');
+      await field.locator('.stopwatch').click();
+      for (const [t, word] of [[1, '2'], [2, 'Go']]) {
+        await app.time(t);
+        await field.locator('textarea').first().fill(word);
+        await field.locator('textarea').first().press('Tab');
+      }
+      const keys = (await app.layer('Text')).props.text.keyframes.map((k) => [k.time, k.value]);
+      assert.deepEqual(keys, [[0, '3'], [1, '2'], [2, 'Go']]);
+      const at = async (t) => (await app.time(t), app.picture(640));
+      const [three, two, go] = [await at(0.9), await at(1.9), await at(3)];
+      // the same pictures as plain texts give
+      await text(app, { text: '3' });
+      samePicture(three, await at(0.9), 'until the next keyframe', 0);
+      await set(app, { text: '2' });
+      samePicture(two, await at(1.9), 'the second word', 0);
+      await set(app, { text: 'Go' });
+      samePicture(go, await at(3), 'the last word', 0);
+
+      await app.select('Text');
+      await field.locator('.expr-toggle').click();
+      await app.page.locator('.expr-box textarea').fill('`${Math.round(time * 100)} km`');
+      await app.page.locator('.expr-box textarea').press('Control+Enter');
+      await app.time(1.25);
+      await app.page.waitForFunction(() => document.querySelector('[data-panel="inspector"] [data-prop="props.text"] textarea').value === '125 km');
+      const counted = await at(1.25);
+      await text(app, { text: '125 km' });
+      samePicture(counted, await at(1.25), 'the calculated words', 0);
+    },
+
     'a preset animates the text with ordinary keyframes': async (app) => {
       await text(app, { text: 'Presets' });
       await app.select('Text');

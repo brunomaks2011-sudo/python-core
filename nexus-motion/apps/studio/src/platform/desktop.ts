@@ -6,7 +6,7 @@
 import { parseProject, serializeProject, type Asset, type Project } from '@nexus/core';
 import { AIError } from '@nexus/ai';
 import type { ExportFile, FfmpegBridge, FfmpegJob, FfmpegSession } from '@nexus/engine';
-import { localAssetUrl } from './assetUrl';
+import { localAssetUrl, REMOTE_FILE } from './assetUrl';
 import type { ImportedFile, NexusBridge, OpenedProject, OutputItem, Platform, ProviderFetch, SaveResult, SecretStatus, StoredProjectInfo, VersionInfo } from './types';
 
 /** Head of a provider response; the body follows as ai:chunk messages. */
@@ -162,9 +162,8 @@ export class DesktopPlatform implements Platform {
 
   assetUrl(asset: Asset): string {
     if (asset.uri.startsWith('file://')) return localAssetUrl(asset.uri);
-    if (asset.uri.startsWith('builtin://')) return new URL(`./samples/${asset.uri.slice(10)}`, document.baseURI).href;
-    if (asset.uri.startsWith('data:') || asset.uri.startsWith('blob:')) return asset.uri;
-    throw new Error(asset.uri.startsWith('idb://') ? 'This file is in the storage of a web browser. Export the project there to get it with its media.' : 'Files on other computers are not loaded. Import a copy instead.');
+    if (/^(data|blob):/.test(asset.uri)) return asset.uri;
+    throw new Error(asset.uri.startsWith('idb://') ? 'This file is in the storage of a web browser. Export the project there to get it with its media.' : REMOTE_FILE);
   }
 
   /* ------------------------------------------------------------ export */

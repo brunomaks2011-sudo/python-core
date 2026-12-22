@@ -31,8 +31,6 @@ const PAGE = {
  */
 export const WEB_POLICY = policy({
   ...PAGE,
-  'img-src': `${LOCAL} https:`,
-  'media-src': `${LOCAL} https:`,
   'connect-src': `${LOCAL} https: http://localhost:* http://127.0.0.1:*`,
 });
 

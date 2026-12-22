@@ -15,6 +15,8 @@ import { effectParamDescriptors } from '../registry/effects';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
 import { object3DDescriptors } from '../registry/objects3d';
 import type { PropertyDescriptor } from '../registry/descriptors';
+import { isContinuous } from '../animation/interpolate';
+import { hasExpression } from '../animation/keyframes';
 
 export function findComposition(project: Project, id: string | null | undefined): Composition | undefined {
   if (!id) return undefined;
@@ -189,17 +191,28 @@ export function listLayerProps(layer: Layer): PropEntry[] {
   return out;
 }
 
+/** What a switch or a choice is at some time: with keyframes or an expression it can be several things. */
+function choices({ prop, descriptor }: PropEntry): PropValue[] {
+  if (isContinuous(descriptor.type)) return [prop.value];
+  if (hasExpression(prop)) return descriptor.type === 'boolean' ? [true, false] : (descriptor.options?.map((o) => o.value) ?? [prop.value]);
+  return prop.keyframes?.length ? [...new Set(prop.keyframes.map((k) => k.value))] : [prop.value];
+}
+
 /** The entries that matter with the settings the layer has: no corner radius for a circle, for example. */
 export function shownLayerProps(layer: Layer): PropEntry[] {
   const all = listLayerProps(layer);
   const owner = (path: string) => path.slice(0, path.lastIndexOf('.'));
-  const values = new Map<string, Record<string, PropValue>>();
+  /** Every mix of settings that there is over time, by owner. */
+  const mixes = new Map<string, Array<Record<string, PropValue>>>();
   for (const e of all) {
     const o = owner(e.path);
-    if (!values.has(o)) values.set(o, {});
-    values.get(o)![e.descriptor.key] = e.prop.value;
+    const mix = mixes.get(o) ?? [{}];
+    const [first, ...others] = choices(e);
+    const more = mix.length * (others.length + 1) <= 256 ? others.flatMap((v) => mix.map((m) => ({ ...m, [e.descriptor.key]: v }))) : [];
+    for (const m of mix) m[e.descriptor.key] = first;
+    mixes.set(o, [...mix, ...more]);
   }
-  return all.filter((e) => !e.descriptor.hidden && (!e.descriptor.showIf || e.descriptor.showIf(values.get(owner(e.path))!)));
+  return all.filter(({ path, descriptor: d }) => !d.hidden && (!d.showIf || mixes.get(owner(path))!.some(d.showIf)));
 }
 
 export function findEffect(layer: Layer, id: string): Effect | undefined {

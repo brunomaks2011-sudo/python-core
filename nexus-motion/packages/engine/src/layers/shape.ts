@@ -1,6 +1,6 @@
 import { Graphics, Matrix, type FillInput } from 'pixi.js';
 import {
-  dashPolyline, degToRad, ellipsePath, flattenPath, gradientSpan, isPathValue, MAX_GRADIENT_COLORS, parseColor, pathBounds, polygonPath, rectPath, starPath, trimPolyline,
+  dashPolyline, degToRad, ellipsePath, flattenPath, gradientSpan, isPathValue, MAX_DASHES, MAX_GRADIENT_COLORS, parseColor, pathBounds, polygonPath, rectPath, starPath, trimPolyline,
   type PathValue, type PropValue, type Vec2,
 } from '@nexus/core';
 import { ShapeGradient } from './gradient';
@@ -118,6 +118,7 @@ export class ShapeContent implements LayerContent {
     const rot = degToRad(num(p.repeatRotation, 0));
     const scl = vec(p.repeatScale, [1, 1]);
     const endOpacity = num(p.repeatEndOpacity, 1);
+    const lines = strokeOn && pieces ? (dashed ? pieces.flatMap((piece, _, all) => dashPolyline(piece, dash, gap, num(p.dashOffset, 0), Math.max(100, MAX_DASHES / count / all.length))) : pieces).filter((line) => line.length > 1) : [];
     const step = new Matrix().scale(scl[0], scl[1]).rotate(rot).translate(off[0], off[1]);
     const matrices: Matrix[] = [];
     let m = new Matrix();
@@ -143,13 +144,9 @@ export class ShapeContent implements LayerContent {
           g.fill(fill);
         }
       }
-      if (strokeOn) {
-        const lines = dashed ? pieces.flatMap((piece) => dashPolyline(piece, dash, gap, num(p.dashOffset, 0))) : pieces;
-        for (const line of lines) {
-          if (line.length < 2) continue;
-          g.poly(line.flatMap((q) => [q[0], q[1]]), false);
-          g.stroke(strokeStyle(alphaMul));
-        }
+      if (lines.length) {
+        for (const line of lines) g.poly(line.flatMap((q) => [q[0], q[1]]), false);
+        g.stroke(strokeStyle(alphaMul));
       }
     }
     g.resetTransform();

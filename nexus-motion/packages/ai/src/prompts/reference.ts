@@ -8,7 +8,6 @@ import {
   effectRegistry,
   fontRegistry,
   generatorRegistry,
-  isAnimatableDescriptor,
   layerTypeRegistry,
   listEasingNames,
   OBJECT3D_KINDS,
@@ -232,9 +231,4 @@ Blend modes: ${BLEND_MODES.join(', ')}
 Fonts: ${fontReference()}
 ${EASING()}
 ${HELPERS}`;
-}
-
-/** Properties that can be keyframed, for hints in error messages. */
-export function animatableProps(type: string): string[] {
-  return (layerTypeRegistry.get(type)?.props ?? []).filter(isAnimatableDescriptor).map((d) => d.key);
 }

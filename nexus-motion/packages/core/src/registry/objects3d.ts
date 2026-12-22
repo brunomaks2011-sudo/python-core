@@ -90,7 +90,15 @@ export const OBJECT3D_LABELS: Record<Object3DKind, string> = {
   group: 'Group', pointLight: 'Point Light', directionalLight: 'Directional Light', spotLight: 'Spot Light',
 };
 
+const descriptors = new Map<Object3DKind, PropertyDescriptor[]>();
+
 export function object3DDescriptors(kind: Object3DKind): PropertyDescriptor[] {
+  let list = descriptors.get(kind);
+  if (!list) descriptors.set(kind, (list = collect(kind)));
+  return list;
+}
+
+function collect(kind: Object3DKind): PropertyDescriptor[] {
   const geo = GEOMETRY[kind] ?? [];
   if (isLight(kind)) return [...XFORM.slice(0, 1), ...geo];
   if (kind === 'group') return XFORM;

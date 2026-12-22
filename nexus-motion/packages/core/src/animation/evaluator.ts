@@ -12,7 +12,8 @@ import type { Vec2 } from '../math/vec';
 import { degToRad } from '../math/vec';
 import { evaluateProp, hasExpression } from './keyframes';
 import { getPropDescriptor, getPropType, findLayer } from '../model/query';
-import { layerPropDescriptors } from '../registry/layerTypes';
+import { withinLimits, type PropertyDescriptor } from '../registry/descriptors';
+import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
 import { effectParamDescriptors } from '../registry/effects';
 import { object3DDescriptors } from '../registry/objects3d';
 import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, PathValue, Project, PropValue, ValueType } from '../model/types';
@@ -68,6 +69,14 @@ export interface CameraState {
 
 export interface EvaluatorOptions {
   expressions?: ExpressionResolver;
+}
+
+const tables = new WeakMap<PropertyDescriptor[], Map<string, PropertyDescriptor>>();
+
+function byKey(descriptors: PropertyDescriptor[]): Map<string, PropertyDescriptor> {
+  let table = tables.get(descriptors);
+  if (!table) tables.set(descriptors, (table = new Map(descriptors.map((d) => [d.key, d]))));
+  return table;
 }
 
 /** Matrix from a layer's own space to that of its parent. */
@@ -131,17 +140,32 @@ export class CompositionEvaluator {
     return evaluateProp(prop, this.localTime(layer, compTime), type);
   }
 
+  /** All values of a layer, an effect or a 3D object, within their limits. */
+  private evalAll(layer: Layer, prefix: string, props: Record<string, AnimProp>, descriptors: PropertyDescriptor[], compTime: number): Record<string, PropValue> {
+    const table = byKey(descriptors);
+    const out: Record<string, PropValue> = {};
+    for (const [key, prop] of Object.entries(props)) {
+      const d = table.get(key);
+      const v = this.evalAnim(layer, `${prefix}.${key}`, prop, compTime, d?.type ?? 'number');
+      out[key] = d ? withinLimits(v, d) : v;
+    }
+    return out;
+  }
+
   /** Evaluate any property path of a layer. */
   value(layer: Layer, path: string, compTime: number, fallback?: PropValue): PropValue {
     const prop = getPropFast(layer, path);
     if (!prop) return fallback ?? 0;
-    return this.evalAnim(layer, path, prop, compTime, getPropType(layer, path));
+    const d = getPropDescriptor(layer, path);
+    const v = this.evalAnim(layer, path, prop, compTime, d?.type ?? getPropType(layer, path));
+    return d ? withinLimits(v, d) : v;
   }
 
   transform(layer: Layer, compTime: number): EvaluatedTransform {
     const t = layer.transform;
-    const num = (k: string, d: number) => (t[k] ? Number(this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'number')) : d);
-    const vec = (k: string, d: Vec2) => (t[k] ? (this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'vec2') as Vec2) : d);
+    const table = byKey(TRANSFORM_PROPS);
+    const num = (k: string, d: number) => (t[k] ? (withinLimits(this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'number'), table.get(k)!) as number) : d);
+    const vec = (k: string, d: Vec2) => (t[k] ? (withinLimits(this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'vec2'), table.get(k)!) as Vec2) : d);
     let position: Vec2;
     if (layer.separatePosition && t.positionX && t.positionY) position = [num('positionX', 0), num('positionY', 0)];
     else position = vec('position', [this.comp.width / 2, this.comp.height / 2]);
@@ -159,23 +183,11 @@ export class CompositionEvaluator {
 
   /** Content props evaluated (keyed by descriptor key). */
   props(layer: Layer, compTime: number): Record<string, PropValue> {
-    const out: Record<string, PropValue> = {};
-    const descs = layerPropDescriptors(layer);
-    const typeOf = new Map(descs.map((d) => [d.key, d.type]));
-    for (const [key, prop] of Object.entries(layer.props)) {
-      out[key] = this.evalAnim(layer, `props.${key}`, prop, compTime, typeOf.get(key) ?? 'number');
-    }
-    return out;
+    return this.evalAll(layer, 'props', layer.props, layerPropDescriptors(layer), compTime);
   }
 
   effects(layer: Layer, compTime: number): EvaluatedEffect[] {
-    return layer.effects.map((e: Effect) => {
-      const descs = effectParamDescriptors(e);
-      const typeOf = new Map(descs.map((d) => [d.key, d.type]));
-      const params: Record<string, PropValue> = {};
-      for (const [key, prop] of Object.entries(e.params)) params[key] = this.evalAnim(layer, `effects.${e.id}.${key}`, prop, compTime, typeOf.get(key) ?? 'number');
-      return { id: e.id, type: e.type, enabled: e.enabled, params };
-    });
+    return layer.effects.map((e: Effect) => ({ id: e.id, type: e.type, enabled: e.enabled, params: this.evalAll(layer, `effects.${e.id}`, e.params, effectParamDescriptors(e), compTime) }));
   }
 
   masks(layer: Layer, compTime: number): EvaluatedMask[] {
@@ -184,19 +196,21 @@ export class CompositionEvaluator {
       mode: m.mode,
       inverted: m.inverted,
       path: this.evalAnim(layer, `masks.${m.id}.path`, m.path, compTime, 'path') as PathValue,
-      feather: Number(this.evalAnim(layer, `masks.${m.id}.feather`, m.feather, compTime, 'number')),
-      opacity: Number(this.evalAnim(layer, `masks.${m.id}.opacity`, m.opacity, compTime, 'number')),
+      feather: this.value(layer, `masks.${m.id}.feather`, compTime) as number,
+      opacity: this.value(layer, `masks.${m.id}.opacity`, compTime) as number,
     }));
   }
 
   objects(layer: Layer, compTime: number): EvaluatedObject3D[] {
-    return (layer.objects ?? []).map((o) => {
-      const descs = object3DDescriptors(o.kind);
-      const typeOf = new Map(descs.map((d) => [d.key, d.type]));
-      const props: Record<string, PropValue> = {};
-      for (const [key, prop] of Object.entries(o.props)) props[key] = this.evalAnim(layer, `objects.${o.id}.${key}`, prop, compTime, typeOf.get(key) ?? 'number');
-      return { id: o.id, kind: o.kind, name: o.name, visible: o.visible, parentId: o.parentId ?? null, assetId: o.assetId ?? null, props };
-    });
+    return (layer.objects ?? []).map((o) => ({
+      id: o.id,
+      kind: o.kind,
+      name: o.name,
+      visible: o.visible,
+      parentId: o.parentId ?? null,
+      assetId: o.assetId ?? null,
+      props: this.evalAll(layer, `objects.${o.id}`, o.props, object3DDescriptors(o.kind), compTime),
+    }));
   }
 
   /* ---------------------------------------------------------------- matrices */

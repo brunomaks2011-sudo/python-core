@@ -5,7 +5,7 @@
 import { spatialSegmentPoint } from '../math/path';
 import type { AnimProp, Keyframe, PropValue, ValueType } from '../model/types';
 import { easingFunction } from './easing';
-import { interpolateValue } from './interpolate';
+import { interpolateValue, isContinuous } from './interpolate';
 
 export function isAnimated(prop: AnimProp | undefined | null): boolean {
   return !!prop && !!prop.keyframes && prop.keyframes.length > 0;
@@ -42,7 +42,8 @@ export function evaluateKeyframes(kfs: readonly Keyframe[], t: number, type: Val
   const b = kfs[i + 1];
   const span = b.time - a.time;
   if (span <= 1e-9) return b.value;
-  if (a.easing?.type === 'hold') return a.value;
+  // a text, a switch or a choice changes at its keyframe, whatever the easing does
+  if (a.easing?.type === 'hold' || !isContinuous(type)) return a.value;
   const u = (t - a.time) / span;
   const eased = easingFunction(a.easing)(u);
   if ((type === 'vec2' || type === 'vec3') && (hasTangents(a) || hasInTangents(b))) {

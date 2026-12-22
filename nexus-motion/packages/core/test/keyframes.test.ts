@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateLooped, evaluateProp, interpolateValue, propVelocity, type AnimProp } from '../src';
+import { createComposition, createLayer, evaluateLooped, evaluateProp, interpolateValue, propVelocity, shownLayerProps, type AnimProp } from '../src';
 
 const kf = (time: number, value: unknown, easing?: unknown) => ({ id: `k${time}`, time, value, easing }) as never;
 
@@ -17,6 +17,28 @@ describe('keyframe evaluation', () => {
     expect(evaluateProp(hold, 1, 'number')).toBe(100);
     const eased: AnimProp = { value: 0, keyframes: [kf(0, 0, { type: 'named', name: 'easeInQuad' }), kf(1, 100)] };
     expect(evaluateProp(eased, 0.5, 'number')).toBeCloseTo(25, 5);
+  });
+
+  it('changes texts, switches and choices at their keyframe, whatever the easing', () => {
+    const back = { type: 'named', name: 'easeOutBack' };
+    const text: AnimProp = { value: '', keyframes: [kf(0, '3', back), kf(1, '2', back), kf(2, 'Go')] };
+    expect([0, 0.99, 1, 1.99, 2, 9].map((t) => evaluateProp(text, t, 'text'))).toEqual(['3', '3', '2', '2', 'Go', 'Go']);
+    const on: AnimProp = { value: false, keyframes: [kf(0, false, back), kf(1, true)] };
+    expect([0.99, 1].map((t) => evaluateProp(on, t, 'boolean'))).toEqual([false, true]);
+  });
+
+  it('lists the settings that matter at any time of a keyframed switch or choice', () => {
+    const layer = createLayer('shape', createComposition());
+    const shown = () => shownLayerProps(layer).map((e) => e.path);
+    layer.props.strokeEnabled.value = false;
+    layer.props.shape.value = 'rectangle';
+    expect(shown()).toContain('props.cornerRadius');
+    expect(shown()).not.toContain('props.stroke');
+    layer.props.strokeEnabled.keyframes = [kf(0, false), kf(1, true)];
+    layer.props.shape.keyframes = [kf(0, 'rectangle'), kf(1, 'star')];
+    expect(shown()).toEqual(expect.arrayContaining(['props.stroke', 'props.cornerRadius', 'props.innerRadius']));
+    layer.props.shape = { value: 'ellipse', expression: 'time < 1 ? "polygon" : "star"' };
+    expect(shown()).toContain('props.innerRadius');
   });
 
   it('interpolates vectors and colors', () => {

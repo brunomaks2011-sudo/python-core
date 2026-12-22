@@ -672,7 +672,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
         const hit = engineHost.hitTest(compPoint(e));
         const l = hit ? findLayer(comp, hit) : undefined;
         if (l?.type === 'precomp' && l.source?.compositionId) editor.openComp(l.source.compositionId, { trail: true });
-        else if (l?.type === 'text') setTextEdit({ layerId: l.id, at: compPoint(e), value: String(l.props.text?.value ?? '') });
+        else if (l?.type === 'text') setTextEdit({ layerId: l.id, at: compPoint(e), value: String(evaluateProp(l.props.text, (editor.time() - l.startTime) / (l.stretch || 1), 'text', '')) });
       }}
       onWheel={onWheel}
       onKeyDown={onKeyDown}
