@@ -1,6 +1,6 @@
 import { Graphics, Matrix, type FillInput } from 'pixi.js';
 import {
-  dashPolyline, degToRad, ellipsePath, flattenPath, gradientSpan, isPathValue, MAX_DASHES, MAX_GRADIENT_COLORS, parseColor, pathBounds, polygonPath, rectPath, starPath, trimPolyline,
+  dashPolyline, degToRad, ellipsePath, flattenPath, gradientSpan, isPathValue, MAX_GRADIENT_COLORS, parseColor, pathBounds, polygonPath, rectPath, starPath, trimPolyline,
   type PathValue, type PropValue, type Vec2,
 } from '@nexus/core';
 import { ShapeGradient } from './gradient';
@@ -39,6 +39,12 @@ function drawBezier(g: Graphics, path: PathValue) {
   }
   if (path.closed) g.closePath();
 }
+
+/** What there is memory for in the lines of all copies of a shape together. */
+const MAX_DASHES = 30_000;
+const MAX_CORNERS = 3e6;
+/** Corners of the polygon that Pixi makes for a round end or a round turn of a line. */
+const roundCorners = (width: number) => 2 * (15 * Math.sqrt(width / 2) + 1);
 
 const colorNum = (c: string) => {
   const rgba = parseColor(c);
@@ -95,16 +101,15 @@ export class ShapeContent implements LayerContent {
     const trimmed = Math.abs(trimEnd - trimStart) < 1 - 1e-6 || trimStart > 1e-6;
     const dash = Math.max(0, num(p.dash, 0));
     const gap = Math.max(0, num(p.gap, 0));
-    const dashed = strokeOn && dash > 0 && gap > 0;
     const sc = colorNum(String(p.stroke ?? '#FFFFFF'));
     const strokeWidth = num(p.strokeWidth, 6);
-    const strokeStyle = (alphaMul: number) => ({
-      width: strokeWidth,
-      color: sc.color,
-      alpha: sc.alpha * num(p.strokeOpacity, 1) * alphaMul,
-      join: String(p.lineJoin ?? 'round') as 'miter' | 'round' | 'bevel',
-      cap: String(p.lineCap ?? 'round') as 'butt' | 'round' | 'square',
-    });
+    const cap = String(p.lineCap ?? 'round') as 'butt' | 'round' | 'square';
+    const count = Math.max(1, Math.min(500, Math.round(num(p.repeatCount, 1))));
+    const corners = roundCorners(strokeWidth) * count;
+    const join = corners * 2 * path.vertices.length > 2 * MAX_CORNERS ? 'bevel' : (String(p.lineJoin ?? 'round') as 'miter' | 'round' | 'bevel');
+    const strokeStyle = (alphaMul: number) => ({ width: strokeWidth, color: sc.color, alpha: sc.alpha * num(p.strokeOpacity, 1) * alphaMul, join, cap });
+    // the ends of wide lines close small gaps
+    const dashed = strokeOn && dash > 0 && gap > 0 && (cap === 'butt' || gap * gap > strokeWidth);
 
     // polyline representation only when needed (trim/dash)
     let pieces: Vec2[][] | null = null;
@@ -113,12 +118,16 @@ export class ShapeContent implements LayerContent {
       const pts = flattenPath(path, tol);
       pieces = trimmed ? trimPolyline(pts, path.closed, Math.min(trimStart, trimEnd), Math.max(trimStart, trimEnd), trimOffset) : [path.closed && pts.length ? [...pts, pts[0]] : pts];
     }
-    const count = Math.max(1, Math.min(500, Math.round(num(p.repeatCount, 1))));
     const off = vec(p.repeatOffset, [0, 0]);
     const rot = degToRad(num(p.repeatRotation, 0));
     const scl = vec(p.repeatScale, [1, 1]);
     const endOpacity = num(p.repeatEndOpacity, 1);
-    const lines = strokeOn && pieces ? (dashed ? pieces.flatMap((piece, _, all) => dashPolyline(piece, dash, gap, num(p.dashOffset, 0), Math.max(100, MAX_DASHES / count / all.length))) : pieces).filter((line) => line.length > 1) : [];
+    let lines = strokeOn && pieces ? pieces : [];
+    if (dashed) {
+      const most = Math.min(MAX_DASHES / count, MAX_CORNERS / 2 / corners) / lines.length;
+      lines = lines.flatMap((piece) => dashPolyline(piece, dash, gap, num(p.dashOffset, 0), Math.max(1, most)));
+    }
+    lines = lines.filter((line) => line.length > 1);
     const step = new Matrix().scale(scl[0], scl[1]).rotate(rot).translate(off[0], off[1]);
     const matrices: Matrix[] = [];
     let m = new Matrix();

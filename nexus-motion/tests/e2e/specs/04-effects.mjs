@@ -24,6 +24,38 @@ export default {
       await app.shot('04-effect');
     },
 
+    'draws absurd numbers without running out of memory': async (app) => {
+      const cases = [
+        { props: { size: [1e9, 1e9], strokeEnabled: true, dash: 20, gap: 10 } },
+        { props: { shape: 'star', outerRadius: 1e9, innerRadius: -1e9, strokeEnabled: true, dash: 1, gap: 1 } },
+        { props: { strokeEnabled: true, strokeWidth: 1e9, dash: 1, gap: 1, lineCap: 'butt' } },
+        { type: 'particles', props: { burst: 1e9, rate: 1e9, size: 1e9 } },
+        { type: 'text', props: { fontSize: 1e9, letterSpacing: 1e9, strokeEnabled: true, strokeWidth: 1e9 } },
+        { type: 'shader', props: { size: [1e9, 1e9] } },
+        { effect: 'blur', param: 'amount', value: 1e9 },
+        { effect: 'dropShadow', param: 'offset', value: [1e9, -1e9] },
+        { effect: 'displacementMap', param: 'scale', value: [1e9, 1e9] },
+      ];
+      await app.blank({ width: 320, height: 180 });
+      for (const c of cases) {
+        const what = JSON.stringify(c);
+        const drawn = app.studio(async (s, c) => {
+          s.actions.deleteLayers(s.editor.comp().layers.map((l) => l.id));
+          const id = s.actions.addLayer(c.type ?? 'shape', { name: 'Absurd', props: c.props });
+          if (c.effect) {
+            s.actions.addEffect(c.effect, [id]);
+            const e = s.editor.comp().layers[0].effects[0];
+            s.actions.setProp([id], `effects.${e.id}.${c.param}`, c.value);
+          }
+          s.editor.setTime(0.5);
+          const frame = await s.engine.exactFrame(0);
+          return { width: frame.width, problems: Object.keys(s.uiState().engineDiagnostics) };
+        }, c);
+        const r = await Promise.race([drawn, new Promise((ok) => setTimeout(() => ok('took too long'), 15_000))]);
+        assert.deepEqual(r, { width: 320, problems: [] }, what);
+      }
+    },
+
     'renders every built-in effect without shader errors': async (app) => {
       await box(app);
       const types = await app.studio((s) => s.effectTypes());

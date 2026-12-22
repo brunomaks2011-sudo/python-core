@@ -170,7 +170,8 @@ export function simulateParticles(pp: ParticleParams, time: number, out?: Partic
     state.alpha[k] = lerp(pp.opacityStart, pp.opacityEnd, u) * fadeIn;
   };
   // initial burst at t = 0 (index space starting at 1e7 so it never collides with stream ids)
-  for (let i = 0; i < pp.burst; i++) add(10_000_000 + i, 0);
+  const burst = t < lifeMax ? Math.min(pp.burst, max) : 0;
+  for (let i = 0; i < burst; i++) add(10_000_000 + i, 0);
   if (pp.rate > 0) {
     const first = Math.max(0, Math.floor((t - lifeMax) * pp.rate));
     const last = Math.floor(t * pp.rate);

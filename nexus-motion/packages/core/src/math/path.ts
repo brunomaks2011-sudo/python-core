@@ -259,14 +259,11 @@ export function trimPolyline(pts: Vec2[], closed: boolean, start: number, end: n
   return ranges.map(([a, b]) => sliceAt(a, b));
 }
 
-/** More dashes than this take long to draw and look like a solid line anyway. */
-export const MAX_DASHES = 10_000;
-
 /**
  * Split a polyline into dashes (dash/gap lengths in pixels, offset shifts the pattern).
  * A pattern that would need more than `most` dashes gets coarser.
  */
-export function dashPolyline(pts: Vec2[], dash: number, gap: number, offset = 0, most = MAX_DASHES): Vec2[][] {
+export function dashPolyline(pts: Vec2[], dash: number, gap: number, offset = 0, most = Infinity): Vec2[][] {
   if (dash <= 0 || gap <= 0 || pts.length < 2) return [pts];
   const coarser = Math.max(1, polylineLength(pts) / (dash + gap) / most);
   dash *= coarser;

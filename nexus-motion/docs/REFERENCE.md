@@ -15,7 +15,7 @@ Every layer, property, effect, 3D object, easing, font and command, by the names
 - Percentages are factors: 1 is 100 %, also where the app shows a % sign.
 - Colors are `"#RRGGBB"` or `"#RRGGBBAA"`. In scripts, CSS colors and `hsl()`, `rgb()` work too.
 - Numbers, points, colors and paths move from one keyframe to the next. Texts, switches and choices change at the keyframe.
-- The ranges are those of the controls in the app.
+- Where a range is given, values outside of it count as its nearest end.
 
 ## Layers
 
@@ -44,7 +44,7 @@ Scripts also understand short names:
 | `color` | `fill` of shapes and text, `tint` of images and videos |
 | `fill: false` | No fill |
 | `stroke` | A color, or `{ color, width, dash, gap }` |
-| `gradient` | A list of two to five colors, or `{ type, colors, angle, start, end }` |
+| `gradient` | A list of two to five colors, or `{ type, colors, angle, offset, start, end }` |
 | `points` `closed` | A path as a list of points |
 | `d` | A path in SVG notation |
 

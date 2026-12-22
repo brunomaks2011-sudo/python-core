@@ -273,7 +273,7 @@ export class Scene3DContent implements LayerContent {
       case 'torus':
         return new T.TorusGeometry(num(p.radius, 1.1), num(p.tube, 0.38), 32, 96);
       case 'torusKnot':
-        return new T.TorusKnotGeometry(num(p.radius, 1), num(p.tube, 0.3), 220, 32, Math.round(num(p.p, 2)), Math.round(num(p.q, 3)));
+        return new T.TorusKnotGeometry(num(p.radius, 1), num(p.tube, 0.3), 220, 32, Math.round(num(p.p, 2)) || 1, Math.round(num(p.q, 3)));
       case 'icosahedron':
         return new T.IcosahedronGeometry(num(p.radius, 1.2), Math.round(num(p.detail, 0)));
       case 'capsule':

@@ -35,9 +35,11 @@ export interface StackConfig {
   opacity: number;
   blend: BlendMode;
   /** Effects fetch from anywhere in the layer, so they need the parts outside of the frame, too. */
-  whole?: boolean;
+  whole: boolean;
+  /** Pixels around the layer for what its effects spread there. */
+  room: number;
   /** Draw the layer with smooth edges. It takes several times the memory. */
-  smooth?: boolean;
+  smooth: boolean;
   /** Adjustment layer: mix processed with original by opacity instead of blending. */
   adjustment?: boolean;
   /**
@@ -73,11 +75,9 @@ export class StackFilter extends Filter {
     this.layer = cfg.place;
     this.mirror = !!cfg.mirrorEdges;
     this.clipToViewport = !cfg.whole;
-    this.antialias = cfg.smooth === false ? 'off' : 'inherit';
-    let pad = 0;
+    this.antialias = cfg.smooth ? 'inherit' : 'off';
     // without room around the picture, Pixi's own filters repeat its edge
-    if (!cfg.mirrorEdges) for (const f of this.effects) pad += f.padding;
-    this.padding = Math.ceil(pad);
+    this.padding = cfg.mirrorEdges ? 0 : cfg.room;
     const c = this.composite;
     c.set('uOpacity', Math.max(0, Math.min(1, cfg.opacity)));
     c.set('uMixOriginal', cfg.adjustment ? 1 : 0);

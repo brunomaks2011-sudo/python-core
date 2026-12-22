@@ -32,6 +32,10 @@ describe('paths', () => {
     const dashes = dashPolyline([[0, 0], [100, 0]], 10, 10);
     expect(dashes).toHaveLength(5);
     expect(polylineLength(dashes[0])).toBeCloseTo(10);
+    // a pattern that is too fine gets coarser
+    const coarse = dashPolyline([[0, 0], [1e9, 0]], 10, 30, 0, 100);
+    expect(coarse).toHaveLength(100);
+    expect(polylineLength(coarse[0])).toBeCloseTo(2.5e6);
   });
 
   it('parses and prints SVG paths', () => {

@@ -39,4 +39,13 @@ describe('particles', () => {
     expect(burst.count).toBe(25);
     expect(simulateParticles(particleParams({ rate: 0, burst: 25, lifetime: 1 }), 2).count).toBe(0);
   });
+
+  it('does not count to a billion', () => {
+    const huge = particleParams({ rate: 1e9, burst: 1e9, lifetime: 1, maxParticles: 100 });
+    const start = performance.now();
+    expect(simulateParticles(huge, 0.5).count).toBe(100);
+    expect(simulateParticles(huge, 1e6).count).toBe(100);
+    expect(simulateParticles({ ...huge, rate: 0 }, 5).count).toBe(0);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
 });

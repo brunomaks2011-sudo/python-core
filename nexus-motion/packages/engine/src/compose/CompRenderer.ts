@@ -6,7 +6,7 @@
  * group's content; adjustment layers wrap everything below them at their level.
  * Nodes persist between frames and are updated in place.
  */
-import { Container, Filter, Graphics, Matrix, Rectangle, Sprite, type RenderTexture } from 'pixi.js';
+import { Container, Filter, Graphics, Matrix, Rectangle, Sprite, type Renderer, type RenderTexture, type WebGLRenderer } from 'pixi.js';
 import {
   CompositionEvaluator, findComposition, Mat, matteSourceIds, parseColor,
   type Composition, type ExpressionResolver, type Layer, type LayerType, type Mat2D, type Project, type Vec2,
@@ -14,7 +14,7 @@ import {
 import type { EffectFrame, EffectImpl, EffectInstance } from '../effects/builtin';
 import { SHADERS } from '../effects/shaders';
 import { ShaderFilter } from '../gl/filters';
-import { targetOfSize } from '../gl/target';
+import { affordable, MAX_WHOLE, targetOfSize } from '../gl/target';
 import { EmptyContent, GroupContent, ImageContent, SolidContent } from '../layers/basic';
 import { ParticlesContent, PrecompContent, ShaderContent, type NestedComp } from '../layers/generated';
 import { ShapeContent } from '../layers/shape';
@@ -217,7 +217,7 @@ class LayerNode {
     if (needStack) {
       this.stack ??= new StackFilter();
       const place = { host: this.root, matrix: rel, rect: bounds, scale: ef.pixelScale };
-      this.stack.configure(filters, { place, opacity, blend: layer.blendMode, ...drawingArea(boxOf(this.geometry.quad), filters, whole, ctx) });
+      this.stack.configure(filters, { place, opacity, blend: layer.blendMode, ...drawingArea(boxOf(this.geometry.quad), filters, whole, ctx, this.services.renderer) });
       if (this.outer.filters?.[0] !== this.stack || this.outer.filters.length !== 1) this.outer.filters = [this.stack];
       this.outer.alpha = 1;
     } else {
@@ -239,7 +239,7 @@ class LayerNode {
 
   private renderMotionBlur(ctx: Ctx, mats: Mat2D[], bounds: Rect, worldScale: number, parentInv: Mat2D | null) {
     const renderer = this.services.renderer;
-    const res = Math.min(2, Math.max(0.1, ctx.viewScale * worldScale));
+    const res = affordable(Math.min(2, Math.max(0.1, ctx.viewScale * worldScale)), bounds.width, bounds.height);
     const pad = 2;
     this.mbRT = targetOfSize(this.mbRT, (bounds.width + pad * 2) * res, (bounds.height + pad * 2) * res);
     const ox = bounds.x - pad;
@@ -329,8 +329,10 @@ class LayerNode {
       }
     }
     this.stack ??= new StackFilter();
-    const place = { host: this.below, matrix: parentInv ?? Mat.identity(), rect: { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height }, scale: ctx.viewScale };
-    this.stack.configure(filters, { place, opacity, blend: 'normal', adjustment: true, mirrorEdges: !parentInv, mask });
+    const rect = { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height };
+    const place = { host: this.below, matrix: parentInv ?? Mat.identity(), rect, scale: ctx.viewScale };
+    const area = drawingArea(rect, parentInv ? filters : [], false, ctx, this.services.renderer);
+    this.stack.configure(filters, { place, opacity, blend: 'normal', adjustment: true, mirrorEdges: !parentInv, mask, ...area });
     this.below.filters = [this.stack];
     // top-level adjustments process the full composition frame
     if (!parentInv) this.below.filterArea = new Rectangle(0, 0, ctx.comp.width, ctx.comp.height);
@@ -369,24 +371,44 @@ function boxOf(q: Vec2[]): Rect {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
-/** Largest side and number of pixels of a texture that holds a layer together with what is outside of the frame. */
-const MAX_WHOLE = { side: 8192, pixels: 2 ** 25 };
 /** Largest texture, in pixels, that a layer is drawn on with smooth edges. */
 const MAX_SMOOTH = 2 ** 24;
+/** Texture size, in pixels, up to which effects always get the room they ask for. */
+const SMALL = 2 ** 22;
 
-/** What there is memory for: the parts of a layer outside of the frame, smooth edges. */
-function drawingArea(box: Rect, filters: Filter[], whole: boolean, ctx: Ctx): { whole: boolean; smooth: boolean } {
+/** What there is memory for: the parts of a layer outside of the frame, room around it for its effects, smooth edges. */
+function drawingArea(box: Rect, filters: Filter[], whole: boolean, ctx: Ctx, renderer: Renderer): { whole: boolean; room: number; smooth: boolean } {
   const { viewScale: k, comp } = ctx;
-  const pad = filters.reduce((n, f) => n + (f.enabled ? f.padding : 0), 0);
   // Pixi's textures have powers of two as sides
-  const side = (px: number) => 2 ** Math.ceil(Math.log2(Math.max(1, px + 2 * pad)));
+  const side = (px: number) => 2 ** Math.ceil(Math.log2(Math.max(1, px)));
+  let room = Math.ceil(filters.reduce((n, f) => n + (f.enabled ? f.padding : 0), 0));
+  // twice the frame is enough to see everything that comes back into it
+  const [frameW, frameH] = [Math.ceil(comp.width * k), Math.ceil(comp.height * k)];
+  const [most, mostPixels] = [maxTextureSide(renderer), Math.max(SMALL, 4 * side(frameW) * side(frameH))];
+  while (room > 0) {
+    const [a, b] = [side(frameW + 2 * room), side(frameH + 2 * room)];
+    if (a <= most && b <= most && a * b <= mostPixels) break;
+    // the most room with which one of the sides gets shorter
+    room = Math.max(0, Math.floor(Math.max(a / 2 - frameW, b / 2 - frameH) / 2));
+  }
   if (whole) {
     const visible = box.x < comp.width && box.y < comp.height && box.x + box.width > 0 && box.y + box.height > 0;
-    const [w, h] = [side(box.width * k), side(box.height * k)];
-    if (visible && w <= MAX_WHOLE.side && h <= MAX_WHOLE.side && w * h <= MAX_WHOLE.pixels) return { whole, smooth: w * h <= MAX_SMOOTH };
+    const [w, h] = [side(box.width * k + 2 * room), side(box.height * k + 2 * room)];
+    if (visible && w <= MAX_WHOLE.side && h <= MAX_WHOLE.side && w * h <= MAX_WHOLE.pixels) return { whole, room, smooth: w * h <= MAX_SMOOTH };
   }
   const shown = (from: number, size: number, frame: number) => Math.max(0, Math.min(frame, from + size) - Math.max(0, from)) * k;
-  return { whole: false, smooth: side(shown(box.x, box.width, comp.width)) * side(shown(box.y, box.height, comp.height)) <= MAX_SMOOTH };
+  return { whole: false, room, smooth: side(shown(box.x, box.width, comp.width) + 2 * room) * side(shown(box.y, box.height, comp.height) + 2 * room) <= MAX_SMOOTH };
+}
+
+const textureSides = new WeakMap<Renderer, number>();
+
+function maxTextureSide(renderer: Renderer): number {
+  let most = textureSides.get(renderer);
+  if (!most) {
+    const { gl } = renderer as WebGLRenderer;
+    textureSides.set(renderer, (most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number) || MAX_WHOLE.side));
+  }
+  return most;
 }
 
 function quadOf(m: Mat2D, b: Rect): [Vec2, Vec2, Vec2, Vec2] {

@@ -30,7 +30,7 @@ export class MaskRaster {
     let res = Math.max(0.05, resolution);
     if (w * res > MAX_DIM) res = MAX_DIM / w;
     if (h * res > MAX_DIM) res = Math.min(res, MAX_DIM / h);
-    res = Math.round(res * 100) / 100;
+    if (res > 0.1) res = Math.round(res * 100) / 100;
     const key = JSON.stringify([active, x0, y0, w, h, res]);
     if (key === this.key && this.texture) return true;
     this.key = key;

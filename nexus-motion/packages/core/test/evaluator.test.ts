@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CompositionEvaluator, createComposition, createLayer, Mat, normalizeGroups, setKeyframe } from '../src';
+import { CompositionEvaluator, createComposition, createEffect, createLayer, createObject3D, Mat, normalizeGroups, setKeyframe, withinLimits, type PropertyDescriptor } from '../src';
 
 function comp() {
   return createComposition({ width: 1000, height: 500, duration: 10 });
@@ -12,6 +12,64 @@ describe('Mat.maxScale', () => {
     expect(Mat.maxScale(m)).toBeCloseTo(3);
     expect(Mat.maxScale({ ...m, a: 0, b: 0 })).toBeCloseTo(0.1); // seen from the side
     expect(Mat.maxScale({ a: -2, b: 0, c: 0, d: 2, tx: 0, ty: 0 })).toBeCloseTo(2);
+  });
+});
+
+describe('limits of properties', () => {
+  const d = (extra: Partial<PropertyDescriptor>): PropertyDescriptor => ({ key: 'k', label: 'K', type: 'number', default: 5, ...extra });
+
+  it('ends at the hard limits, or far away when there are none', () => {
+    expect(withinLimits(3, d({ min: 0, max: 10 }))).toBe(3);
+    expect(withinLimits(-3, d({ min: 0, max: 10 }))).toBe(0);
+    expect(withinLimits(30, d({ min: 0, max: 10 }))).toBe(10);
+    expect(withinLimits(30, d({ softMax: 10 }))).toBe(30); // only the slider ends there
+    expect(withinLimits(Infinity, d({}))).toBe(1e9);
+    expect(withinLimits(-1e12, d({ unit: 'px' }))).toBe(-1e6);
+    expect(withinLimits([4, 1e9], d({ type: 'vec2', default: [0, 0] }))).toEqual([4, 1e6]);
+    expect(withinLimits([-1, 2, 3], d({ type: 'vec3', default: [0, 0, 0], min: 0 }))).toEqual([0, 2, 3]);
+  });
+
+  it('takes the default for what is no number', () => {
+    expect(withinLimits(NaN, d({}))).toBe(5);
+    expect(withinLimits('7', d({}))).toBe(5);
+    expect(withinLimits([1], d({ type: 'vec2', default: [8, 9] }))).toEqual([1, 9]);
+    expect(withinLimits(null as never, d({ type: 'vec2', default: [8, 9] }))).toEqual([8, 9]);
+  });
+
+  it('leaves other values and sound points as they are', () => {
+    const p = [1, 2] as [number, number];
+    expect(withinLimits(p, d({ type: 'vec2', default: [0, 0] }))).toBe(p);
+    expect(withinLimits('#ff0000', d({ type: 'color', default: '#000000' }))).toBe('#ff0000');
+    expect(withinLimits(true, d({ type: 'boolean', default: false }))).toBe(true);
+  });
+
+  it('holds for keyframes and expressions of layers, effects, masks and 3D objects', () => {
+    const c = comp();
+    const l = createLayer('shape', c);
+    l.transform.opacity = { value: 0 };
+    setKeyframe(l.transform.opacity, 0, 0);
+    setKeyframe(l.transform.opacity, 1, 1);
+    l.transform.opacity.keyframes![0].easing = { type: 'spring', stiffness: 300, damping: 4 } as never; // overshoots
+    l.props.strokeWidth = { value: -4 };
+    l.props.size = { value: [1e12, 20] };
+    l.transform.rotation = { value: 0, expression: 'x', expressionEnabled: true };
+    const blur = createEffect('blur');
+    blur.params.amount = { value: 1e300 };
+    l.effects = [blur];
+    l.masks = [{ id: 'm', name: 'M', mode: 'add', inverted: false, path: { value: { closed: true, vertices: [] } }, feather: { value: -5 }, opacity: { value: 7 } }];
+    const scene = createLayer('scene3d', c);
+    const box = createObject3D('box', {});
+    box.props.opacity = { value: 9 };
+    scene.objects = [box];
+    c.layers = [l, scene];
+    const ev = new CompositionEvaluator(null, c, { expressions: () => 'oops' });
+    for (let t = 0; t <= 1; t += 0.05) expect(ev.transform(l, t).opacity).toBeLessThanOrEqual(1);
+    expect(ev.transform(l, 0).rotation).toBe(0);
+    expect(ev.props(l, 0)).toMatchObject({ strokeWidth: 0, size: [1e6, 20] });
+    expect(ev.value(l, 'props.strokeWidth', 0)).toBe(0);
+    expect(ev.effects(l, 0)[0].params.amount).toBeLessThanOrEqual(1e6);
+    expect(ev.masks(l, 0)[0]).toMatchObject({ feather: 0, opacity: 1 });
+    expect(ev.objects(scene, 0)[0].props.opacity).toBe(1);
   });
 });
 

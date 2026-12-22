@@ -2,7 +2,7 @@
 import { Container, Matrix, Particle, ParticleContainer, Rectangle, Sprite, Texture, type RenderTexture } from 'pixi.js';
 import { findComposition, type PropValue, type Vec2 } from '@nexus/core';
 import { createLayerShader } from '../effects/custom';
-import { targetOfSize } from '../gl/target';
+import { affordable, targetOfSize } from '../gl/target';
 import { particleParams, simulateParticles, type ParticleState } from '../particles/simulate';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
@@ -43,7 +43,7 @@ export class PrecompContent implements LayerContent {
     }
     this.size = [comp.width, comp.height];
     const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
-    this.res = Math.round(res * 20) / 20;
+    this.res = affordable(Math.round(res * 20) / 20, comp.width, comp.height);
     this.rt = targetOfSize(this.rt, comp.width * this.res, comp.height * this.res);
     this.nested!.update({ project: frame.project, time: frame.sourceTime, viewScale: this.res, playing: frame.playing, motionBlur: frame.motionBlur, transparent: true, expressions: frame.expressions });
     frame.services.renderer.render({ container: this.nested!.stage, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
@@ -85,7 +85,8 @@ export class ShaderContent implements LayerContent {
     }
     frame.services.diagnose(`layer:${frame.layer.id}:shader`, this.shader.ok ? null : this.shader.compiled.diagnostics.map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)).join('\n'));
     this.size = vec(frame.props.size, [frame.comp.width, frame.comp.height]);
-    const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
+    this.size = [Math.max(0, this.size[0]), Math.max(0, this.size[1])];
+    const res = affordable(Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale))), ...this.size);
     const w = Math.max(1, Math.round(this.size[0] * res));
     const h = Math.max(1, Math.round(this.size[1] * res));
     this.rt = targetOfSize(this.rt, w, h);
