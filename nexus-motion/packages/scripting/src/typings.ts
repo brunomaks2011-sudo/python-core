@@ -462,8 +462,10 @@ declare class MacroLayer extends LayerHandle {
   joinGroup(group: LayerHandle | string | null): this;
   /** Dissolve this group. Its transform passes to the members, which are returned. */
   ungroup(): MacroLayer[];
-  /** Value at a composition time (default: playhead). */
+  /** Value at a composition time (default: playhead), before any expression. */
   get(prop: string, time?: number): unknown;
+  /** What is seen at these composition times, with expressions: layer.sample(["x", "opacity"], range(0, 2, 0.1)) */
+  sample<K extends string>(props: readonly K[], times: readonly number[]): Array<{ time: number } & { [P in K]: P extends "x" | "y" | "rotation" | "opacity" ? number : P extends "position" | "scale" | "anchor" ? [number, number] : any }>;
   /** Set like the inspector: keyframes animated properties at \`time\` (default: playhead). */
   set(prop: string, value: unknown, time?: number): this;
   set(values: Record<string, unknown>, time?: number): this;
@@ -531,13 +533,15 @@ interface PluginEffect {
   description?: string;
   keywords?: readonly string[];
   /**
-   * GLSL with \`vec4 effect(vec2 uv)\`. sampleTexture(uv) reads the layer; uTime, uResolution, uProgress and
-   * uPixelScale are there. Uniforms become parameters: \`uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5\`
+   * GLSL with \`vec4 effect(vec2 uv)\`: uv runs from 0 to 1 across the layer and turns with it. sampleTexture(uv)
+   * reads the layer, uResolution is its size in its own pixels, nxPx(vec2) a distance in them as a step in uv,
+   * uTime the time in seconds. Uniforms become parameters:
+   * \`uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5\`
    */
   glsl?: string;
   /** Several shaders instead, each working on what the one before it made. */
   passes?: readonly string[];
-  /** Room around the layer in pixels, or the name of the parameter that gives it. */
+  /** Room around the layer in its pixels, or the name of the parameter that gives it. What is drawn beyond is cut off. */
   padding?: number | string;
 }
 interface PluginGenerator<P> {

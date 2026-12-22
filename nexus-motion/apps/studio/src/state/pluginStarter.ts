@@ -35,7 +35,7 @@ export default definePlugin({
 uniform float uSize; // @param label="Size" min=2 max=200 default=24
 uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5
 vec4 effect(vec2 uv) {
-  float y = uv.y * uResolution.y / uPixelScale;
+  float y = uv.y * uResolution.y;
   return sampleTexture(uv) * (1.0 - uAmount * step(0.5, fract(y / uSize)));
 }\`,
     },

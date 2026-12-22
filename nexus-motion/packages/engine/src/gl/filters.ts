@@ -2,7 +2,7 @@
  * Helpers to build Pixi v8 GLSL filters with typed uniforms, plus GLSL validation that
  * reports compile errors with user-code line numbers (for custom shaders and AI output).
  */
-import { defaultFilterVert, Filter, GlProgram, type TextureSource } from 'pixi.js';
+import { defaultFilterVert, Filter, GlProgram, type Matrix, type TextureSource } from 'pixi.js';
 import { parseColor } from '@nexus/core';
 
 export type UniformType = 'f32' | 'i32' | 'vec2<f32>' | 'vec3<f32>' | 'vec4<f32>';
@@ -39,13 +39,33 @@ export function glProgram(fragment: string, name = 'nexus-filter'): GlProgram {
   return p;
 }
 
+/** Uniforms of the standard header that StackFilter sets. */
+const PLACE_UNIFORMS: UniformSpec = {
+  uNxBasis: { type: 'vec4<f32>', value: [1, 0, 0, 1] },
+  uNxOrigin: { type: 'vec2<f32>', value: [0, 0] },
+  uNxSize: { type: 'vec2<f32>', value: [0, 0] },
+  uNxRoom: { type: 'f32', value: 0 },
+  uNxMirror: { type: 'f32', value: 0 },
+};
+
+/** Where a layer is in the texture that is filtered. */
+export interface FilterPlace {
+  /** Texture coordinates → 0..1 across the layer. */
+  toLayer: Matrix;
+  /** Size of the layer in pixels. */
+  size: [number, number];
+  /** Pixels around the layer that the effects so far may draw on. */
+  room: number;
+  /** The picture goes on beyond its edge as in a mirror. */
+  mirror: boolean;
+}
+
 /** A Filter whose uniforms live in the `nx` resource group. */
 export class ShaderFilter extends Filter {
-  constructor(
-    fragment: string,
-    public readonly spec: UniformSpec,
-    opts: ShaderFilterOptions = {},
-  ) {
+  readonly spec: UniformSpec;
+
+  constructor(fragment: string, uniformSpec: UniformSpec, opts: ShaderFilterOptions = {}) {
+    const spec: UniformSpec = fragment.includes('uNxBasis') ? { ...uniformSpec, ...PLACE_UNIFORMS } : uniformSpec;
     const uniforms: Record<string, { type: UniformType; value: number | Float32Array }> = {};
     for (const [k, d] of Object.entries(spec)) uniforms[k] = { type: d.type, value: Array.isArray(d.value) ? new Float32Array(d.value) : d.value };
     super({
@@ -58,6 +78,7 @@ export class ShaderFilter extends Filter {
       resolution: 'inherit',
       blendRequired: opts.blendRequired ?? false,
     });
+    this.spec = spec;
   }
 
   get u(): Record<string, number | Float32Array> {
@@ -80,6 +101,15 @@ export class ShaderFilter extends Filter {
       src = n === 3 ? [c[0], c[1], c[2]] : [c[0], c[1], c[2], c[3]];
     } else src = Array.isArray(value) ? value : [Number(value)];
     for (let i = 0; i < n; i++) arr[i] = Number(src[i] ?? 0);
+  }
+
+  place({ toLayer: m, size, room, mirror }: FilterPlace): void {
+    if (!this.spec.uNxBasis) return;
+    this.set('uNxBasis', [m.a, m.c, m.b, m.d]);
+    this.set('uNxOrigin', [m.tx, m.ty]);
+    this.set('uNxSize', size);
+    this.set('uNxRoom', room);
+    this.set('uNxMirror', mirror);
   }
 
   setTexture(name: string, source: TextureSource): void {

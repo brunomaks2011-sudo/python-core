@@ -46,16 +46,18 @@ export function compileUserShader(code: string, purpose: 'effect' | 'layer'): Co
     const user = rewriteBoolUniforms(code.replace(RESERVED_DECL, '').replace(IO_DECL, ''));
     const prelude = `${FILTER_HEADER}${NOISE_GLSL}${BUILTIN_UNIFORMS}
 vec4 sampleTexture(vec2 uv) { return nxSampleLocal(uv); }
-// a distance in composition pixels as a step in uv
-vec2 nxPx(vec2 d) { return d * uPixelScale / uOutputFrame.zw; }
+// a distance in pixels of the layer as a step in uv
+vec2 nxPx(vec2 d) { return d / uResolution; }
 #define iChannel0 uTexture
 `;
+    const run = style === 'effect' ? 'vec4 c = effect(nxLocal());' : 'vec4 c = vec4(0.0); mainImage(c, vec2(nxLocal().x, 1.0 - nxLocal().y) * iResolution.xy);';
     const main =
-      style === 'effect'
-        ? `\nvoid main() { finalColor = effect(nxLocal()); }\n`
-        : purpose === 'layer'
-          ? `\nvoid main() { vec2 uv = nxLocal(); vec4 c = vec4(0.0); mainImage(c, vec2(uv.x, 1.0 - uv.y) * iResolution.xy); c.a = clamp(c.a, 0.0, 1.0); finalColor = vec4(c.rgb * c.a, c.a); }\n`
-          : `\nvoid main() { vec2 uv = nxLocal(); vec4 c = vec4(0.0); mainImage(c, vec2(uv.x, 1.0 - uv.y) * iResolution.xy); finalColor = c; }\n`;
+      purpose === 'effect'
+        ? // what a shader makes up by itself ends with the layer, also when the layer is turned
+          `\nvoid main() { ${run} finalColor = c * nxWithin(uNxRoom + 0.5); }\n`
+        : style === 'effect'
+          ? `\nvoid main() { ${run} finalColor = c; }\n`
+          : `\nvoid main() { ${run} c.a = clamp(c.a, 0.0, 1.0); finalColor = vec4(c.rgb * c.a, c.a); }\n`;
     fragment = `${prelude}\n${user}${main}`;
     lineOffset = countLines(prelude) + 1;
   }
@@ -105,8 +107,8 @@ function bindUniforms(filter: ShaderFilter, compiled: CompiledShader, p: Record<
   filter.set('iTime', localTime);
   filter.set('uProgress', progress);
   filter.set('uPixelScale', f.pixelScale);
-  filter.set('uResolution', [f.areaW, f.areaH]);
-  filter.set('iResolution', [f.areaW, f.areaH, 1]);
+  filter.set('uResolution', [f.width, f.height]);
+  filter.set('iResolution', [f.width, f.height, 1]);
   filter.set('iFrame', Math.floor(localTime * f.fps));
   for (const prm of compiled.params) {
     const v = p[prm.key] ?? prm.default;
@@ -124,6 +126,7 @@ export function createCustomEffect(code: string): UserShaderInstance {
   const filter = new ShaderFilter(ok ? compiled.fragment : PASSTHROUGH, ok ? compiled.spec : {}, { name: 'nexus-custom-effect', padding: 0 });
   return {
     filters: [filter],
+    whole: true, // nobody knows where it looks
     diagnostics: compiled.diagnostics,
     params: compiled.params,
     error: ok ? null : compiled.diagnostics.map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)).join('\n'),
@@ -148,6 +151,7 @@ export function shaderEffect(spec: ShaderEffectSpec): EffectImpl {
       const passes = spec.passes.map(createCustomEffect);
       return {
         filters: passes.flatMap((x) => x.filters),
+        whole: true,
         error: passes.find((x) => x.error)?.error ?? null,
         update(p, f) {
           for (const x of passes) x.update(p, f);

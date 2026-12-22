@@ -1,26 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { registerPluginTypes, readManifest } from '../src/plugins';
-import { SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS, declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings } from '../src/typings';
-
-/** Check scripts together, like tabs that are open in the code editor. */
-function check(typings: string, scripts: Record<string, string>): string[] {
-  const files = new Map([['/api.d.ts', typings], ...Object.entries(scripts).map(([name, code]) => [`/${name}`, code] as const)]);
-  const options = { ...SCRIPT_CHECK_OPTIONS, lib: SCRIPT_CHECK_OPTIONS.lib.map((l) => `lib.${l}.d.ts`), noEmit: true, types: [] } as ts.CompilerOptions;
-  const host = ts.createCompilerHost(options);
-  const { getSourceFile, fileExists, readFile } = host;
-  host.getSourceFile = (name, version) => (files.has(name) ? ts.createSourceFile(name, files.get(name)!, version) : getSourceFile(name, version));
-  host.fileExists = (name) => files.has(name) || fileExists(name);
-  host.readFile = (name) => files.get(name) ?? readFile(name);
-  return ts
-    .getPreEmitDiagnostics(ts.createProgram([...files.keys()], options, host))
-    .filter((d) => !SCRIPT_CHECK_IGNORED.includes(d.code))
-    .map((d) => {
-      const line = d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start).line + 1 : 0;
-      return `${d.file?.fileName ?? ''}:${line} ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`.slice(0, 400);
-    });
-}
+import { declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings } from '../src/typings';
+import { check } from './check';
 
 const dir = new URL('../../../examples/scenes/', import.meta.url);
 const templates = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]));

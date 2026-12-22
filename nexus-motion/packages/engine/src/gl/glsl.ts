@@ -4,7 +4,14 @@
  * validation compiles the same source the renderer does.
  */
 
-/** Standard filter header: input texture, Pixi's global filter uniforms and helpers. */
+/**
+ * Standard filter header: input texture, Pixi's global filter uniforms and helpers.
+ *
+ * Pixi filters the part of the screen that a layer covers. Effects count in the layer itself
+ * instead, so that they look the same while it moves out of the frame, turns, or gets room
+ * around it for a glow. StackFilter passes where the layer is; without that (a shader that
+ * fills its own texture) the filtered area takes its place.
+ */
 export const FILTER_HEADER = /* glsl */ `precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -13,18 +20,44 @@ uniform highp vec4 uInputSize;
 uniform highp vec4 uOutputFrame;
 uniform highp vec4 uOutputTexture;
 uniform highp vec4 uInputClamp;
+uniform highp vec4 uNxBasis;
+uniform highp vec2 uNxOrigin;
+uniform highp vec2 uNxSize;
+uniform highp float uNxRoom;
+uniform float uNxMirror;
 
-// 0..1 across the filtered area
-vec2 nxLocal() { return vTextureCoord * uInputSize.xy / uOutputFrame.zw; }
-// filtered-area pixel coordinate
-vec2 nxPixel() { return vTextureCoord * uInputSize.xy; }
-vec2 nxToTex(vec2 local) { return local * uOutputFrame.zw / uInputSize.xy; }
-vec4 nxSample(vec2 tc) { return texture(uTexture, clamp(tc, uInputClamp.xy, uInputClamp.zw)); }
-vec4 nxSampleLocal(vec2 local) {
-  if (local.x < 0.0 || local.y < 0.0 || local.x > 1.0 || local.y > 1.0) return vec4(0.0);
-  return nxSample(nxToTex(local));
+// size of the layer in pixels
+vec2 nxSize() { return uNxSize.x > 0.0 ? uNxSize : uOutputFrame.zw; }
+// 0..1 across the layer
+vec2 nxLocal() {
+  if (uNxSize.x <= 0.0) return vTextureCoord * uInputSize.xy / uOutputFrame.zw;
+  return uNxOrigin + vec2(dot(uNxBasis.xy, vTextureCoord), dot(uNxBasis.zw, vTextureCoord));
 }
-vec4 nxSamplePx(vec2 px) { return nxSampleLocal(px / uOutputFrame.zw); }
+// pixels from the top left corner of the layer
+vec2 nxPixel() { return nxLocal() * nxSize(); }
+vec2 nxToTex(vec2 local) {
+  if (uNxSize.x <= 0.0) return local * uOutputFrame.zw / uInputSize.xy;
+  vec2 d = local - uNxOrigin;
+  return vec2(uNxBasis.w * d.x - uNxBasis.y * d.y, uNxBasis.x * d.y - uNxBasis.z * d.x) / (uNxBasis.x * uNxBasis.w - uNxBasis.y * uNxBasis.z);
+}
+vec4 nxSample(vec2 tc) { return texture(uTexture, clamp(tc, uInputClamp.xy, uInputClamp.zw)); }
+vec2 nxMirrored(vec2 local) { return 1.0 - abs(1.0 - mod(local, 2.0)); }
+// beyond the edge there is nothing, or the picture again as in a mirror
+vec4 nxSampleLocal(vec2 local) {
+  if (uNxMirror > 0.5) local = nxMirrored(local);
+  vec2 tc = nxToTex(local);
+  vec2 px = tc * uInputSize.xy;
+  if (px.x < -0.01 || px.y < -0.01 || px.x > uOutputFrame.z + 0.01 || px.y > uOutputFrame.w + 0.01) return vec4(0.0);
+  return nxSample(tc);
+}
+vec4 nxSamplePx(vec2 px) { return nxSampleLocal(px / nxSize()); }
+// 1 on the layer's rectangle and in the given room around it, 0 beyond, with a smooth edge.
+// uNxRoom is the room that this effect and those before it have asked for.
+float nxWithin(float room) {
+  vec2 p = nxPixel();
+  vec2 d = clamp(min(p, nxSize() - p) + room + 0.5, 0.0, 1.0);
+  return d.x * d.y;
+}
 vec3 nxUnpremul(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
 float nxLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 `;

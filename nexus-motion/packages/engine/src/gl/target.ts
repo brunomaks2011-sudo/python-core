@@ -7,7 +7,7 @@ import { RenderTexture } from 'pixi.js';
 export function targetOfSize(rt: RenderTexture | null | undefined, width: number, height: number): RenderTexture {
   const w = Math.max(1, Math.ceil(width));
   const h = Math.max(1, Math.ceil(height));
-  if (!rt) return RenderTexture.create({ width: w, height: h, resolution: 1, antialias: false, dynamic: true });
+  if (!rt) return RenderTexture.create({ width: w, height: h, resolution: 1, antialias: true, dynamic: true });
   if (rt.width !== w || rt.height !== h) rt.resize(w, h);
   return rt;
 }

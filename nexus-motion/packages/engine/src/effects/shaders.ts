@@ -15,21 +15,43 @@ void main() {
   finalColor = vec4(clamp(r.rgb, 0.0, r.a), r.a);
 }`,
 
+  // Blurs along a line, a circle or a ray run twice: once in 24 big steps, then across what lies
+  // between two of them. That makes 576 samples, so long blurs show no separate copies.
+  lineBlur: `${H}
+uniform vec2 uAlong;
+uniform float uGauss;
+uniform float uFine;
+void main() {
+  vec2 px = nxPixel();
+  const int N = 24;
+  vec4 acc = vec4(0.0);
+  float total = 0.0;
+  for (int i = 0; i < N; i++) {
+    float t = (float(i) + 0.5) / float(N) - 0.5;
+    // the line covers three standard deviations on each side
+    float w = uGauss > 0.5 && uFine < 0.5 ? exp(-18.0 * t * t) : 1.0;
+    acc += nxSamplePx(px + uAlong * (uFine > 0.5 ? t / float(N) : t)) * w;
+    total += w;
+  }
+  finalColor = acc / total;
+}`,
+
   radialBlur: `${H}
+uniform float uFine;
 uniform float uAngle;
 uniform vec2 uCenter;
 uniform float uRadius;
 void main() {
   vec2 px = nxPixel();
-  vec2 center = uCenter * uOutputFrame.zw;
+  vec2 center = uCenter * nxSize();
   vec2 d = px - center;
   float dist = length(d);
   float k = uRadius > 0.0 ? clamp(1.0 - dist / uRadius, 0.0, 1.0) : 1.0;
   float a = uAngle * k;
-  const int N = 32;
+  const int N = 24;
   vec4 acc = vec4(0.0);
   for (int i = 0; i < N; i++) {
-    float t = (float(i) / float(N - 1) - 0.5) * a;
+    float t = ((float(i) + 0.5) / float(N) - 0.5) * (uFine > 0.5 ? a / float(N) : a);
     float cs = cos(t), sn = sin(t);
     vec2 p = center + vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
     acc += nxSamplePx(p);
@@ -38,22 +60,57 @@ void main() {
 }`,
 
   zoomBlur: `${H}
+uniform float uFine;
 uniform float uStrength;
 uniform vec2 uCenter;
 uniform float uInner;
 void main() {
   vec2 px = nxPixel();
-  vec2 center = uCenter * uOutputFrame.zw;
+  vec2 center = uCenter * nxSize();
   vec2 d = px - center;
   float dist = length(d);
   float s = dist <= uInner ? 0.0 : uStrength * (dist - uInner) / max(dist, 1e-4);
-  const int N = 32;
+  const int N = 24;
   vec4 acc = vec4(0.0);
   for (int i = 0; i < N; i++) {
-    float t = float(i) / float(N - 1);
+    float t = uFine > 0.5 ? (float(i) + 0.5) / float(N * N) : float(i) / float(N);
     acc += nxSamplePx(center + d * (1.0 - s * t));
   }
   finalColor = acc / float(N);
+}`,
+
+  // Fill the room around a layer with its outermost pixels, and cut it away again.
+  extendEdges: `${H}
+void main() { finalColor = nxSamplePx(clamp(nxPixel(), vec2(1.0), max(nxSize() - 1.0, 1.0))); }`,
+  cutEdges: `${H}
+void main() { finalColor = nxSample(vTextureCoord) * nxWithin(0.0); }`,
+
+  // Out of focus on both sides of a line, one axis at a time.
+  tiltShift: `${H}
+${NOISE_GLSL}
+uniform float uBlur;
+uniform float uFalloff;
+uniform vec2 uStart;
+uniform vec2 uEnd;
+uniform vec2 uAxis;
+void main() {
+  vec2 px = nxPixel();
+  vec2 size = nxSize();
+  vec2 along = (uEnd - uStart) * size;
+  vec2 normal = length(along) > 1e-3 ? normalize(vec2(-along.y, along.x)) : vec2(0.0, 1.0);
+  float radius = smoothstep(0.0, 1.0, abs(dot(px - uStart * size, normal)) / uFalloff) * uBlur;
+  if (radius < 0.1) { finalColor = nxSample(vTextureCoord); return; }
+  float jitter = nxHash12(floor(px) + uAxis * 19.0) - 0.5;
+  const int N = 20;
+  vec4 acc = vec4(0.0);
+  float total = 0.0;
+  for (int i = -N; i <= N; i++) {
+    float t = (float(i) + jitter) / float(N);
+    float w = exp(-3.0 * t * t);
+    acc += nxSamplePx(px + uAxis * t * radius) * w;
+    total += w;
+  }
+  finalColor = acc / total;
 }`,
 
   // Noise-based light rays added as light: transparent areas receive light with alpha, so the
@@ -71,7 +128,7 @@ uniform vec3 uColor;
 void main() {
   vec4 src = nxSample(vTextureCoord);
   vec2 px = nxPixel();
-  vec2 size = uOutputFrame.zw;
+  vec2 size = nxSize();
   float m = max(size.x, size.y);
   float k = 1.0 + uDetail * 2.0;
   float n;
@@ -89,7 +146,7 @@ void main() {
     fade = exp(-length(d) / (0.6 * m));
   }
   float rays = pow(clamp(n * 0.75 + 0.5, 0.0, 1.0), mix(5.0, 1.2, uGain));
-  float light = clamp(rays * fade * uAlpha, 0.0, 1.0);
+  float light = clamp(rays * fade * uAlpha, 0.0, 1.0) * nxWithin(0.0);
   float a = clamp(src.a + light * (1.0 - src.a), 0.0, 1.0);
   vec3 rgb = min(src.rgb + uColor * light, vec3(a));
   finalColor = vec4(rgb, a);
@@ -103,7 +160,7 @@ uniform vec3 uColor;
 uniform float uStreak;
 void main() {
   vec4 base = nxSample(vTextureCoord);
-  vec2 res = uOutputFrame.zw;
+  vec2 res = nxSize();
   vec2 p = nxPixel() / res.y;
   vec2 c = uCenter * res / res.y;
   vec2 d = p - c;
@@ -120,7 +177,7 @@ void main() {
     ghosts += smoothstep(gr, gr * 0.4, length(p - gp)) * (0.25 / float(i));
   }
   vec3 flare = uColor * (glow + ring + streak) + mix(uColor, vec3(0.6, 0.8, 1.0), 0.5) * ghosts;
-  flare *= uIntensity;
+  flare *= uIntensity * nxWithin(0.0);
   vec3 rgb = base.rgb + flare * (1.0 - base.rgb);
   float a = max(base.a, clamp(max(max(flare.r, flare.g), flare.b), 0.0, 1.0));
   finalColor = vec4(min(rgb, vec3(a)), a);
@@ -211,8 +268,8 @@ uniform vec3 uColor;
 void main() {
   vec4 src = nxSample(vTextureCoord);
   vec2 uv = nxLocal() - 0.5;
-  uv.x *= uOutputFrame.z / uOutputFrame.w;
-  float r = length(uv) / (0.5 * length(vec2(uOutputFrame.z / uOutputFrame.w, 1.0)));
+  uv.x *= nxSize().x / nxSize().y;
+  float r = length(uv) / (0.5 * length(vec2(nxSize().x / nxSize().y, 1.0)));
   float v = smoothstep(uSize, uSize + uSoftness, r) * uAmount;
   finalColor = vec4(mix(src.rgb, uColor * src.a, v), src.a);
 }`,
@@ -246,7 +303,7 @@ void main() {
   } else {
     dir = vec2(cos(uAngle), sin(uAngle));
   }
-  vec2 off = dir * uAmount / uOutputFrame.zw;
+  vec2 off = dir * uAmount / nxSize();
   vec4 r = nxSampleLocal(local + off);
   vec4 g = nxSampleLocal(local);
   vec4 b = nxSampleLocal(local - off);
@@ -302,7 +359,7 @@ uniform float uRadius;
 uniform float uStrength;
 void main() {
   vec2 px = nxPixel();
-  vec2 c = uCenter * uOutputFrame.zw;
+  vec2 c = uCenter * nxSize();
   vec2 d = px - c;
   float dist = length(d);
   if (dist < uRadius && uRadius > 0.0) {
@@ -318,7 +375,7 @@ uniform float uRadius;
 uniform float uAngle;
 void main() {
   vec2 px = nxPixel();
-  vec2 c = uCenter * uOutputFrame.zw;
+  vec2 c = uCenter * nxSize();
   vec2 d = px - c;
   float dist = length(d);
   if (dist < uRadius) {
@@ -339,7 +396,7 @@ uniform float uRadius;
 uniform float uCurrent;
 void main() {
   vec2 px = nxPixel();
-  vec2 c = uCenter * uOutputFrame.zw;
+  vec2 c = uCenter * nxSize();
   vec2 d = px - c;
   float dist = length(d);
   float half_ = uWavelength * 0.5;
@@ -362,11 +419,11 @@ uniform float uAmount;
 uniform float uZoom;
 void main() {
   vec2 uv = nxLocal() - 0.5;
-  float aspect = uOutputFrame.z / uOutputFrame.w;
+  float aspect = nxSize().x / nxSize().y;
   vec2 p = vec2(uv.x * aspect, uv.y);
   float r2 = dot(p, p);
   p *= (1.0 + uAmount * r2 * 1.6) / uZoom;
-  finalColor = nxSampleLocal(vec2(p.x / aspect, p.y) + 0.5);
+  finalColor = nxSampleLocal(vec2(p.x / aspect, p.y) + 0.5) * nxWithin(uNxRoom);
 }`,
 
   pixelate: `${H}
@@ -403,6 +460,72 @@ void main() {
   finalColor = vec4(r.r, g.g, b.b, a);
 }`,
 
+  crt: `${H}
+${NOISE_GLSL}
+uniform float uCurvature;
+uniform float uLineWidth;
+uniform float uLineContrast;
+uniform float uNoise;
+uniform float uVignetting;
+uniform float uTime;
+uniform float uSeed;
+uniform float uScale;
+void main() {
+  vec4 src = nxSample(vTextureCoord);
+  vec2 size = nxSize() / uScale;
+  vec2 d = nxLocal() - 0.5;
+  vec3 c = src.rgb + (nxHash12(floor(nxPixel()) + uSeed * 997.0) - 0.5) * uNoise * src.a;
+  if (uVignetting > 0.0) {
+    float outer = 1.41421356 * (1.0 - uVignetting);
+    c *= clamp((outer - length(vec2(d.x, d.y * size.y / size.x)) * 1.41421356) / 0.4243, 0.0, 1.0);
+  }
+  if (uLineWidth > 0.0) {
+    // the lines bend with the glass of the tube
+    float bend = uCurvature > 0.0 ? length(d * d) * 0.25 * uCurvature + 0.935 : 1.0;
+    c *= 1.0 + cos(d.y * bend * size.y * 2.4 / uLineWidth - uTime) * 0.5 * uLineContrast;
+    c *= 0.99 + ceil(mod((d.y + 0.5) * size.y, 4.0)) * 0.015;
+  }
+  finalColor = vec4(clamp(c, 0.0, src.a), src.a);
+}`,
+
+  oldFilm: `${H}
+${NOISE_GLSL}
+uniform float uSepia;
+uniform float uNoise;
+uniform float uScratch;
+uniform float uDensity;
+uniform float uVignetting;
+uniform float uSeed;
+uniform float uScale;
+void main() {
+  vec4 src = nxSample(vTextureCoord);
+  if (src.a <= 0.0) { finalColor = src; return; }
+  vec2 size = nxSize() / uScale;
+  vec2 px = nxLocal() * size;
+  vec3 c = src.rgb / src.a;
+  float gray = dot(c, vec3(1.0 / 3.0));
+  vec3 paper = vec3(0.4392, 0.2588, 0.0784);
+  vec3 sepia = gray <= 0.5 ? 2.0 * paper * gray : 1.0 - 2.0 * (1.0 - gray) * (1.0 - paper);
+  // halfway to brown the colors are gone already, as in a faded print
+  c = mix(mix(c, vec3(gray), min(1.0, uSepia * 2.0)), sepia, uSepia);
+  c += (nxHash12(floor(px) + uSeed * 997.0) - 0.5) * uNoise;
+  // every frame has its own scratches and specks
+  for (int i = 0; i < 10; i++) {
+    vec2 r = nxHash22(vec2(float(i) * 7.3 + 1.0, uSeed * 613.0));
+    vec2 q = nxHash22(vec2(float(i) * 3.1 + 5.0, uSeed * 409.0));
+    if (r.x > uDensity) continue;
+    float bend = sin(px.y * 0.012 + q.x * 6.28) * 2.0;
+    float line = smoothstep(1.6, 0.4, abs(px.x - r.y * size.x - bend)) * smoothstep(0.0, 0.2, nxValueNoise(vec2(float(i) * 9.0, px.y * 0.01 + q.y * 50.0)) - 0.3);
+    vec2 spot = px - nxHash22(vec2(uSeed * 211.0, float(i) * 5.7 + 2.0)) * size;
+    float speck = smoothstep(1.0, 0.6, length(spot) / (2.0 + 5.0 * q.x) + nxValueNoise(spot * 0.4 + q * 40.0) * 0.6);
+    c += (line * 0.6 + speck) * uScratch;
+  }
+  float outer = 1.41421356 * (1.0 - uVignetting);
+  vec2 d = nxLocal() - 0.5;
+  if (uVignetting > 0.0) c *= clamp((outer - length(vec2(d.x, d.y * size.y / size.x)) * 1.41421356) / 0.4243, 0.0, 1.0);
+  finalColor = vec4(clamp(c, 0.0, 1.0) * src.a, src.a);
+}`,
+
   filmGrain: `${H}
 ${NOISE_GLSL}
 uniform float uAmount;
@@ -424,7 +547,7 @@ uniform float uAmount;
 uniform float uSeed;
 void main() {
   vec4 src = nxSample(vTextureCoord);
-  float n = nxHash12(nxPixel() + uSeed * 57.3);
+  float n = nxHash12(floor(nxPixel()) + uSeed * 57.3);
   vec3 c = mix(src.rgb, vec3(n) * src.a, uAmount);
   finalColor = vec4(c, src.a);
 }`,
@@ -488,7 +611,7 @@ uniform vec2 uCenter;
 uniform float uFeather;
 void main() {
   vec4 src = nxSample(vTextureCoord);
-  vec2 d = nxPixel() - uCenter * uOutputFrame.zw;
+  vec2 d = nxPixel() - uCenter * nxSize();
   float a = atan(d.x, -d.y) - uStart;
   a = mod(a, 6.2831853) / 6.2831853;
   float k = smoothstep(uCompletion - uFeather, uCompletion + uFeather + 1e-5, a);
@@ -548,7 +671,7 @@ uniform float uSegments;
 uniform float uRotation;
 uniform vec2 uCenter;
 void main() {
-  vec2 c = uCenter * uOutputFrame.zw;
+  vec2 c = uCenter * nxSize();
   vec2 d = nxPixel() - c;
   float r = length(d);
   float a = atan(d.y, d.x) - uRotation;
@@ -556,7 +679,9 @@ void main() {
   a = mod(a, seg);
   a = abs(a - seg * 0.5);
   vec2 p = c + r * vec2(cos(a + uRotation), sin(a + uRotation));
-  finalColor = nxSamplePx(p);
+  // where a mirror shows more than there is of the picture, the picture goes on mirrored
+  vec2 size = nxSize();
+  finalColor = nxSamplePx(clamp(nxMirrored(p / size) * size, vec2(1.0), max(size - 1.0, 1.0))) * nxWithin(0.0);
 }`,
 
   /** Composite pass: opacity, blend mode against the backdrop, and adjustment mix. */
@@ -576,7 +701,7 @@ void main() {
     vec4 o = texture(uOriginal, clamp(vTextureCoord, uInputClamp.xy, uInputClamp.zw));
     float m = uOpacity;
     if (uUseMask > 0.5) {
-      vec2 sp = (uOutputFrame.xy + nxPixel()) / uOutputTexture.xy;
+      vec2 sp = (uOutputFrame.xy + vTextureCoord * uInputSize.xy) / uOutputTexture.xy;
       m *= texture(uMaskTex, sp).a;
     }
     finalColor = mix(o, s, m);

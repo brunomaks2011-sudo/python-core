@@ -109,7 +109,7 @@ scene3d: a 3D viewport layer. ${layerProps('scene3d')}${extra.map((t) => `\n${t.
 export const SHADER_REFERENCE = `GLSL ES 3.00 (WebGL2). Leave out #version, precision and the output declaration.
 Layer or background shader: void mainImage(out vec4 fragColor, in vec2 fragCoord), Shadertoy style: fragCoord in pixels, origin bottom-left, with iTime, iResolution, iFrame. Output straight colour with alpha.
 Effect on a layer: vec4 effect(vec2 uv), uv 0..1 with the origin at the top left; read the layer with sampleTexture(uv), which returns premultiplied colour. Return premultiplied colour and keep alpha sensible (transparent stays transparent unless the effect needs otherwise).
-Built-in uniforms, already declared: uTime (seconds), uResolution (px), uProgress (0..1 through the layer), iTime, iResolution, iFrame.
+Built-in uniforms, already declared: uTime (seconds), uResolution (size of the layer in px), uProgress (0..1 through the layer), iTime, iResolution, iFrame.
 Built-in functions, already defined: float nxHash12(vec2), vec2 nxHash22(vec2) (0..1), float nxValueNoise(vec2) (0..1), float nxSimplex(vec3) (-1..1), float nxFbm(vec3 p, int octaves) (about -1..1).
 Declare your own uniforms with an annotation; each becomes a property people can edit, keyframe and link:
 uniform float uSpeed; // @param label="Speed" min=0 max=5 default=1

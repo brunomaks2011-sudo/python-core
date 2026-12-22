@@ -25,6 +25,7 @@ import {
   type PropValue,
   type Project,
 } from '@nexus/core';
+import { ExpressionEngine } from './expressions';
 import type { PluginSet } from './plugins';
 import { animationGlobals, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
 import { chooseOption, coerce, describe, LAYER_OPTIONS, ScriptError } from './values';
@@ -47,9 +48,14 @@ class MacroLayer extends LayerHandle {
     private readonly mb: SceneBuilder,
     layer: Layer,
     private readonly comp: Composition,
-    private readonly now: () => number,
+    private readonly ctx: MacroContext,
   ) {
     super(mb, layer);
+  }
+
+  /** The playhead. */
+  private now(): number {
+    return this.ctx.time;
   }
 
   override get name(): string {
@@ -124,7 +130,7 @@ class MacroLayer extends LayerHandle {
     return l ? this.wrap(l) : null;
   }
   private wrap(l: Layer): MacroLayer {
-    return Object.seal(new MacroLayer(this.mb, l, this.comp, this.now));
+    return Object.seal(new MacroLayer(this.mb, l, this.comp, this.ctx));
   }
   get parentLayer(): MacroLayer | null {
     return this.find(this.layer.parentId);
@@ -160,6 +166,24 @@ class MacroLayer extends LayerHandle {
   /** Value at a composition time (default: the playhead). */
   override get(prop: string, time = this.now()): unknown {
     return super.get(prop, time);
+  }
+
+  /** What is seen at these times, with expressions: [{ time, x, opacity… }]. */
+  sample(props: string[], times: number[]): Array<Record<string, unknown>> {
+    if (!Array.isArray(props) || !Array.isArray(times)) throw new ScriptError('sample(props, times): give two arrays, such as ["x", "opacity"], [0, 0.5, 1]');
+    const engine = new ExpressionEngine();
+    engine.setFunctions(this.ctx.plugins?.functions() ?? {});
+    engine.setProject(this.ctx.project);
+    const targets = props.map((p) => [p, this.mb.target(this, p)] as const);
+    return times.map((t) => {
+      const time = num(t, 'sample time');
+      const seen: Record<string, unknown> = { time };
+      for (const [prop, { path, component }] of targets) {
+        const v = engine.evaluate(this.comp.id, this.layer.id, path, time);
+        seen[prop] = component !== undefined && Array.isArray(v) ? v[component] : v;
+      }
+      return seen;
+    });
   }
 
   /**
@@ -257,7 +281,7 @@ class MacroComp {
   ) {
     this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log, plugins: ctx.plugins });
   }
-  private wrap = (l: Layer) => Object.seal(new MacroLayer(this.b, l, this.comp, () => this.ctx.time));
+  private wrap = (l: Layer) => Object.seal(new MacroLayer(this.b, l, this.comp, this.ctx));
 
   get id(): string {
     return this.comp.id;

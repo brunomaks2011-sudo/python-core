@@ -109,21 +109,19 @@ class LayerNode {
 
   private effectFrame(ctx: Ctx, world: Mat2D, bounds: Rect): EffectFrame {
     const ps = ctx.viewScale * Math.max(0.01, Mat.scaleFactor(world));
-    const q = quadOf(world, bounds);
-    const xs = q.map((p) => p[0]);
-    const ys = q.map((p) => p[1]);
     return {
       time: ctx.time,
       fps: ctx.comp.fps,
       pixelScale: ps,
-      areaW: Math.max(1, (Math.max(...xs) - Math.min(...xs)) * ctx.viewScale),
-      areaH: Math.max(1, (Math.max(...ys) - Math.min(...ys)) * ctx.viewScale),
+      width: Math.max(1, bounds.width),
+      height: Math.max(1, bounds.height),
       textureFor: (id) => this.services.assets.textureSource(id),
     };
   }
 
-  private updateEffects(layer: Layer, ctx: Ctx, ef: EffectFrame): Filter[] {
+  private updateEffects(layer: Layer, ctx: Ctx, ef: EffectFrame): { filters: Filter[]; whole: boolean } {
     const filters: Filter[] = [];
+    let whole = false;
     const seen = new Set<string>();
     for (const e of ctx.ev.effects(layer, ctx.time)) {
       seen.add(e.id);
@@ -153,6 +151,7 @@ class LayerNode {
         entry.inst.update(e.params, ef);
         this.services.diagnose(diagKey, entry.inst.error ?? null);
         filters.push(...entry.inst.filters);
+        whole ||= !!entry.inst.whole;
       } catch (err) {
         this.services.diagnose(diagKey, `Effect failed: ${String((err as Error)?.message ?? err)}`);
       }
@@ -165,7 +164,7 @@ class LayerNode {
         this.services.diagnose(`effect:${layer.id}:${id}`, null);
       }
     }
-    return filters;
+    return { filters, whole };
   }
 
   update(layer: Layer, ctx: Ctx, parentInv: Mat2D | null, depth: number, renderMatte: (id: string) => LayerNode | null): void {
@@ -197,7 +196,7 @@ class LayerNode {
 
     // effects + compositing
     const ef = this.effectFrame(ctx, world, bounds);
-    const filters = this.updateEffects(layer, ctx, ef);
+    const { filters, whole } = this.updateEffects(layer, ctx, ef);
     const opacity = Math.max(0, Math.min(1, tr.opacity));
     const multiPart = layer.type === 'group' || layer.type === 'shape' || layer.type === 'text' || layer.type === 'precomp';
 
@@ -217,7 +216,8 @@ class LayerNode {
     const needStack = filters.length > 0 || layer.blendMode !== 'normal' || moving || (opacity < 0.9999 && multiPart);
     if (needStack) {
       this.stack ??= new StackFilter();
-      this.stack.configure(filters, { opacity, blend: layer.blendMode });
+      const place = { host: this.root, matrix: rel, rect: bounds, scale: ef.pixelScale };
+      this.stack.configure(filters, { place, opacity, blend: layer.blendMode, ...drawingArea(boxOf(this.geometry.quad), filters, whole, ctx) });
       if (this.outer.filters?.[0] !== this.stack || this.outer.filters.length !== 1) this.outer.filters = [this.stack];
       this.outer.alpha = 1;
     } else {
@@ -306,7 +306,7 @@ class LayerNode {
     this.geometry = { quad: quadOf(world, bounds), anchor: Mat.apply(world, tr.anchor), matrix: world, bounds };
     const ef = this.effectFrame(ctx, Mat.identity(), { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height });
     ef.pixelScale = ctx.viewScale;
-    const filters = this.updateEffects(layer, ctx, ef);
+    const { filters } = this.updateEffects(layer, ctx, ef);
     const opacity = Math.max(0, Math.min(1, tr.opacity));
     if (!filters.length || opacity <= 0.0001) return children;
     this.below.removeChildren();
@@ -329,7 +329,8 @@ class LayerNode {
       }
     }
     this.stack ??= new StackFilter();
-    this.stack.configure(filters, { opacity, blend: 'normal', adjustment: true, mask });
+    const place = { host: this.below, matrix: parentInv ?? Mat.identity(), rect: { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height }, scale: ctx.viewScale };
+    this.stack.configure(filters, { place, opacity, blend: 'normal', adjustment: true, mirrorEdges: !parentInv, mask });
     this.below.filters = [this.stack];
     // top-level adjustments process the full composition frame
     if (!parentInv) this.below.filterArea = new Rectangle(0, 0, ctx.comp.width, ctx.comp.height);
@@ -358,6 +359,34 @@ class LayerNode {
     this.adjMaskRT?.destroy(true);
     this.root.destroy({ children: false });
   }
+}
+
+/** The upright box around a quad. */
+function boxOf(q: Vec2[]): Rect {
+  const xs = q.map((p) => p[0]);
+  const ys = q.map((p) => p[1]);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/** Largest side and number of pixels of a texture that holds a layer together with what is outside of the frame. */
+const MAX_WHOLE = { side: 8192, pixels: 2 ** 25 };
+/** Largest texture, in pixels, that a layer is drawn on with smooth edges. */
+const MAX_SMOOTH = 2 ** 24;
+
+/** What there is memory for: the parts of a layer outside of the frame, smooth edges. */
+function drawingArea(box: Rect, filters: Filter[], whole: boolean, ctx: Ctx): { whole: boolean; smooth: boolean } {
+  const { viewScale: k, comp } = ctx;
+  const pad = filters.reduce((n, f) => n + (f.enabled ? f.padding : 0), 0);
+  // Pixi's textures have powers of two as sides
+  const side = (px: number) => 2 ** Math.ceil(Math.log2(Math.max(1, px + 2 * pad)));
+  if (whole) {
+    const visible = box.x < comp.width && box.y < comp.height && box.x + box.width > 0 && box.y + box.height > 0;
+    const [w, h] = [side(box.width * k), side(box.height * k)];
+    if (visible && w <= MAX_WHOLE.side && h <= MAX_WHOLE.side && w * h <= MAX_WHOLE.pixels) return { whole, smooth: w * h <= MAX_SMOOTH };
+  }
+  const shown = (from: number, size: number, frame: number) => Math.max(0, Math.min(frame, from + size) - Math.max(0, from)) * k;
+  return { whole: false, smooth: side(shown(box.x, box.width, comp.width)) * side(shown(box.y, box.height, comp.height)) <= MAX_SMOOTH };
 }
 
 function quadOf(m: Mat2D, b: Rect): [Vec2, Vec2, Vec2, Vec2] {

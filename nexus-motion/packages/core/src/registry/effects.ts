@@ -6,7 +6,7 @@ import type { Effect } from '../model/types';
 import { effectRegistry, P, type EffectDescriptor } from './descriptors';
 
 export const DEFAULT_EFFECT_SHADER = `// Custom GLSL effect. Write vec4 effect(vec2 uv) — sample the layer with sampleTexture(uv).
-// Built-ins: uTime (seconds), uResolution (px). Uniforms tagged @param become animatable properties.
+// Built-ins: uTime (seconds), uResolution (size of the layer in px). Uniforms tagged @param become animatable properties.
 uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5
 uniform vec3 uTint;    // @param type=color default=#00E5FF
 
@@ -18,6 +18,7 @@ vec4 effect(vec2 uv) {
 }
 `;
 
+const edges = (on = false) => P.bool('repeatEdges', 'Repeat Edge Pixels', on, { description: 'Keeps the edges of a photo or a video closed: its outermost pixels go on beyond them' });
 const center = (label = 'Center') => P.vec2('center', label, [0.5, 0.5], { step: 0.01, description: 'Normalized (0..1) within the layer bounds' });
 
 export const BUILTIN_EFFECTS: EffectDescriptor[] = [
@@ -28,19 +29,20 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
       P.num('amount', 'Blurriness', 12, { min: 0, softMax: 200, unit: 'px' }),
       P.enum('dimensions', 'Dimensions', 'both', [['both', 'Horizontal & Vertical'], ['horizontal', 'Horizontal'], ['vertical', 'Vertical']]),
       P.num('quality', 'Quality', 4, { min: 1, max: 10, step: 1, animatable: false }),
+      edges(),
     ],
   },
   {
     type: 'directionalBlur', name: 'Directional Motion Blur', category: 'Blur & Sharpen', keywords: ['motion', 'streak', 'speed'],
-    params: [P.angle('angle', 'Direction', 0), P.num('distance', 'Blur Length', 30, { min: 0, softMax: 300, unit: 'px' })],
+    params: [P.angle('angle', 'Direction', 0), P.num('distance', 'Blur Length', 30, { min: 0, softMax: 300, unit: 'px' }), edges()],
   },
   {
     type: 'radialBlur', name: 'Radial Blur (Spin)', category: 'Blur & Sharpen', keywords: ['spin', 'rotate'],
-    params: [P.angle('angle', 'Angle', 20), center(), P.num('radius', 'Radius', -1, { unit: 'px', description: '-1 = infinite' })],
+    params: [P.angle('angle', 'Angle', 20), center(), P.num('radius', 'Radius', -1, { unit: 'px', description: '-1 = infinite' }), edges()],
   },
   {
     type: 'zoomBlur', name: 'Zoom Blur', category: 'Blur & Sharpen', keywords: ['speed', 'warp', 'hyperspace'],
-    params: [P.num('strength', 'Strength', 0.15, { min: 0, max: 1, step: 0.01 }), center(), P.num('innerRadius', 'Inner Radius', 0, { min: 0, unit: 'px' })],
+    params: [P.num('strength', 'Strength', 0.15, { min: 0, max: 1, step: 0.01 }), center(), P.num('innerRadius', 'Inner Radius', 0, { min: 0, unit: 'px' }), edges()],
   },
   {
     type: 'tiltShift', name: 'Tilt-Shift (Lens Blur)', category: 'Blur & Sharpen', keywords: ['depth of field', 'dof', 'miniature', 'bokeh', 'lens'],
@@ -49,6 +51,7 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
       P.num('gradientBlur', 'Focus Falloff', 600, { min: 0, softMax: 2000, unit: 'px' }),
       P.vec2('start', 'Focus Line Start', [0, 0.5], { step: 0.01 }),
       P.vec2('end', 'Focus Line End', [1, 0.5], { step: 0.01 }),
+      edges(true),
     ],
   },
   {
@@ -180,11 +183,12 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
       P.num('complexity', 'Complexity', 3, { min: 1, max: 8, step: 1 }),
       P.num('evolution', 'Evolution Speed', 0.6, { step: 0.01 }),
       P.num('seed', 'Seed', 1, { step: 1 }),
+      edges(),
     ],
   },
   {
     type: 'displacementMap', name: 'Displacement Map', category: 'Distort', keywords: ['displace', 'map', 'refraction'],
-    params: [P.asset('map', 'Map Image', ['image']), P.vec2('scale', 'Max Displacement', [30, 30], { unit: 'px' }), P.vec2('offset', 'Map Offset', [0, 0], { step: 0.01 })],
+    params: [P.asset('map', 'Map Image', ['image']), P.vec2('scale', 'Max Displacement', [30, 30], { unit: 'px' }), P.vec2('offset', 'Map Offset', [0, 0], { step: 0.01 }), edges()],
   },
   {
     type: 'waveWarp', name: 'Wave Warp', category: 'Distort', keywords: ['wave', 'flag', 'wobble', 'ripple'],
@@ -193,6 +197,7 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
       P.num('wavelength', 'Wave Width', 90, { min: 1, softMax: 1000, unit: 'px' }),
       P.angle('direction', 'Direction', 90),
       P.num('speed', 'Wave Speed', 1, { step: 0.01 }),
+      edges(),
     ],
   },
   {

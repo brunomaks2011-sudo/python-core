@@ -93,7 +93,7 @@ export class ShaderContent implements LayerContent {
     this.quad.height = h;
     this.holder.filterArea = new Rectangle(0, 0, w, h);
     const dur = Math.max(1e-6, frame.layer.outPoint - frame.layer.inPoint);
-    this.shader.update(frame.props, { time: frame.compTime, fps: frame.comp.fps, pixelScale: res, areaW: this.size[0], areaH: this.size[1], textureFor: (id) => frame.services.assets.textureSource(id) }, frame.sourceTime, (frame.compTime - frame.layer.inPoint) / dur);
+    this.shader.update(frame.props, { time: frame.compTime, fps: frame.comp.fps, pixelScale: res, width: this.size[0], height: this.size[1], textureFor: (id) => frame.services.assets.textureSource(id) }, frame.sourceTime, (frame.compTime - frame.layer.inPoint) / dur);
     frame.services.renderer.render({ container: this.holder, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
     if (this.view.texture !== this.rt) this.view.texture = this.rt;
     this.view.scale.set(this.size[0] / w, this.size[1] / h);

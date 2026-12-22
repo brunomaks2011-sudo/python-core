@@ -4,13 +4,9 @@
  */
 import { BlurFilter, ColorMatrixFilter, type Filter, type TextureSource, Texture } from 'pixi.js';
 import { AdvancedBloomFilter } from 'pixi-filters/advanced-bloom';
-import { CRTFilter } from 'pixi-filters/crt';
 import { DropShadowFilter } from 'pixi-filters/drop-shadow';
 import { GlowFilter } from 'pixi-filters/glow';
-import { MotionBlurFilter } from 'pixi-filters/motion-blur';
-import { OldFilmFilter } from 'pixi-filters/old-film';
 import { OutlineFilter } from 'pixi-filters/outline';
-import { TiltShiftFilter } from 'pixi-filters/tilt-shift';
 import { colorToNumber, degToRad, hash01, type PropValue } from '@nexus/core';
 import { ShaderFilter, type UniformSpec } from '../gl/filters';
 import { SHADERS } from './shaders';
@@ -22,9 +18,9 @@ export interface EffectFrame {
   fps: number;
   /** Multiply layer-space pixel params by this to get filter pixels. */
   pixelScale: number;
-  /** Approximate filtered area in filter pixels (used for normalized → px conversions). */
-  areaW: number;
-  areaH: number;
+  /** Size of the layer in its own pixels. */
+  width: number;
+  height: number;
   textureFor(assetId: string | null | undefined): TextureSource | null;
 }
 
@@ -34,6 +30,8 @@ export interface EffectInstance {
   destroy?(): void;
   /** Compile/configuration problem to surface in the UI. */
   error?: string | null;
+  /** It fetches from anywhere in the layer, not only from the pixels nearby. */
+  whole?: boolean;
 }
 
 interface EffectImpl {
@@ -50,20 +48,81 @@ const f32 = (value = 0) => ({ type: 'f32' as const, value });
 const v2 = (value: number[] = [0, 0]) => ({ type: 'vec2<f32>' as const, value });
 const v3 = (value: number[] = [0, 0, 0]) => ({ type: 'vec3<f32>' as const, value });
 
+type Params = Record<string, PropValue>;
+
+interface GlslOptions {
+  /** Room around the layer in its own pixels. */
+  padding?: (p: Params, f: EffectFrame) => number;
+  whole?: boolean;
+  /** Uniforms of every pass, for shaders that run more than once. */
+  passes?: UniformSpec[];
+}
+
+/** Most room that an effect gets around its layer, in filter pixels. */
+const MAX_ROOM = 1500;
+
 /** Build an effect from one of our GLSL shaders with a param→uniform mapping. */
-function glsl(name: keyof typeof SHADERS, spec: UniformSpec, apply: (s: ShaderFilter, p: Record<string, PropValue>, f: EffectFrame) => void, padding?: (p: Record<string, PropValue>, f: EffectFrame) => number): EffectImpl {
+function glsl(name: keyof typeof SHADERS, spec: UniformSpec, apply: (s: ShaderFilter, p: Params, f: EffectFrame) => void, { padding, whole, passes = [{}] }: GlslOptions = {}): EffectImpl {
   return {
-    create(p, f) {
-      const filter = new ShaderFilter(SHADERS[name], spec, { name: `nexus-${name}` });
+    create() {
+      const filters = passes.map((own) => new ShaderFilter(SHADERS[name], { ...spec, ...own }, { name: `nexus-${name}` }));
       return {
-        filters: [filter],
-        update(pp, ff) {
-          apply(filter, pp, ff);
-          if (padding) filter.padding = Math.ceil(Math.max(0, padding(pp, ff)));
+        filters,
+        whole,
+        update(p, f) {
+          for (const s of filters) apply(s, p, f);
+          if (padding) filters[0].padding = Math.ceil(Math.max(0, Math.min(MAX_ROOM, padding(p, f) * f.pixelScale)));
         },
       };
     },
   };
+}
+
+/** The passes of a blur in big and in small steps. */
+const TWICE: UniformSpec[] = [{ uFine: f32(0) }, { uFine: f32(1) }];
+
+/** Let the outermost pixels of a layer go on beyond its edge, so that a blur or a distortion leaves the edge closed. */
+function withEdges(impl: EffectImpl): EffectImpl {
+  return {
+    ...impl,
+    create(p, f) {
+      const inst = impl.create(p, f);
+      const extend = new ShaderFilter(SHADERS.extendEdges, {}, { name: 'nexus-extend-edges' });
+      const cut = new ShaderFilter(SHADERS.cutEdges, {}, { name: 'nexus-cut-edges' });
+      return {
+        ...inst,
+        filters: [extend, ...inst.filters, cut],
+        update(pp, ff) {
+          inst.update(pp, ff);
+          extend.enabled = cut.enabled = bool(pp.repeatEdges) && inst.filters.some((x) => x.enabled);
+        },
+      };
+    },
+  };
+}
+
+/** The corner of the layer that is farthest from a point (0..1), and how far it is. */
+const farthest = ([x, y]: [number, number], f: EffectFrame) => Math.hypot(Math.max(x, 1 - x) * f.width, Math.max(y, 1 - y) * f.height);
+
+/** How far a circle around a point (0..1) reaches beyond the layer's rectangle, if it touches the layer at all. */
+function beyond([x, y]: [number, number], radius: number, f: EffectFrame): number {
+  const away = Math.hypot(Math.max(0, -x, x - 1) * f.width, Math.max(0, -y, y - 1) * f.height);
+  return away >= radius ? 0 : radius - Math.min(Math.min(x, 1 - x) * f.width, Math.min(y, 1 - y) * f.height);
+}
+
+/** How far the layer reaches beyond its rectangle while it turns around a point by up to `angle` to both sides. */
+function turning([x, y]: [number, number], angle: number, f: EffectFrame): number {
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => [(u - x) * f.width, (v - y) * f.height]);
+  let out = 0;
+  for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const along = corners.map(([cx, cy]) => cx * ux + cy * uy);
+    const side = Math.max(...along);
+    corners.forEach(([cx, cy], i) => {
+      const r = Math.hypot(cx, cy);
+      if (r > 0) out = Math.max(out, r * Math.cos(Math.max(0, Math.acos(Math.max(-1, Math.min(1, along[i] / r))) - angle)) - side);
+    });
+  }
+  return out;
 }
 
 // Kawase blurs (bloom, shadow) fall off in steps: the outermost one has 1 / 2^passes of the light
@@ -75,46 +134,56 @@ const reach = (blur: number, passes: number) => (blur * (passes + 1) + passes) /
 const seedFor = (f: EffectFrame, rate = 24) => Math.floor(f.time * rate) * 0.6180339 % 1000;
 
 export const EFFECT_IMPLS: Record<string, EffectImpl> = {
-  blur: {
+  blur: withEdges({
     key: (p) => `${num(p.quality, 4)}`,
     create(p) {
-      const filter = new BlurFilter({ strength: 0, quality: Math.max(1, Math.round(num(p.quality, 4))), kernelSize: 9 });
-      filter.repeatEdgePixels = false;
+      const both = new BlurFilter({ strength: 0, quality: Math.max(1, Math.round(num(p.quality, 4))), kernelSize: 9 });
+      both.repeatEdgePixels = false;
+      const line = TWICE.map((own) => new ShaderFilter(SHADERS.lineBlur, { uAlong: v2(), uGauss: f32(1), ...own }, { name: 'nexus-lineBlur' }));
       return {
-        filters: [filter],
+        filters: [both, ...line],
         update(pp, f) {
           const s = Math.max(0, num(pp.amount)) * f.pixelScale * 0.5;
           const dims = str(pp.dimensions, 'both');
-          filter.strengthX = dims === 'vertical' ? 0 : s;
-          filter.strengthY = dims === 'horizontal' ? 0 : s;
+          both.strength = s;
+          both.enabled = dims === 'both' && s > 0.01;
           // sigma is 1.9 strengths; Pixi's own padding ends at one sigma, which shows as an edge
-          filter.padding = Math.ceil(s * 5.7);
-          filter.enabled = s > 0.01;
+          both.padding = Math.ceil(s * 5.7);
+          for (const x of line) {
+            x.set('uAlong', dims === 'vertical' ? [0, s * 11.4] : [s * 11.4, 0]);
+            x.enabled = dims !== 'both' && s > 0.01;
+          }
+          line[0].padding = both.padding;
         },
       };
     },
-  },
-  directionalBlur: {
-    create() {
-      const filter = new MotionBlurFilter({ velocity: [0, 0], kernelSize: 25 });
-      return {
-        filters: [filter],
-        update(p, f) {
-          const a = degToRad(num(p.angle));
-          const d = num(p.distance, 30) * f.pixelScale;
-          filter.velocity = { x: Math.cos(a) * d, y: Math.sin(a) * d };
-          filter.padding = Math.ceil(d);
-          filter.enabled = d > 0.1;
-        },
-      };
-    },
-  },
-  radialBlur: glsl('radialBlur', { uAngle: f32(), uCenter: v2([0.5, 0.5]), uRadius: f32(-1) }, (s, p, f) => {
-    s.set('uAngle', degToRad(num(p.angle, 20)));
-    s.set('uCenter', vec(p.center, [0.5, 0.5]));
-    s.set('uRadius', num(p.radius, -1) > 0 ? num(p.radius) * f.pixelScale : -1);
   }),
-  zoomBlur: glsl(
+  directionalBlur: withEdges(
+    glsl(
+      'lineBlur',
+      { uAlong: v2(), uGauss: f32(0) },
+      (s, p, f) => {
+        const a = degToRad(num(p.angle));
+        const d = num(p.distance, 30) * f.pixelScale;
+        s.set('uAlong', [Math.cos(a) * d, Math.sin(a) * d]);
+        s.enabled = Math.abs(d) > 0.1;
+      },
+      { padding: (p) => Math.abs(num(p.distance, 30)) / 2, passes: TWICE },
+    ),
+  ),
+  radialBlur: withEdges(
+    glsl(
+      'radialBlur',
+      { uAngle: f32(), uCenter: v2([0.5, 0.5]), uRadius: f32(-1) },
+      (s, p, f) => {
+        s.set('uAngle', degToRad(num(p.angle, 20)));
+        s.set('uCenter', vec(p.center, [0.5, 0.5]));
+        s.set('uRadius', num(p.radius, -1) > 0 ? num(p.radius) * f.pixelScale : -1);
+      },
+      { padding: (p, f) => turning(vec(p.center, [0.5, 0.5]), Math.abs(degToRad(num(p.angle, 20))) / 2, f), whole: true, passes: TWICE },
+    ),
+  ),
+  zoomBlur: withEdges(glsl(
     'zoomBlur',
     { uStrength: f32(0.15), uCenter: v2([0.5, 0.5]), uInner: f32(0) },
     (s, p, f) => {
@@ -122,28 +191,30 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uCenter', vec(p.center, [0.5, 0.5]));
       s.set('uInner', num(p.innerRadius) * f.pixelScale);
     },
-    // samples run toward the center, so edges smear outward by R·s/(1−s)
-    (p, f) => {
-      const k = Math.min(0.9, Math.max(0, num(p.strength, 0.15)));
-      return Math.min(1500, (Math.max(f.areaW, f.areaH) / 2) * (k / (1 - k)));
+    {
+      // samples run toward the center, so edges smear outward by R·s/(1−s)
+      padding: (p, f) => {
+        const k = Math.min(0.9, Math.max(0, num(p.strength, 0.15)));
+        const [x, y] = vec(p.center, [0.5, 0.5]);
+        return Math.max(Math.max(x, 1 - x) * f.width, Math.max(y, 1 - y) * f.height) * (k / (1 - k));
+      },
+      whole: true,
+      passes: TWICE,
     },
+  )),
+  tiltShift: withEdges(
+    glsl(
+      'tiltShift',
+      { uBlur: f32(60), uFalloff: f32(600), uStart: v2([0, 0.5]), uEnd: v2([1, 0.5]) },
+      (s, p, f) => {
+        s.set('uBlur', num(p.blur, 60) * f.pixelScale);
+        s.set('uFalloff', Math.max(1, num(p.gradientBlur, 600) * f.pixelScale));
+        s.set('uStart', vec(p.start, [0, 0.5]));
+        s.set('uEnd', vec(p.end, [1, 0.5]));
+      },
+      { padding: (p) => num(p.blur, 60), passes: [{ uAxis: v2([1, 0]) }, { uAxis: v2([0, 1]) }] },
+    ),
   ),
-  tiltShift: {
-    create() {
-      const filter = new TiltShiftFilter({ blur: 60, gradientBlur: 600 });
-      return {
-        filters: [filter],
-        update(p, f) {
-          const st = vec(p.start, [0, 0.5]);
-          const en = vec(p.end, [1, 0.5]);
-          filter.blur = num(p.blur, 60) * f.pixelScale;
-          filter.gradientBlur = num(p.gradientBlur, 600) * f.pixelScale;
-          filter.start = { x: st[0] * f.areaW, y: st[1] * f.areaH };
-          filter.end = { x: en[0] * f.areaW, y: en[1] * f.areaH };
-        },
-      };
-    },
-  },
   sharpen: glsl('sharpen', { uAmount: f32(0.5) }, (s, p) => s.set('uAmount', num(p.amount, 0.5))),
 
   glow: {
@@ -310,9 +381,9 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uRadial', bool(p.radial));
       s.set('uAngle', degToRad(num(p.angle)));
     },
-    (p, f) => num(p.amount, 6) * f.pixelScale,
+    { padding: (p) => num(p.amount, 6) },
   ),
-  turbulentDisplace: glsl(
+  turbulentDisplace: withEdges(glsl(
     'turbulentDisplace',
     { uAmount: f32(24), uSize: f32(120), uComplexity: f32(3), uEvolution: f32(0), uSeed: f32(1) },
     (s, p, f) => {
@@ -322,9 +393,9 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uEvolution', f.time * num(p.evolution, 0.6));
       s.set('uSeed', num(p.seed, 1));
     },
-    (p, f) => num(p.amount, 24) * f.pixelScale,
-  ),
-  displacementMap: {
+    { padding: (p) => num(p.amount, 24) },
+  )),
+  displacementMap: withEdges({
     create() {
       const filter = new ShaderFilter(SHADERS.displacementMap, { uScale: v2([30, 30]), uOffset: v2(), uHasMap: f32(0) }, { textures: { uMap: Texture.WHITE.source }, name: 'nexus-displace' });
       return {
@@ -343,8 +414,8 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
         },
       };
     },
-  },
-  waveWarp: glsl(
+  }),
+  waveWarp: withEdges(glsl(
     'waveWarp',
     { uAmplitude: f32(12), uWavelength: f32(90), uDirection: f32(0), uPhase: f32(0) },
     (s, p, f) => {
@@ -353,17 +424,30 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uDirection', degToRad(num(p.direction, 90)));
       s.set('uPhase', f.time * num(p.speed, 1) * Math.PI * 2);
     },
-    (p, f) => Math.abs(num(p.amplitude, 12)) * f.pixelScale,
-  ),
+    { padding: (p) => Math.abs(num(p.amplitude, 12)) },
+  )),
   bulge: glsl('bulge', { uCenter: v2([0.5, 0.5]), uRadius: f32(260), uStrength: f32(0.6) }, (s, p, f) => {
     s.set('uCenter', vec(p.center, [0.5, 0.5]));
     s.set('uRadius', num(p.radius, 260) * f.pixelScale);
     s.set('uStrength', num(p.strength, 0.6));
+  }, {
+    // it magnifies what is near the center by 1 / (1 − strength)², but nothing leaves the circle
+    padding: (p, f) => {
+      const [at, k] = [vec(p.center, [0.5, 0.5]), num(p.strength, 0.6)];
+      return k > 0 ? beyond(at, Math.min(num(p.radius, 260), k < 1 ? farthest(at, f) / (1 - k) ** 2 : Infinity), f) : 0;
+    },
+    whole: true,
   }),
   twirl: glsl('twirl', { uCenter: v2([0.5, 0.5]), uRadius: f32(300), uAngle: f32(Math.PI) }, (s, p, f) => {
     s.set('uCenter', vec(p.center, [0.5, 0.5]));
     s.set('uRadius', num(p.radius, 300) * f.pixelScale);
     s.set('uAngle', degToRad(num(p.angle, 180)));
+  }, {
+    padding: (p, f) => {
+      const at = vec(p.center, [0.5, 0.5]);
+      return beyond(at, Math.min(num(p.radius, 300), farthest(at, f)), f);
+    },
+    whole: true,
   }),
   shockwave: glsl(
     'shockwave',
@@ -377,11 +461,12 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uRadius', r > 0 ? r * f.pixelScale : -1);
       s.set('uCurrent', f.time * num(p.speed, 600) * f.pixelScale);
     },
+    { padding: (p) => Math.abs(num(p.amplitude, 24)) },
   ),
   lensDistortion: glsl('lensDistortion', { uAmount: f32(0.25), uZoom: f32(1) }, (s, p) => {
     s.set('uAmount', num(p.amount, 0.25));
     s.set('uZoom', Math.max(0.05, num(p.zoom, 1)));
-  }),
+  }, { whole: true }),
   pixelate: glsl('pixelate', { uSize: f32(12) }, (s, p, f) => s.set('uSize', Math.max(1, num(p.size, 12) * f.pixelScale))),
   glitch: glsl(
     'glitch',
@@ -398,47 +483,33 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uBlue', [b[0] * f.pixelScale, b[1] * f.pixelScale]);
       s.set('uIntensity', num(p.intensity, 1));
     },
-    (p, f) => (num(p.offset, 60) + 12) * f.pixelScale,
+    { padding: (p) => num(p.offset, 60) + 12 },
   ),
-  crt: {
-    create() {
-      const filter = new CRTFilter({ curvature: 2, lineWidth: 2, lineContrast: 0.35, noise: 0.2, vignetting: 0.3, noiseSize: 1 });
-      return {
-        filters: [filter],
-        update(p, f) {
-          filter.curvature = num(p.curvature, 2);
-          filter.lineWidth = num(p.lineWidth, 2) * f.pixelScale;
-          filter.lineContrast = num(p.lineContrast, 0.35);
-          filter.noise = num(p.noise, 0.2);
-          filter.vignetting = num(p.vignetting, 0.3);
-          filter.time = f.time * 10;
-          filter.seed = hash01(7, Math.floor(f.time * f.fps));
-        },
-      };
-    },
-  },
+  crt: glsl('crt', { uCurvature: f32(2), uLineWidth: f32(2), uLineContrast: f32(0.35), uNoise: f32(0.2), uVignetting: f32(0.3), uTime: f32(0), uSeed: f32(0), uScale: f32(1) }, (s, p, f) => {
+    s.set('uCurvature', num(p.curvature, 2));
+    s.set('uLineWidth', num(p.lineWidth, 2));
+    s.set('uLineContrast', num(p.lineContrast, 0.35));
+    s.set('uNoise', num(p.noise, 0.2));
+    s.set('uVignetting', num(p.vignetting, 0.3));
+    s.set('uTime', f.time * 10);
+    s.set('uSeed', hash01(7, Math.floor(f.time * f.fps)));
+    s.set('uScale', f.pixelScale);
+  }),
   filmGrain: glsl('filmGrain', { uAmount: f32(0.12), uSize: f32(1.4), uColored: f32(0), uSeed: f32(0) }, (s, p, f) => {
     s.set('uAmount', num(p.amount, 0.12));
     s.set('uSize', Math.max(0.5, num(p.size, 1.4) * f.pixelScale));
     s.set('uColored', bool(p.colored));
     s.set('uSeed', seedFor(f, f.fps));
   }),
-  oldFilm: {
-    create() {
-      const filter = new OldFilmFilter({ sepia: 0.3, noise: 0.3, scratch: 0.5, scratchDensity: 0.3, vignetting: 0.3 });
-      return {
-        filters: [filter],
-        update(p, f) {
-          filter.sepia = num(p.sepia, 0.3);
-          filter.noise = num(p.noise, 0.3);
-          filter.scratch = num(p.scratch, 0.5);
-          filter.scratchDensity = num(p.scratchDensity, 0.3);
-          filter.vignetting = num(p.vignetting, 0.3);
-          filter.seed = hash01(13, Math.floor(f.time * f.fps));
-        },
-      };
-    },
-  },
+  oldFilm: glsl('oldFilm', { uSepia: f32(0.3), uNoise: f32(0.3), uScratch: f32(0.5), uDensity: f32(0.3), uVignetting: f32(0.3), uSeed: f32(0), uScale: f32(1) }, (s, p, f) => {
+    s.set('uSepia', num(p.sepia, 0.3));
+    s.set('uNoise', num(p.noise, 0.3));
+    s.set('uScratch', num(p.scratch, 0.5));
+    s.set('uDensity', num(p.scratchDensity, 0.3));
+    s.set('uVignetting', num(p.vignetting, 0.3));
+    s.set('uSeed', hash01(13, Math.floor(f.time * f.fps)));
+    s.set('uScale', f.pixelScale);
+  }),
   noise: glsl('noise', { uAmount: f32(0.25), uSeed: f32(0) }, (s, p, f) => {
     s.set('uAmount', num(p.amount, 0.25));
     s.set('uSeed', bool(p.animated) ? seedFor(f, f.fps) : 0);
@@ -481,7 +552,7 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
     s.set('uSegments', Math.max(2, Math.round(num(p.segments, 8))));
     s.set('uRotation', degToRad(num(p.rotation)));
     s.set('uCenter', vec(p.center, [0.5, 0.5]));
-  }),
+  }, { whole: true }),
   customShader: {
     key: (p) => str(p.code),
     create(p) {
