@@ -46,6 +46,7 @@ import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
 import { nudge, run } from '../services/commands';
 import { importFiles } from '../services/assets';
+import { droppedItems } from '../services/projectItems';
 import { Select } from '../components/fields';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { anchorMoved, dragState, evaluator, movedPosition, rotatedValue, round, scaledValue, type LayerDragState } from './transforms';
@@ -630,8 +631,8 @@ function ViewerStage({ comp }: { comp: Composition }) {
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDropping(false);
-    const assetId = e.dataTransfer.getData('application/x-nexus-asset');
-    const compRef = e.dataTransfer.getData('application/x-nexus-comp');
+    const items = droppedItems(e);
+    const files = [...e.dataTransfer.files];
     const effectType = e.dataTransfer.getData('application/x-nexus-effect');
     const pt = compPoint(e);
     if (effectType) {
@@ -640,15 +641,12 @@ function ViewerStage({ comp }: { comp: Composition }) {
       else ui.toast('Drop effects onto a layer', 'info');
       return;
     }
-    if (compRef) {
-      A.addPrecompLayer(compRef);
-      return;
-    }
-    const ids = assetId ? [assetId] : e.dataTransfer.files.length ? await importFiles([...e.dataTransfer.files]) : [];
-    for (const id of ids) {
-      const layerId = A.addAssetLayer(id, { time: editor.time() });
-      if (layerId && pt[0] >= 0 && pt[1] >= 0 && pt[0] <= comp.width && pt[1] <= comp.height) A.setProp([layerId], 'transform.position', [round(pt[0]), round(pt[1])], { label: 'Place layer' });
-    }
+    const ids = items.length ? items : files.length ? await importFiles(files) : [];
+    if (!ids.length) return;
+    doc.together(ids.length > 1 ? `Add ${ids.length} layers` : 'Add layer', () => {
+      const layers = A.placeItems(ids, { time: editor.time() });
+      if (layers.length && pt[0] >= 0 && pt[1] >= 0 && pt[0] <= comp.width && pt[1] <= comp.height) A.setProp(layers, 'transform.position', [round(pt[0]), round(pt[1])], { label: 'Place layer' });
+    });
   };
 
   const cursor = effectiveTool === 'hand' ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : effectiveTool === 'zoom' ? 'zoom-in' : ['rect', 'ellipse', 'star', 'pen'].includes(effectiveTool) ? 'crosshair' : effectiveTool === 'text' ? 'text' : effectiveTool === 'orbit' ? 'move' : effectiveTool === 'anchor' ? 'crosshair' : 'default';
@@ -678,6 +676,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
       onKeyDown={onKeyDown}
       onDragOver={(e) => {
         e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
         setDropping(true);
       }}
       onDragLeave={() => setDropping(false)}

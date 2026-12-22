@@ -17,7 +17,6 @@ export {
   FORMAT_INFO,
   planExport,
   type ExportFile,
-  type ExportFormat,
   type ExportHooks,
   type ExportPhase,
   type ExportProgress,

@@ -292,22 +292,27 @@ export function TextField({ value, onCommit, multiline, placeholder, className =
   );
 }
 
-export function Section({ title, children, defaultOpen = true, actions, id }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string }) {
+/** Whether something is unfolded. With an id it is remembered until the window is closed. */
+export function useOpen(id?: string, defaultOpen = true): [boolean, (open: boolean) => void] {
   const key = id ? `nexus:section:${id}` : null;
   const [open, setOpen] = useState(() => {
-    if (!key) return defaultOpen;
-    const v = sessionStorage.getItem(key);
+    const v = key ? sessionStorage.getItem(key) : null;
     return v == null ? defaultOpen : v === '1';
   });
+  return [
+    open,
+    (next) => {
+      setOpen(next);
+      if (key) sessionStorage.setItem(key, next ? '1' : '0');
+    },
+  ];
+}
+
+export function Section({ title, children, defaultOpen = true, actions, id }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string }) {
+  const [open, setOpen] = useOpen(id, defaultOpen);
   return (
     <div className="section">
-      <div
-        className={`section-head${open ? '' : ' closed'}`}
-        onClick={() => {
-          setOpen(!open);
-          if (key) sessionStorage.setItem(key, open ? '0' : '1');
-        }}
-      >
+      <div className={`section-head${open ? '' : ' closed'}`} onClick={() => setOpen(!open)}>
         <svg className="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
           <path d="m6 9 6 6 6-6" />
         </svg>

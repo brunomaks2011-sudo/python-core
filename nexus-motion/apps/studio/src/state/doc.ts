@@ -82,6 +82,20 @@ export const doc = {
     return true;
   },
 
+  /** Several changes as one undo step. */
+  together<T>(label: string, change: () => T): T {
+    if (useDoc.getState().txn) return change();
+    doc.begin(label);
+    try {
+      const result = change();
+      doc.commit();
+      return result;
+    } catch (err) {
+      doc.cancel();
+      throw err;
+    }
+  },
+
   /** Replace the project wholesale as one undo step (macros, AI edits, version restore). */
   replace(label: string, project: Project): void {
     const s = useDoc.getState();

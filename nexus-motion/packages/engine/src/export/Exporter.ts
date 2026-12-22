@@ -22,14 +22,13 @@ import {
 } from 'mediabunny';
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { zipSync } from 'fflate';
-import { findComposition, type ExpressionResolver, type Project } from '@nexus/core';
+import { findComposition, type ExportFormat, type ExpressionResolver, type Project } from '@nexus/core';
 import { nextTask } from '../gl/wait';
 import { Engine } from '../Engine';
 import { AssetCache, type AssetUrlResolver } from '../assets/AssetCache';
 import { encodeWav } from '../assets/sound';
 import { AudioEngine } from '../audio/AudioEngine';
 
-export type ExportFormat = 'mp4' | 'webm' | 'mov' | 'gif' | 'png-sequence' | 'jpeg-sequence' | 'wav';
 export type ExportQuality = 'low' | 'medium' | 'high' | 'very-high';
 
 export interface ExportSettings {

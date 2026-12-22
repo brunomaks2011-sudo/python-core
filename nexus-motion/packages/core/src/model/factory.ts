@@ -189,7 +189,7 @@ export function defaultRenderSettings(comp: Composition): RenderSettings {
     quality: 'high',
     transparent: false,
     includeAudio: true,
-    motionBlur: true,
+    motionBlur: comp.motionBlur.enabled,
     jpegQuality: 0.92,
     gifLoop: true,
   };

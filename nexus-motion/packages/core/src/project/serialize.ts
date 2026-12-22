@@ -45,24 +45,3 @@ export function migrateProject(data: unknown): Project {
   p.version = PROJECT_VERSION;
   return repairProject(p);
 }
-
-/** Collect asset ids actually used by the project (for "collect files" / cleanup). */
-export function usedAssetIds(project: Project): Set<string> {
-  const used = new Set<string>();
-  for (const c of project.compositions)
-    for (const l of c.layers) {
-      if (l.source?.assetId) used.add(l.source.assetId);
-      for (const o of l.objects ?? []) {
-        if (o.assetId) used.add(o.assetId);
-        const a = o.props.asset?.value;
-        if (typeof a === 'string' && a) used.add(a);
-        const m = o.props.map?.value;
-        if (typeof m === 'string' && m) used.add(m);
-      }
-      for (const e of l.effects) {
-        const m = e.params.map?.value;
-        if (typeof m === 'string' && m) used.add(m);
-      }
-    }
-  return used;
-}

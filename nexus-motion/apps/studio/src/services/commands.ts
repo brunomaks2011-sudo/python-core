@@ -13,6 +13,7 @@ import { engineHost } from './engineHost';
 import { usePlugins } from './plugins';
 import { allTools, insertGenerator, installPluginFiles, newPlugin, startTool, toolCommand, toolLabel, toolReady } from './pluginTools';
 import { projectService } from './project';
+import { deleteItems, newFolder, removeUnusedFiles } from './projectItems';
 import { scripts } from './scripts';
 import { layout, PANEL_TITLES } from './layout';
 import { detach } from './ai/chat';
@@ -76,6 +77,8 @@ const sel = () => useEditor.getState().selection;
 const hasComp = () => !!editor.comp();
 const hasLayers = () => sel().layers.length > 0;
 const hasKeys = () => sel().keys.length > 0;
+/** Items of the project stay selected while people work elsewhere, so the panel has to be in use too. */
+const hasItems = () => sel().items.length > 0 && layout.isActive('project');
 const oneLayer = () => sel().layers.length === 1;
 const selectedLayer = () => {
   const comp = editor.comp();
@@ -100,6 +103,13 @@ function jumpKeyframe(dir: 1 | -1) {
   if (Number.isFinite(target)) editor.setFrameTime(target);
 }
 
+/** What is selected in the panel in use: items of the project, keyframes or layers. */
+function deleteSelected(): void | Promise<void> {
+  if (hasItems()) return deleteItems();
+  if (hasKeys()) A.deleteKeys();
+  else A.deleteLayers();
+}
+
 function setTool(tool: Tool) {
   editor.setTool(tool);
 }
@@ -117,6 +127,8 @@ register([
   { id: 'file.saveVersion', label: 'Save Version…', category: 'File', run: () => projectService.saveVersion() },
   { id: 'file.versions', label: 'Version History…', category: 'File', run: () => ui.open({ id: 'versions' }), enabled: () => !!useDoc.getState().fileId },
   { id: 'file.import', label: 'Import Files…', category: 'File', shortcut: 'Mod+I', run: () => pickAndImport() },
+  { id: 'file.newFolder', label: 'New Folder…', category: 'File', run: () => newFolder() },
+  { id: 'file.removeUnused', label: 'Remove Unused Files', category: 'File', run: () => removeUnusedFiles(), enabled: () => useDoc.getState().project.assets.length > 0 },
   { id: 'file.exportProject', label: platform.kind === 'desktop' ? 'Collect Project and Media…' : 'Export Project File (.nexus)…', category: 'File', run: () => projectService.exportProjectFile() },
   { id: 'file.render', label: 'Export / Add to Render Queue…', category: 'File', shortcut: 'Mod+M', run: () => ui.open({ id: 'export', compId: editor.comp()!.id }), enabled: hasComp },
   { id: 'file.snapshot', label: 'Save Frame as PNG', category: 'File', shortcut: 'Mod+Alt+S', run: () => saveSnapshot(), enabled: hasComp },
@@ -130,8 +142,8 @@ register([
   { id: 'edit.cut', label: 'Cut', category: 'Edit', shortcut: 'Mod+X', run: () => ui.status(`Cut ${A.cutLayers()} layers`), enabled: hasLayers },
   { id: 'edit.paste', label: 'Paste', category: 'Edit', shortcut: 'Mod+V', run: () => void (A.pasteKeys() || A.pasteLayers()), enabled: hasComp },
   { id: 'edit.duplicate', label: 'Duplicate', category: 'Edit', shortcut: 'Mod+D', run: () => A.duplicateLayers(), enabled: hasLayers },
-  { id: 'edit.delete', label: 'Delete', category: 'Edit', shortcut: 'Delete', run: () => (hasKeys() ? A.deleteKeys() : A.deleteLayers()), enabled: () => hasKeys() || hasLayers() },
-  { id: 'edit.delete2', label: 'Delete', category: 'Edit', shortcut: 'Backspace', run: () => (hasKeys() ? A.deleteKeys() : A.deleteLayers()) },
+  { id: 'edit.delete', label: 'Delete', category: 'Edit', shortcut: 'Delete', run: () => deleteSelected(), enabled: () => hasKeys() || hasLayers() || hasItems() },
+  { id: 'edit.delete2', label: 'Delete', category: 'Edit', shortcut: 'Backspace', run: () => deleteSelected() },
   { id: 'edit.selectAll', label: 'Select All Layers', category: 'Edit', shortcut: 'Mod+A', run: () => editor.selectLayers(editor.comp()?.layers.map((l) => l.id) ?? []), enabled: hasComp },
   { id: 'edit.deselect', label: 'Deselect All', category: 'Edit', shortcut: 'Mod+Shift+A', run: () => editor.clearSelection() },
   { id: 'edit.palette', label: 'Command Palette…', category: 'Edit', shortcut: 'Mod+K', run: () => useUI.setState({ paletteOpen: true }) },

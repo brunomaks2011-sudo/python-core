@@ -32,9 +32,12 @@ import {
   layerIndex,
   markScriptOverride,
   moveKeyframes,
+  moveToFolder,
   normalizeGroups,
   precompose as corePrecompose,
+  projectItems,
   rectPath,
+  removeFolder,
   removeKeyframe,
   reorderLayers,
   reparentLayers,
@@ -176,18 +179,6 @@ export function duplicateComposition(compId: string): string | null {
   return copy.id;
 }
 
-export function deleteComposition(compId: string): void {
-  doc.apply('Delete composition', (p) => {
-    if (p.compositions.length <= 1) return;
-    p.compositions = p.compositions.filter((c) => c.id !== compId);
-    // precomp layers pointing to it become empty references
-    for (const c of p.compositions) for (const l of c.layers) if (l.source?.compositionId === compId) l.source = { ...l.source, compositionId: null };
-    for (const s of p.scripts) if (s.compositionId === compId) s.compositionId = null;
-    p.renderQueue = p.renderQueue.filter((j) => j.compositionId !== compId);
-    if (p.activeCompositionId === compId) p.activeCompositionId = p.compositions[0]?.id ?? null;
-  });
-}
-
 export function setWorkArea(start: number, end: number): void {
   const comp = activeComp();
   if (!comp) return;
@@ -310,12 +301,13 @@ export function addAssetLayer(assetId: string, opts: { time?: number; index?: nu
   });
 }
 
-export function addPrecompLayer(nestedCompId: string, opts: { index?: number } = {}): string | null {
+export function addPrecompLayer(nestedCompId: string, opts: { time?: number; index?: number } = {}): string | null {
   const host = activeComp();
   const nested = findComposition(doc.project, nestedCompId);
   if (!host || !nested) return null;
   if (wouldCreateCycle(doc.project, host.id, nested.id)) return null;
-  return addLayer('precomp', { name: nested.name, source: { compositionId: nested.id }, index: opts.index, outPoint: Math.min(host.duration, nested.duration) });
+  const start = opts.time ?? 0;
+  return addLayer('precomp', { name: nested.name, source: { compositionId: nested.id }, index: opts.index, inPoint: start, startTime: start, outPoint: Math.max(start + 1 / host.fps, Math.min(host.duration, start + nested.duration)) });
 }
 
 export function deleteLayers(ids = useEditor.getState().selection.layers): void {
@@ -1052,36 +1044,76 @@ export function updateScript(id: string, patch: Partial<Pick<Script, 'name' | 'c
   );
 }
 
-export function deleteScript(id: string, removeLayers: boolean): void {
-  doc.apply('Delete script', (p) => {
-    p.scripts = p.scripts.filter((s) => s.id !== id);
-    for (const c of p.compositions) {
-      if (removeLayers) coreDeleteLayers(c as Composition, c.layers.filter((l) => l.script?.scriptId === id).map((l) => l.id), editor.time(), live());
-      else for (const l of c.layers) if (l.script?.scriptId === id) l.script = null;
-    }
-  });
-  editor.closeTab(id);
-}
+/* ================================================================== items of the Project panel */
 
-/* ================================================================== assets */
-
-export function renameAsset(id: string, name: string): void {
-  doc.apply('Rename asset', (p) => {
-    const a = p.assets.find((x) => x.id === id);
-    if (a && name.trim()) a.name = name.trim();
+/** Rename a composition, script, file or folder. */
+export function renameItem(id: string, name: string): void {
+  doc.apply('Rename', (p) => {
+    const item = projectItems(p).find((x) => x.id === id) ?? p.folders.find((f) => f.id === id);
+    if (item && name.trim()) item.name = name.trim();
   });
 }
 
-export function deleteAssets(ids: string[]): void {
-  doc.apply('Delete assets', (p) => {
-    const set = new Set(ids);
-    p.assets = p.assets.filter((a) => !set.has(a.id));
+/**
+ * Remove compositions, scripts and files. Layers that show one of them go too. What a script
+ * made stays as ordinary layers, unless `made` says otherwise. The project keeps at least one
+ * composition: the open one, when all are to go.
+ */
+export function deleteItems(ids: string[], opts: { made?: boolean } = {}): void {
+  const gone = new Set(ids);
+  if (doc.project.compositions.every((c) => gone.has(c.id))) gone.delete(useEditor.getState().compId ?? doc.project.compositions[0].id);
+  const has = (id: string | null | undefined) => !!id && gone.has(id);
+  const items = projectItems(doc.project).filter((x) => gone.has(x.id));
+  if (!items.length) return;
+  doc.apply(items.length > 1 ? `Delete ${items.length} items` : `Delete ${items[0].name}`, (p) => {
+    p.compositions = p.compositions.filter((c) => !has(c.id));
+    p.scripts = p.scripts.filter((s) => !has(s.id));
+    p.assets = p.assets.filter((a) => !has(a.id));
+    p.renderQueue = p.renderQueue.filter((j) => !has(j.compositionId));
+    for (const s of p.scripts) if (has(s.compositionId)) s.compositionId = null;
     for (const c of p.compositions) {
-      coreDeleteLayers(c as Composition, c.layers.filter((l) => l.source?.assetId && set.has(l.source.assetId)).map((l) => l.id), editor.time(), live());
-      for (const l of c.layers) for (const o of l.objects ?? []) if (o.assetId && set.has(o.assetId)) o.assetId = null;
+      const doomed = c.layers.filter((l) => has(l.source?.assetId) || has(l.source?.compositionId) || (opts.made && has(l.script?.scriptId)));
+      if (doomed.length) coreDeleteLayers(c as Composition, doomed.map((l) => l.id), editor.time(c.id), live());
+      for (const l of c.layers) {
+        if (has(l.script?.scriptId)) l.script = null;
+        for (const o of l.objects ?? []) if (has(o.assetId)) o.assetId = null;
+      }
+    }
+    if (has(p.activeCompositionId)) p.activeCompositionId = p.compositions[0].id;
+  });
+}
+
+/** Put compositions and files into the open composition. The first one is on top. */
+export function placeItems(ids: string[], opts: { time?: number; index?: number } = {}): string[] {
+  const layers: string[] = [];
+  doc.together(ids.length > 1 ? `Add ${ids.length} layers` : 'Add layer', () => {
+    // every new layer goes on top of those before it
+    for (const id of [...ids].reverse()) {
+      const layer = findComposition(doc.project, id) ? addPrecompLayer(id, opts) : addAssetLayer(id, opts);
+      if (layer) layers.unshift(layer);
     }
   });
-  editor.select({ assets: [] });
+  if (layers.length) editor.selectLayers(layers);
+  return layers;
+}
+
+export function moveItems(ids: string[], folderId: string | null): void {
+  doc.apply('Move to folder', (p) => moveToFolder(p, ids, folderId));
+}
+
+/** A new folder, with these items in it. */
+export function newFolder(name: string, opts: { parentId?: string | null; items?: string[] } = {}): string {
+  const id = uid('folder');
+  doc.apply('New folder', (p) => {
+    p.folders.push({ id, name: name.trim() || 'Folder', parentId: opts.parentId ?? null });
+    moveToFolder(p, opts.items ?? [], id);
+  });
+  return id;
+}
+
+/** Remove a folder. Its contents stay in the project. */
+export function deleteFolder(id: string): void {
+  doc.apply('Remove folder', (p) => removeFolder(p, id));
 }
 
 /* ================================================================== clipboard (layers) */

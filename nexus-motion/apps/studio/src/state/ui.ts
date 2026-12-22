@@ -9,7 +9,8 @@ export type DialogId =
   | { id: 'export'; compId: string }
   | { id: 'settings'; tab?: 'general' | 'ai' | 'shortcuts' | 'about' }
   | { id: 'versions' }
-  | { id: 'confirm'; title: string; message: string; confirmLabel?: string; danger?: boolean; resolve: (ok: boolean) => void }
+  /** With `otherLabel` there is a second way to go on; null: cancelled. */
+  | { id: 'confirm'; title: string; message: string; confirmLabel?: string; otherLabel?: string; danger?: boolean; resolve: (answer: boolean | null) => void }
   | { id: 'prompt'; title: string; label: string; value: string; resolve: (v: string | null) => void }
   | { id: 'unsaved'; name: string; resolve: (v: 'save' | 'discard' | 'cancel') => void }
   | { id: 'recovery'; savedAt: string; resolve: (ok: boolean) => void }
@@ -106,6 +107,10 @@ export const ui = {
     useUI.setState((s) => ({ dialogs: s.dialogs.filter((x) => x.id !== id) }));
   },
   confirm(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean } = {}): Promise<boolean> {
+    return ui.choose(title, message, opts).then((answer) => answer === true);
+  },
+  /** True for `confirmLabel`, false for `otherLabel`, null when the question was closed. */
+  choose(title: string, message: string, opts: { confirmLabel?: string; otherLabel?: string; danger?: boolean }): Promise<boolean | null> {
     return ask((resolve) => ({ id: 'confirm', title, message, ...opts, resolve }));
   },
   prompt(title: string, label: string, value = ''): Promise<string | null> {

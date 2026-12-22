@@ -1038,6 +1038,8 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Save Version… |  |
 | Version History… |  |
 | Import Files… | `Ctrl+I` |
+| New Folder… |  |
+| Remove Unused Files |  |
 | Export Project File (.nexus)… |  |
 | Export / Add to Render Queue… | `Ctrl+M` |
 | Save Frame as PNG | `Ctrl+Alt+S` |

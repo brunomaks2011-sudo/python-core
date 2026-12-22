@@ -16,6 +16,7 @@ import { effectParamDescriptors, getEffectDescriptor } from '../registry/effects
 import { getLayerType, layerPropDescriptors } from '../registry/layerTypes';
 import { OBJECT3D_KINDS, OBJECT3D_LABELS, object3DDescriptors } from '../registry/objects3d';
 import { normalizeGroups } from './hierarchy';
+import { projectItems } from './items';
 
 type Obj = Record<string, unknown>;
 type Test = (v: unknown) => boolean;
@@ -271,6 +272,7 @@ function repairScripts(v: unknown): Script[] {
     need(s, 'language', oneOf('javascript', 'typescript'), 'javascript');
     need(s, 'kind', oneOf('scene', 'module', 'macro', 'plugin'), 'module');
     may(s, 'compositionId', isId);
+    may(s, 'folder', isId);
     need(s, 'live', isBool, true);
     need(s, 'createdAt', isText, nowIso);
     need(s, 'modifiedAt', isText, nowIso);
@@ -306,12 +308,14 @@ function repairQueue(v: unknown, comps: Composition[]): RenderJobSpec[] {
     need(j, 'output', isText, '');
     need(j, 'enabled', isBool, true);
     need(j.settings, 'format', oneOf('mp4', 'webm', 'mov', 'gif', 'png-sequence', 'jpeg-sequence', 'wav'), defaults.format);
-    need(j.settings, 'quality', isText, defaults.quality);
+    need(j.settings, 'quality', oneOf('draft', 'standard', 'high', 'lossless'), defaults.quality);
     for (const k of ['width', 'height'] as const) need(j.settings, k, between(1, MAX_SIZE), defaults[k]);
     need(j.settings, 'fps', between(1, 240), defaults.fps);
     for (const k of ['start', 'end'] as const) need(j.settings, k, between(0, MAX_SECONDS), defaults[k]);
     for (const k of ['transparent', 'includeAudio', 'motionBlur'] as const) need(j.settings, k, isBool, defaults[k]);
     for (const k of ['bitrate', 'jpegQuality']) may(j.settings, k, isNumber);
+    may(j.settings, 'codec', isText);
+    may(j.settings, 'encoder', oneOf('webcodecs', 'ffmpeg'));
     may(j.settings, 'gifLoop', isBool);
   }
   return jobs;
@@ -357,6 +361,8 @@ export function repairProject(p: Project): Project {
   p.compositions = list(p.compositions, 'comp');
   if (!p.compositions.length) p.compositions.push(createComposition({ name: 'Main' }));
   for (const c of p.compositions) repairComposition(c);
+  const folders = new Set(p.folders.map((f) => f.id));
+  for (const item of projectItems(p)) if (item.folder && !folders.has(item.folder)) item.folder = null;
   p.renderQueue = repairQueue(p.renderQueue, p.compositions);
   if (!p.compositions.some((c) => c.id === p.activeCompositionId)) p.activeCompositionId = p.compositions[0].id;
   return p;

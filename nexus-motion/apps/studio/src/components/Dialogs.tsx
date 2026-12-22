@@ -5,8 +5,8 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Clapperboard, FileUp, FolderOpen, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { findComposition, type Composition } from '@nexus/core';
-import { FORMAT_INFO, type ExportFormat } from '@nexus/engine';
+import { findComposition, type Composition, type ExportFormat, type RenderSettings } from '@nexus/core';
+import { FORMAT_INFO } from '@nexus/engine';
 import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { useUI, ui, type DialogId } from '../state/ui';
@@ -14,7 +14,7 @@ import { platform, type StoredProjectInfo, type VersionInfo } from '../platform'
 import { projectService } from '../services/project';
 import { pickAndImport } from '../services/assets';
 import { allCommands, formatShortcut } from '../services/commands';
-import { addJob, defaultSettings, outputName, probeCapabilities, renderQueue, useRender, type JobSettings } from '../services/render';
+import { addJob, defaultSettings, outputName, probeCapabilities, renderQueue, useRender } from '../services/render';
 import { AISettings } from './AISettings';
 import { DiffDialog } from './DiffDialog';
 import { PluginToolDialog } from './PluginToolDialog';
@@ -140,7 +140,7 @@ function Welcome() {
                 </div>
                 <button
                   className="icon-btn sm"
-                  title="Remove from list"
+                  title={platform.kind === 'web' ? 'Delete project' : 'Remove from list'}
                   onClick={(e) => {
                     e.stopPropagation();
                     void ui.confirm('Remove project?', platform.kind === 'web' ? `Delete "${r.name}" from browser storage? This cannot be undone.` : `Remove "${r.name}" from the recent list? The file stays on disk.`, { confirmLabel: 'Remove', danger: platform.kind === 'web' }).then(async (ok) => {
@@ -258,7 +258,7 @@ function ExportDialog({ compId }: { compId: string }) {
   const comp = useDoc((s) => findComposition(s.project, compId));
   const caps = useRender((s) => s.capabilities);
   const ffmpeg = useRender((s) => s.ffmpeg);
-  const [s, setS] = useState<JobSettings>(() => defaultSettings(compId));
+  const [s, setS] = useState<RenderSettings>(() => defaultSettings(compId));
   const [range, setRange] = useState<'work' | 'all' | 'custom'>('work');
   const [output, setOutput] = useState(() => outputName(comp?.name ?? 'render', 'mp4'));
   useEffect(() => void probeCapabilities(), []);
@@ -314,7 +314,7 @@ function ExportDialog({ compId }: { compId: string }) {
         {ffmpeg && video ? (
           <>
             <label>Encoder</label>
-            <Select value={native ? 'ffmpeg' : 'webcodecs'} options={[{ value: 'webcodecs', label: 'Built in (WebCodecs)' }, { value: 'ffmpeg', label: 'FFmpeg on this computer' }]} onChange={(e) => setS({ ...s, encoder: e as JobSettings['encoder'], codec: undefined })} />
+            <Select value={native ? 'ffmpeg' : 'webcodecs'} options={[{ value: 'webcodecs', label: 'Built in (WebCodecs)' }, { value: 'ffmpeg', label: 'FFmpeg on this computer' }]} onChange={(e) => setS({ ...s, encoder: e as RenderSettings['encoder'], codec: undefined })} />
           </>
         ) : null}
         {codecs.length ? (
@@ -358,7 +358,7 @@ function ExportDialog({ compId }: { compId: string }) {
                 { value: 'high', label: 'High' },
                 { value: 'lossless', label: 'Very high (large file)' },
               ]}
-              onChange={(q) => setS({ ...s, quality: q as JobSettings['quality'] })}
+              onChange={(q) => setS({ ...s, quality: q as RenderSettings['quality'] })}
             />
           </>
         ) : null}
@@ -582,21 +582,26 @@ function VersionsDialog() {
 /* ------------------------------------------------------------------ confirm / prompt / recovery */
 
 function ConfirmDialog({ d }: { d: Extract<DialogId, { id: 'confirm' }> }) {
-  const done = (ok: boolean) => {
+  const done = (answer: boolean | null) => {
     ui.close('confirm');
-    d.resolve(ok);
+    d.resolve(answer);
   };
   return (
     <Modal
       id="confirm"
       title={d.title}
       width={420}
-      onClose={() => done(false)}
+      onClose={() => done(null)}
       footer={
         <>
-          <button className="btn" onClick={() => done(false)}>
+          <button className="btn" onClick={() => done(null)}>
             Cancel
           </button>
+          {d.otherLabel ? (
+            <button className="btn" onClick={() => done(false)} data-testid="confirm-other">
+              {d.otherLabel}
+            </button>
+          ) : null}
           <button className={`btn ${d.danger ? 'danger' : 'primary'}`} autoFocus onClick={() => done(true)} data-testid="confirm-ok">
             {d.confirmLabel ?? 'OK'}
           </button>

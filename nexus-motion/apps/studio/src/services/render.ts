@@ -5,8 +5,8 @@
  * downloaded (web) or written to disk (desktop, optionally through native FFmpeg).
  */
 import { create } from 'zustand';
-import { findComposition, uid, type ExportFormat as CoreFormat, type RenderJobSpec, type RenderSettings } from '@nexus/core';
-import { Exporter, FORMAT_INFO, type ExportFormat, type ExportProgress, type ExportQuality, type ExportSettings } from '@nexus/engine';
+import { defaultRenderSettings, findComposition, uid, type ExportFormat, type RenderJobSpec, type RenderSettings } from '@nexus/core';
+import { Exporter, FORMAT_INFO, type ExportProgress, type ExportQuality, type ExportSettings } from '@nexus/engine';
 import { ExpressionService } from '@nexus/scripting';
 import { doc } from '../state/doc';
 import { ui } from '../state/ui';
@@ -35,41 +35,18 @@ interface RenderStore {
 
 export const useRender = create<RenderStore>(() => ({ jobs: {}, running: null, capabilities: null, ffmpeg: false }));
 
-/** Output formats the UI offers (engine formats incl. WAV). */
-export type OutputFormat = ExportFormat;
-
-/** Job settings as stored in the project; `format` may be 'wav' (engine only). */
-export type JobSettings = Omit<RenderSettings, 'format'> & { format: OutputFormat; codec?: string; encoder?: 'webcodecs' | 'ffmpeg' };
-
 const QUALITY: Record<RenderSettings['quality'], ExportQuality> = { draft: 'low', standard: 'medium', high: 'high', lossless: 'very-high' };
 
-export function defaultSettings(compId: string): JobSettings {
-  const comp = findComposition(doc.project, compId);
-  const [a, b] = comp?.workArea ?? [0, comp?.duration ?? 5];
-  return {
-    format: 'mp4',
-    width: comp?.width ?? 1920,
-    height: comp?.height ?? 1080,
-    fps: comp?.fps ?? 30,
-    start: a,
-    end: b,
-    quality: 'high',
-    transparent: false,
-    includeAudio: true,
-    motionBlur: !!comp?.motionBlur.enabled,
-    jpegQuality: 0.92,
-    gifLoop: true,
-  };
-}
+export const defaultSettings = (compId: string): RenderSettings => defaultRenderSettings(findComposition(doc.project, compId) ?? doc.project.compositions[0]);
 
-export function outputName(compName: string, format: OutputFormat): string {
+export function outputName(compName: string, format: ExportFormat): string {
   const safe = compName.replace(/[^\w\- ]+/g, '').trim() || 'render';
   return `${safe}.${FORMAT_INFO[format].extension}`;
 }
 
 /* ------------------------------------------------------------------ queue editing */
 
-export function addJob(compId: string, settings: JobSettings, output?: string): string {
+export function addJob(compId: string, settings: RenderSettings, output?: string): string {
   const comp = findComposition(doc.project, compId);
   const id = uid('job');
   doc.apply('Add to render queue', (p) => {
@@ -77,7 +54,7 @@ export function addJob(compId: string, settings: JobSettings, output?: string): 
       id,
       compositionId: compId,
       name: comp?.name ?? 'Render',
-      settings: settings as unknown as RenderSettings,
+      settings,
       output: output ?? outputName(comp?.name ?? 'render', settings.format),
       enabled: true,
     });
@@ -86,7 +63,7 @@ export function addJob(compId: string, settings: JobSettings, output?: string): 
   return id;
 }
 
-export function updateJob(id: string, patch: Partial<Pick<RenderJobSpec, 'enabled' | 'output' | 'name'>> & { settings?: Partial<JobSettings> }): void {
+export function updateJob(id: string, patch: Partial<Pick<RenderJobSpec, 'enabled' | 'output' | 'name'>> & { settings?: Partial<RenderSettings> }): void {
   doc.apply('Edit render job', (p) => {
     const j = p.renderQueue.find((x) => x.id === id);
     if (!j) return;
@@ -128,7 +105,7 @@ export function cancelRender(): void {
   abort?.abort();
 }
 
-const isSequence = (f: OutputFormat) => f === 'png-sequence' || f === 'jpeg-sequence';
+const isSequence = (f: ExportFormat) => f === 'png-sequence' || f === 'jpeg-sequence';
 
 /**
  * Desktop: ask where jobs go before the first one starts, so that a long queue never waits
@@ -137,7 +114,7 @@ const isSequence = (f: OutputFormat) => f === 'png-sequence' || f === 'jpeg-sequ
 async function chooseDestinations(jobs: RenderJobSpec[], fresh = false): Promise<boolean> {
   if (!platform.chooseOutputs) return true;
   const items = jobs.map((j) => {
-    const format = (j.settings as unknown as JobSettings).format;
+    const format = j.settings.format;
     const name = j.output || outputName(j.name, format);
     return { name: fresh ? name.replace(/^.*[\\/]/, '') : name, extension: isSequence(format) ? '' : FORMAT_INFO[format].extension };
   });
@@ -204,7 +181,7 @@ async function run(id: string): Promise<boolean> {
     setJob(id, { status: 'failed', error: 'Composition no longer exists' });
     return false;
   }
-  const s = job.settings as unknown as JobSettings;
+  const s = job.settings;
   const format = s.format;
   // desktop: the destination was chosen before, so that a long render is not wasted
   const target = platform.chooseOutputs ? job.output : null;
@@ -295,15 +272,4 @@ async function run(id: string): Promise<boolean> {
     useRender.setState({ running: null });
     ui.status('Ready');
   }
-}
-
-/** Convenience used by the export dialog: queue and start immediately. */
-export function renderNow(compId: string, settings: JobSettings, output?: string): string {
-  const id = addJob(compId, settings, output);
-  void renderQueue();
-  return id;
-}
-
-export function isCoreFormat(f: OutputFormat): f is CoreFormat {
-  return f !== 'wav';
 }

@@ -32,6 +32,7 @@ export * from './animation/evaluator';
 
 export * from './project/ops';
 export * from './project/hierarchy';
+export * from './project/items';
 export * from './project/scriptMerge';
 export * from './project/serialize';
 export * from './project/versions';

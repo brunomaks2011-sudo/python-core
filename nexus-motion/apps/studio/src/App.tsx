@@ -69,6 +69,8 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       cmd('file.versions'),
       SEP,
       cmd('file.import'),
+      cmd('file.newFolder'),
+      cmd('file.removeUnused'),
       cmd('file.exportProject'),
       SEP,
       cmd('file.render'),

@@ -7,7 +7,7 @@ import { useDoc } from '../state/doc';
 import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { platform } from '../platform';
-import { cancelRender, chooseOutput, probeCapabilities, removeJob, renderJob, renderQueue, resetJob, updateJob, useRender, type JobSettings } from '../services/render';
+import { cancelRender, chooseOutput, probeCapabilities, removeJob, renderJob, renderQueue, resetJob, updateJob, useRender } from '../services/render';
 import { formatBytes } from './ProjectPanel';
 
 function fmtTime(s: number) {
@@ -57,7 +57,7 @@ export function RenderQueuePanel() {
         ) : null}
         {queue.map((j) => {
           const st = jobs[j.id] ?? { status: 'queued' as const, progress: null };
-          const s = j.settings as unknown as JobSettings;
+          const s = j.settings;
           const comp = findComposition(project, j.compositionId);
           const p = st.progress;
           const pct = p && p.total ? Math.min(100, (p.frame / p.total) * 100) : st.status === 'done' ? 100 : 0;

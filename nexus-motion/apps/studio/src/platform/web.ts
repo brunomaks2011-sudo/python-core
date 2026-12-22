@@ -55,9 +55,39 @@ function pick(accept: string, multiple = true): Promise<File[]> {
   });
 }
 
+/**
+ * Remove media that nothing refers to: of projects that were deleted or never saved, and
+ * files that were taken out of all versions of their project.
+ */
+async function removeStrayMedia(): Promise<void> {
+  const stored = await idb.keys('blobs');
+  if (!stored.length) return;
+  const used = new Set<string>();
+  const look = ({ json }: { json?: string }) => {
+    for (const [, id] of (json ?? '').matchAll(/"idb:\/\/([^"]+)"/g)) used.add(id);
+  };
+  for (const name of ['projects', 'versions', 'kv'] as const) await idb.each(name, look);
+  for (const id of stored) if (!used.has(String(id))) await idb.delete('blobs', id);
+}
+
+/**
+ * Windows of the studio share their storage. The first one tidies it up; while another one is
+ * open that must not happen, because its project may not be saved yet.
+ */
+async function joinWindows(): Promise<void> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return;
+  await locks.request('nexus-studio', { ifAvailable: true }, (first) => (first ? removeStrayMedia() : undefined)).catch(() => {});
+  await new Promise<void>((joined) => {
+    // held until the window is closed
+    void locks.request('nexus-studio', { mode: 'shared' }, () => (joined(), new Promise(() => {}))).catch(() => joined());
+  });
+}
+
 export class WebPlatform implements Platform {
   readonly kind = 'web' as const;
   readonly storageLabel = 'this browser (IndexedDB)';
+  private readonly joined = joinWindows();
   readonly ffmpeg = null;
   private blobUrls = new Map<string, Promise<string>>();
   /** Holds session-only keys: never persisted, never part of a project. */
@@ -163,6 +193,7 @@ export class WebPlatform implements Platform {
   }
 
   async storeBytes(_name: string, data: Blob, mime: string): Promise<{ uri: string; bytes: number }> {
+    await this.joined;
     const id = uid('blob', 16);
     const blob = data.type === mime || !mime ? data : new Blob([data], { type: mime });
     await idb.put('blobs', blob, id);

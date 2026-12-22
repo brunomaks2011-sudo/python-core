@@ -268,7 +268,7 @@ export interface Composition {
   markers: Marker[];
   workArea: [number, number];
   motionBlur: MotionBlurSettings;
-  folder?: string | null;
+  folder?: ID | null;
   notes?: string;
 }
 
@@ -303,7 +303,7 @@ export interface Asset {
   duration?: number;
   fps?: number;
   hasAudio?: boolean;
-  folder?: string | null;
+  folder?: ID | null;
   tags?: string[];
   createdAt: string;
   origin?: 'import' | 'ai' | 'generated';
@@ -330,6 +330,7 @@ export interface Script {
   code: string;
   /** Composition a scene script generates layers into. */
   compositionId?: ID | null;
+  folder?: ID | null;
   /** Re-run automatically on every edit (live coding). */
   live: boolean;
   createdAt: string;
@@ -374,7 +375,7 @@ export interface AIHistoryEntry {
   code?: string;
 }
 
-export type ExportFormat = 'mp4' | 'webm' | 'mov' | 'gif' | 'png-sequence' | 'jpeg-sequence';
+export type ExportFormat = 'mp4' | 'webm' | 'mov' | 'gif' | 'png-sequence' | 'jpeg-sequence' | 'wav';
 
 export interface RenderSettings {
   format: ExportFormat;
@@ -391,6 +392,10 @@ export interface RenderSettings {
   motionBlur: boolean;
   /** Video bitrate in bits/second; auto when omitted. */
   bitrate?: number;
+  /** Video codec, such as "avc", "vp9" or "prores"; a fitting one when omitted. */
+  codec?: string;
+  /** Desktop: what writes the file. */
+  encoder?: 'webcodecs' | 'ffmpeg';
   jpegQuality?: number;
   gifLoop?: boolean;
 }
@@ -412,10 +417,11 @@ export interface ProjectSettings {
   defaultHeight: number;
   defaultFps: number;
   defaultDuration: number;
-  /** Frames between autosaves is time-based in the app; stored here per project. */
+  /** Minutes between automatic saves; 0 switches them off. */
   autosaveMinutes: number;
 }
 
+/** Folder of the Project panel. Compositions, scripts and files name the one they are in. */
 export interface Folder {
   id: ID;
   name: string;

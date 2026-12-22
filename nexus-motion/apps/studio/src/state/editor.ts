@@ -3,7 +3,7 @@
  * settings. Not part of the document and not undoable (like selection in other DCC apps).
  */
 import { create } from 'zustand';
-import { findComposition, type Composition } from '@nexus/core';
+import { findComposition, projectItems, type Composition } from '@nexus/core';
 import { useDoc } from './doc';
 
 export type Tool = 'select' | 'hand' | 'zoom' | 'rotate' | 'anchor' | 'rect' | 'ellipse' | 'star' | 'pen' | 'text' | 'orbit';
@@ -15,7 +15,8 @@ export interface Selection {
   keys: string[];
   /** Selected property rows: `${layerId}|${path}` */
   props: string[];
-  assets: string[];
+  /** What is selected in the Project panel: compositions, scripts, files. */
+  items: string[];
   /** Effect highlighted in the inspector. */
   effect: { layerId: string; effectId: string } | null;
   /** Selected mask / 3D object (inspector focus). */
@@ -23,7 +24,7 @@ export interface Selection {
   object: { layerId: string; objectId: string } | null;
 }
 
-export const EMPTY_SELECTION: Selection = { layers: [], keys: [], props: [], assets: [], effect: null, mask: null, object: null };
+export const EMPTY_SELECTION: Selection = { layers: [], keys: [], props: [], items: [], effect: null, mask: null, object: null };
 
 export interface ViewerSettings {
   zoom: number | 'fit';
@@ -193,8 +194,8 @@ useDoc.subscribe((s, prev) => {
   const layers = sel.layers.filter((id) => ids.has(id));
   const keys = sel.keys.filter((k) => ids.has(k.split('|')[0]));
   const props = sel.props.filter((k) => ids.has(k.split('|')[0]));
-  const assetIds = new Set(project.assets.map((a) => a.id));
-  const assets = sel.assets.filter((id) => assetIds.has(id));
+  const itemIds = new Set(projectItems(project).map((x) => x.id));
+  const items = sel.items.filter((id) => itemIds.has(id));
   const scriptIds = new Set(project.scripts.map((x) => x.id));
   const compIds = new Set(project.compositions.map((c) => c.id));
   const layerIds = new Set(project.compositions.flatMap((c) => c.layers.map((l) => l.id)));
@@ -207,7 +208,7 @@ useDoc.subscribe((s, prev) => {
     layers.length !== sel.layers.length ||
     keys.length !== sel.keys.length ||
     props.length !== sel.props.length ||
-    assets.length !== sel.assets.length ||
+    items.length !== sel.items.length ||
     openTabs.length !== e.openTabs.length;
   if (!changed) return;
   useEditor.setState({
@@ -217,7 +218,7 @@ useDoc.subscribe((s, prev) => {
       layers,
       keys,
       props,
-      assets,
+      items,
       effect: sel.effect && ids.has(sel.effect.layerId) ? sel.effect : null,
       mask: sel.mask && ids.has(sel.mask.layerId) ? sel.mask : null,
       object: sel.object && ids.has(sel.object.layerId) ? sel.object : null,

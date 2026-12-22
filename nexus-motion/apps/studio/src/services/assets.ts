@@ -128,7 +128,7 @@ async function openCode(file: File): Promise<boolean> {
 }
 
 /** Import files into the project. Returns the new asset ids. A .nexus file is opened instead. */
-export async function importFiles(files: File[]): Promise<string[]> {
+export async function importFiles(files: File[], opts: { folder?: string | null } = {}): Promise<string[]> {
   const projectFile = files.find((f) => /\.nexus$/i.test(f.name));
   if (projectFile) {
     const { projectService } = await import('./project');
@@ -143,7 +143,7 @@ export async function importFiles(files: File[]): Promise<string[]> {
         if (!(await openCode(file)) && !(await openWithTool(file))) ui.toast(`${file.name}: unsupported file type`, 'warn');
         continue;
       }
-      assets.push(createAsset({ name: file.name, kind, origin: 'import', ...(await readMedia(file, kind)) }));
+      assets.push(createAsset({ name: file.name, kind, origin: 'import', folder: opts.folder ?? null, ...(await readMedia(file, kind)) }));
     } catch (err) {
       ui.toast(`Could not import ${file.name}`, 'error', { detail: (err as Error).message });
     }

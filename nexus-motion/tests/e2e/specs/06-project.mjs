@@ -14,6 +14,27 @@ async function withImage(app) {
   assert.deepEqual((await app.sample([[320, 180]]))[0], [255, 128, 0, 255], 'the imported image is drawn');
 }
 
+/** A project with three pictures, two compositions and a script; none of them is in use. */
+async function withItems(app) {
+  await app.blank({ width: 640, height: 360 });
+  const pictures = [['red.png', [255, 0, 0]], ['green.png', [0, 255, 0]], ['blue.png', [0, 0, 255]]].map(([name, color]) => [name, png(64, 40, color).toString('base64')]);
+  await app.page.evaluate(async (list) => {
+    const s = window.studio;
+    await s.importFiles(list.map(([name, b64]) => new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type: 'image/png' })));
+    s.actions.newComposition({ name: 'Second', open: false });
+  }, pictures);
+  const panel = app.page.locator('[data-panel=project]');
+  return { panel, item: (name) => panel.locator('[data-item]', { hasText: name }).first() };
+}
+
+/** Names of the items in every folder; '' holds those in none. */
+const folders = (app) =>
+  app.studio((s) => {
+    const p = s.project();
+    const inside = (id) => [...p.compositions, ...p.scripts, ...p.assets].filter((x) => (x.folder ?? null) === id).map((x) => x.name);
+    return Object.fromEntries([['', inside(null)], ...p.folders.map((f) => [f.name, inside(f.id)])]);
+  });
+
 async function save(app, name) {
   await app.page.locator('[data-panel=viewer]').hover();
   await app.page.keyboard.press('Control+s');
@@ -99,6 +120,132 @@ export default {
       await (await chooser).setFiles({ name: 'film.nexus', mimeType: 'application/json', buffer: read(file) });
       await app.waitFor((s) => s.editor.comp().layers[0]?.type === 'image' && s.docState().past.length === 0, null, 'the opened project');
       assert.deepEqual((await app.sample([[320, 180]]))[0], [255, 128, 0, 255]);
+    },
+
+    'frees the storage of media that no project has any more': async (app) => {
+      const stored = () => app.page.evaluate(() => new Promise((ok) => {
+        const r = indexedDB.open('nexus-motion');
+        r.onsuccess = () => {
+          const keys = r.result.transaction('blobs').objectStore('blobs').getAllKeys();
+          keys.onsuccess = () => (r.result.close(), ok(keys.result.length));
+        };
+      }));
+      const restart = async () => {
+        app.page.on('dialog', (d) => void d.accept().catch(() => {}));
+        await app.page.reload();
+        await app.ready();
+      };
+      await withImage(app);
+      await save(app, 'Orange film');
+      await restart();
+      assert.equal(await stored(), 1, 'media of saved projects stays');
+
+      // a second window, with work that is not saved, keeps the first one from tidying up
+      const other = await app.page.context().newPage();
+      await other.goto(app.page.url());
+      await other.waitForFunction(() => window.studio?.engine);
+      await other.evaluate(async (b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        await window.studio.importFiles([new File([bytes], 'unsaved.png', { type: 'image/png' })]);
+      }, png(20, 20, [1, 2, 3]).toString('base64'));
+      await restart();
+      assert.equal(await stored(), 2);
+      await other.close({ runBeforeUnload: false });
+
+      // deleted from the list of recent projects
+      const recent = app.page.locator('[data-testid=dialog-welcome]');
+      await recent.locator('.list-item, .recent-item', { hasText: 'Orange film' }).first().hover();
+      await recent.getByTitle(/Delete|Remove/).first().click();
+      await app.page.click('[data-testid=confirm-ok]');
+      await recent.getByText('Orange film').waitFor({ state: 'detached' });
+      await restart();
+      await app.page.waitForFunction(() => navigator.locks.query().then((l) => l.held.some((x) => x.mode === 'shared')));
+      assert.equal(await stored(), 0, 'nothing refers to them any more');
+    },
+
+    'sorts compositions and files into folders': async (app) => {
+      const { panel, item } = await withItems(app);
+      await item('red.png').click();
+      await item('blue.png').click({ modifiers: ['Shift'] });
+      assert.equal(await app.studio((s) => s.editorState().selection.items.length), 3, 'Shift selects everything in between');
+      await item('green.png').click({ modifiers: ['Control'] });
+      await panel.locator('[data-testid=new-folder]').click();
+      await app.page.fill('[data-testid=prompt-input]', 'Colors');
+      await app.page.click('[data-testid=prompt-ok]');
+      assert.deepEqual(await folders(app), { '': ['Main', 'Second', 'green.png'], Colors: ['red.png', 'blue.png'] });
+
+      const folder = panel.locator('[data-folder]', { hasText: 'Colors' });
+      await item('Second').dragTo(folder);
+      assert.deepEqual((await folders(app)).Colors, ['Second', 'red.png', 'blue.png'], 'items are dropped into folders');
+      await folder.locator('.list-item').first().click();
+      assert.equal(await item('red.png').count(), 0, 'a closed folder hides its contents');
+      await panel.locator('input').fill('blue');
+      assert.equal(await item('blue.png').count(), 1, 'a search looks into closed folders');
+      assert.equal(await item('Main').count(), 0);
+      await panel.locator('input').fill('');
+
+      await folder.locator('.list-item').first().click({ button: 'right' });
+      await app.page.locator('.menu-item', { hasText: 'Remove Folder' }).click();
+      assert.deepEqual(await folders(app), { '': ['Main', 'Second', 'red.png', 'green.png', 'blue.png'] }, 'nothing is lost with the folder');
+    },
+
+    'adds several files at once and deletes what was selected last': async (app) => {
+      const { item } = await withItems(app);
+      await item('red.png').click();
+      await item('blue.png').click({ modifiers: ['Control'] });
+      const steps = await app.studio((s) => s.docState().past.length);
+      await item('red.png').dragTo(app.page.locator('[data-testid=viewer]'));
+      assert.deepEqual((await app.layers()).map((l) => l.name), ['red', 'blue']);
+      assert.equal(await app.studio((s) => s.docState().past.length), steps + 1, 'one step to undo');
+
+      // a used file takes its layer along, so there is a question first
+      await item('red.png').click();
+      await app.page.keyboard.press('Delete');
+      const dialog = app.page.locator('[data-testid=dialog-confirm]');
+      await dialog.getByText('1 layer that uses it will be deleted too').waitFor();
+      await app.page.click('[data-testid=confirm-ok]');
+      await app.waitFor((s) => s.project().assets.length === 2, null, 'the file to go');
+      assert.deepEqual((await app.layers()).map((l) => l.name), ['blue']);
+
+      // in the timeline and in the viewer, Delete means the layer, also when it was selected before
+      for (const click of [() => app.page.locator('.tl-row.layer', { hasText: 'blue' }).click(), async () => app.clickInViewer(await app.studio((s) => s.editor.comp().layers[0].transform.position.value))]) {
+        await app.select('blue');
+        await item('green.png').click();
+        await click();
+        await app.page.keyboard.press('Delete');
+        assert.deepEqual(await app.layers(), []);
+        assert.equal(await app.studio((s) => s.project().assets.length), 2, 'files stay');
+        await app.studio((s) => s.run('edit.undo'));
+      }
+
+      await app.studio((s) => s.run('file.removeUnused'));
+      assert.deepEqual(await app.studio((s) => s.project().assets.map((a) => a.name)), ['blue.png'], 'only files that nothing uses are removed');
+      await app.studio((s) => s.run('edit.undo'));
+      assert.equal(await app.studio((s) => s.project().assets.length), 2);
+    },
+
+    'asks what happens to the layers of a deleted script': async (app) => {
+      await app.blank();
+      const run = async () => {
+        await app.studio(async (s) => {
+          const id = s.actions.newScript('scene', { name: 'Boxes', code: 'scene.create("rect", { name: "A" }); scene.create("rect", { name: "B" });' });
+          await s.scripts.runScene(id);
+        });
+        await app.waitFor((s) => s.editor.comp().layers.length === 2, null, 'the layers of the script');
+        await app.page.locator('[data-panel=project] [data-script]').click();
+        await app.page.keyboard.press('Delete');
+        await app.page.locator('[data-testid=dialog-confirm]').waitFor();
+      };
+      await run();
+      await app.page.click('[data-testid=confirm-other]');
+      await app.waitFor((s) => s.project().scripts.length === 0, null, 'the script to go');
+      assert.deepEqual(await app.studio((s) => s.editor.comp().layers.map((l) => l.script ?? null)), [null, null], 'the layers stay and are ordinary ones');
+
+      await app.blank();
+      await run();
+      await app.page.click('[data-testid=confirm-ok]');
+      await app.waitFor((s) => s.project().scripts.length === 0, null, 'the script to go');
+      assert.deepEqual(await app.layers(), []);
     },
 
     'rejects files that are not projects': async (app) => {

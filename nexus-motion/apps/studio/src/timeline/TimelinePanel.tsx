@@ -24,6 +24,7 @@ import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
 import { run } from '../services/commands';
 import { importFiles } from '../services/assets';
+import { droppedItems } from '../services/projectItems';
 import { openMenu, cmd, SEP } from '../components/Menu';
 import { newLayerMenu } from '../components/pluginMenus';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
@@ -484,6 +485,11 @@ function Timeline({ comp }: { comp: Composition }) {
     editor.timeline({ scrollY: Math.max(0, Math.min(maxScrollY, scrollY + e.deltaY)) });
   };
 
+  const onDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
   const onDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     const host = trackHost.current!;
@@ -491,19 +497,15 @@ function Timeline({ comp }: { comp: Composition }) {
     const t = Math.max(0, Math.round(xToTime(scale, x) * comp.fps) / comp.fps);
     const row = rowAt(y);
     const index = row ? comp.layers.findIndex((l) => l.id === row.layer.id) : 0;
-    const assetId = e.dataTransfer.getData('application/x-nexus-asset');
-    const compRef = e.dataTransfer.getData('application/x-nexus-comp');
+    const items = droppedItems(e);
+    const files = [...e.dataTransfer.files];
     const effectType = e.dataTransfer.getData('application/x-nexus-effect');
     if (effectType) {
       if (row) A.addEffect(effectType, [row.layer.id]);
       return;
     }
-    if (compRef) {
-      A.addPrecompLayer(compRef, { index: Math.max(0, index) });
-      return;
-    }
-    const ids = assetId ? [assetId] : e.dataTransfer.files.length ? await importFiles([...e.dataTransfer.files]) : [];
-    for (const id of ids) A.addAssetLayer(id, { time: t, index: Math.max(0, index) });
+    const ids = items.length ? items : files.length ? await importFiles(files) : [];
+    if (ids.length) A.placeItems(ids, { time: t, index: Math.max(0, index) });
   };
 
   /* ------------------------------------------------------------ left column events */
@@ -615,7 +617,7 @@ function Timeline({ comp }: { comp: Composition }) {
             }}
           />
         </div>
-        <div className="tl-right" ref={trackHost} onWheel={onWheel} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+        <div className="tl-right" ref={trackHost} onWheel={onWheel} onDragOver={onDragOver} onDrop={onDrop}>
           {tl.graph ? (
             <GraphEditor comp={comp} rows={rows} scale={scale} width={trackW} height={bodyH} time={time} />
           ) : (

@@ -79,7 +79,7 @@ export function HistoryView() {
                   className="icon-btn sm"
                   title="Show the file in the project"
                   onClick={() => {
-                    editor.select({ assets: [h.assetId!] });
+                    editor.select({ items: [h.assetId!] });
                     layout.show('project');
                   }}
                 >

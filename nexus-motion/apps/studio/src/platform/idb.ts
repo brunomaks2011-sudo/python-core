@@ -54,6 +54,18 @@ export const idb = {
   async byIndex<T>(name: StoreName, index: string, key: IDBValidKey): Promise<T[]> {
     return wrap((await store(name, 'readonly')).index(index).getAll(key)) as Promise<T[]>;
   },
+  /** One after another, so that large stores do not have to fit into memory. */
+  async each<T>(name: StoreName, visit: (value: T) => void): Promise<void> {
+    const req = (await store(name, 'readonly')).openCursor();
+    return new Promise((resolve, reject) => {
+      req.onsuccess = () => {
+        if (!req.result) return resolve();
+        visit(req.result.value as T);
+        req.result.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  },
   async keys(name: StoreName): Promise<IDBValidKey[]> {
     return wrap((await store(name, 'readonly')).getAllKeys());
   },
