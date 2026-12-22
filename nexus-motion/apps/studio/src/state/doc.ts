@@ -60,8 +60,12 @@ export const doc = {
     return useDoc.getState().project;
   },
 
-  /** Apply a change as one undo step. Consecutive changes with the same `merge` key coalesce. */
-  apply(label: string, recipe: Recipe, opts: { merge?: string } = {}): boolean {
+  /**
+   * Apply a change as one undo step. Quick successions of changes with the same `merge` key
+   * coalesce; `joins` adds to the last step if it has that key, however long ago it was
+   * (results of something that took a while).
+   */
+  apply(label: string, recipe: Recipe, opts: { merge?: string; joins?: string } = {}): boolean {
     const s = useDoc.getState();
     if (s.txn) {
       const next = produce(s.project, recipe);
@@ -71,9 +75,10 @@ export const doc = {
     const next = produce(s.project, recipe);
     if (next === s.project) return false;
     const now = performance.now();
-    const merge = !!opts.merge && opts.merge === s.mergeKey && now - s.mergeAt < MERGE_WINDOW_MS && s.past.length > 0;
+    const key = opts.joins ?? opts.merge ?? null;
+    const merge = !!key && key === s.mergeKey && (!!opts.joins || now - s.mergeAt < MERGE_WINDOW_MS) && s.past.length > 0;
     const past = merge ? s.past : [...s.past, { project: s.project, label, at: Date.now() }].slice(-HISTORY_LIMIT);
-    useDoc.setState({ project: next, version: s.version + 1, past, future: [], mergeKey: opts.merge ?? null, mergeAt: now });
+    useDoc.setState({ project: next, version: s.version + 1, past, future: [], mergeKey: key, mergeAt: now });
     return true;
   },
 

@@ -5,6 +5,16 @@ function comp() {
   return createComposition({ width: 1000, height: 500, duration: 10 });
 }
 
+describe('Mat.maxScale', () => {
+  it('measures the longer axis, whatever the rotation', () => {
+    const r = Math.PI / 6;
+    const m = { a: 3 * Math.cos(r), b: 3 * Math.sin(r), c: -0.1 * Math.sin(r), d: 0.1 * Math.cos(r), tx: 5, ty: 7 };
+    expect(Mat.maxScale(m)).toBeCloseTo(3);
+    expect(Mat.maxScale({ ...m, a: 0, b: 0 })).toBeCloseTo(0.1); // seen from the side
+    expect(Mat.maxScale({ a: -2, b: 0, c: 0, d: 2, tx: 0, ty: 0 })).toBeCloseTo(2);
+  });
+});
+
 describe('CompositionEvaluator', () => {
   it('applies parent transforms', () => {
     const c = comp();

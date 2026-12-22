@@ -66,6 +66,13 @@ export function scaleFactor(m: Mat2D): number {
   return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 }
 
+/** Scale along the axis the matrix enlarges most: how much detail its content needs. */
+export function maxScale(m: Mat2D): number {
+  const s = m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d;
+  const det = m.a * m.d - m.b * m.c;
+  return Math.sqrt((s + Math.sqrt(Math.max(0, s * s - 4 * det * det))) / 2);
+}
+
 export function decompose(m: Mat2D): { x: number; y: number; scaleX: number; scaleY: number; rotation: number; skew: number } {
   const scaleX = Math.hypot(m.a, m.b);
   const rotation = Math.atan2(m.b, m.a);

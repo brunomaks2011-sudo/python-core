@@ -63,12 +63,15 @@ export class ImageContent implements LayerContent {
     this.view.anchor.set(0.5);
   }
   update(frame: ContentFrame): void {
-    const tex = frame.services.assets.texture(frame.layer.source?.assetId);
-    if (tex && this.view.texture !== tex) this.view.texture = tex;
-    if (!tex && frame.layer.source?.assetId) {
-      const p = frame.services.assets.textureAsync(frame.layer.source.assetId);
-      frame.services.waitFor(p);
-    }
+    const { assets } = frame.services;
+    const id = frame.layer.source?.assetId;
+    const scale = frame.worldScale * frame.viewScale;
+    const tex = assets.texture(id, scale);
+    // while a drawing is rasterized for another size, the last one stays
+    if (tex) this.view.texture = tex;
+    else if (id) frame.services.waitFor(assets.textureAsync(id, scale));
+    const why = id ? (assets.get(id) ? assets.error(id) : 'its file is no longer in the project') : null;
+    frame.services.diagnose(`layer:${frame.layer.id}:media`, why ? `The image cannot be shown: ${why}` : null);
     this.view.tint = hexToNum(String(frame.props.tint ?? '#FFFFFF'));
   }
   bounds(): Rect {

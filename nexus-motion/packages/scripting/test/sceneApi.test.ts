@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
+import { createAsset, createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
 import { runScript } from '../src/sandbox/compile';
 import { createSceneApi } from '../src/sandbox/sceneApi';
 
@@ -172,6 +172,29 @@ describe('scene API', () => {
     await expect(run(`scene.create("circle").effect("blurr")`)).rejects.toThrow(/Unknown effect "blurr".*blur/);
     const { out } = await run(`scene.create("circle", { colour: "red" })`);
     expect(out.warnings.join()).toMatch(/"colour" is not a property/);
+  });
+
+  it('checks the values of options', async () => {
+    const { out } = await run(`
+      scene.create("text", { name: "A", align: "Left", fontWeight: 600, revealStyle: "centre" });
+      const s = scene.create("scene3d");
+      s.object("box", { shininess: 3, material: "toon", color: "red" });
+    `);
+    const [scene3d, text] = out.layers;
+    expect([text.props.align.value, text.props.fontWeight.value, text.props.revealStyle.value]).toEqual(['left', '600', 'type']);
+    // one wrong value does not cost the others
+    expect([scene3d.objects![0].props.material.value, scene3d.objects![0].props.color.value]).toEqual(['toon', '#ff0000']);
+    expect(out.warnings).toHaveLength(2);
+    expect(out.warnings[0]).toMatch(/revealStyle: "centre" is not an option\. Use type, fade/);
+    expect(out.warnings[1]).toMatch(/no property "shininess"/);
+    await expect(run(`scene.create("text").animate({ align: "top" })`)).rejects.toThrow(/align: "top" is not an option\. Use left, center, right/);
+  });
+
+  it('gives 3D models their file where the inspector looks for it', async () => {
+    const project = createProject();
+    project.assets.push(createAsset({ name: 'chair.glb', kind: 'model', uri: 'idb://chair' }));
+    const { out } = await run('scene.create("scene3d").object("model", { asset: "chair.glb" });', project);
+    expect(out.layers[0].objects![0].props.asset.value).toBe(project.assets[0].id);
   });
 
   it('is deterministic: random and Math.random are seeded', async () => {

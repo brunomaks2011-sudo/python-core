@@ -53,6 +53,16 @@ export function coerce(type: ValueType, v: unknown, what: string): PropValue {
   }
 }
 
+const simple = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
+
+/** One of the values a property offers, by value or label. Case and hyphens do not matter. */
+export function chooseOption(options: ReadonlyArray<{ value: string; label: string }>, v: unknown, what: string): string {
+  const s = String(v);
+  const found = options.find((o) => o.value === s) ?? options.find((o) => simple(o.value) === simple(s) || simple(o.label) === simple(s));
+  if (!found) throw new ScriptError(`${what}: ${describe(v)} is not an option. Use ${options.map((o) => o.value).join(', ')}`);
+  return found.value;
+}
+
 export function describe(v: unknown): string {
   if (v === null) return 'null';
   if (Array.isArray(v)) return `array(${v.length})`;

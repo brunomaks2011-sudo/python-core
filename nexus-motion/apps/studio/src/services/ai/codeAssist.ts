@@ -72,8 +72,9 @@ export async function tryChanges(answer: string, attached: string | null, signal
 /** Accept a proposal. Returns false when there is nowhere to put it any more. */
 export function applyChange(c: CodeChange): boolean {
   if (!c.tab) {
-    const id = A.newScript(c.kind, { name: c.name, code: c.code, origin: 'ai' });
-    if (c.kind === 'scene') void scripts.runScene(id);
+    const key = uid('change');
+    const id = A.newScript(c.kind, { name: c.name, code: c.code, origin: 'ai' }, { merge: key });
+    if (c.kind === 'scene') void scripts.runScene(id, { joins: key });
     return true;
   }
   const info = tabInfo(doc.project, c.tab);

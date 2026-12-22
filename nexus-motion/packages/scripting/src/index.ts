@@ -13,4 +13,4 @@ export type { WorkerRequest, WorkerResponse, ResultValues, EvaluateResult } from
 export type { ScriptDiagnostic } from './sandbox/compile';
 export type { SceneOutput, CompPatch, LogLevel } from './sandbox/sceneApi';
 export { exprKey, expressionSites, checkExpression, type ExpressionSite } from './sandbox/expressions';
-export { sceneTypings, macroTypings, expressionTypings, declarativeTypings } from './typings';
+export { sceneTypings, macroTypings, expressionTypings, declarativeTypings, SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS } from './typings';

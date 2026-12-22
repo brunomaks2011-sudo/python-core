@@ -57,8 +57,8 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
       const api = createMacroApi({ project: msg.project, compId: msg.compId, selection: msg.selection, time: msg.time, log: (level, args) => console[level](...args) });
       const scene = createSceneApi({ project: msg.project, comp: msg.project.compositions.find((c) => c.id === msg.compId) ?? msg.project.compositions[0], scriptId: '__macro__', log: (level, args) => console[level](...args) });
       // the scene helpers (random, lerp, hsl...) are handy in macros too; `scene` itself is not
-      const { scene: _scene, animate: _animate, timeline: _timeline, Math: _math, ...helpers } = scene.globals;
-      void [_scene, _animate, _timeline, _math];
+      const { scene: _scene, Math: _math, ...helpers } = scene.globals;
+      void [_scene, _math];
       await runScript({ code: msg.code, language: msg.language, name: msg.name, scripts: msg.project.scripts, globals: { ...helpers, ...api.globals, console } });
       return { project: plain(msg.project) };
     }

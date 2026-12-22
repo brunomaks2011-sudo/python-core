@@ -39,7 +39,7 @@ export interface ContentFrame {
   sourceTime: number;
   /** Render pixels per composition pixel. */
   viewScale: number;
-  /** Approximate scale of this layer's content on screen relative to its own pixels. */
+  /** Scale of this layer's content on screen relative to its own pixels, along the axis that shows most detail. */
   worldScale: number;
   playing: boolean;
   depth: number;

@@ -10,7 +10,7 @@ import 'monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution'
 import 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
 import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
-import { declarativeTypings, expressionTypings, macroTypings, sceneTypings } from '@nexus/scripting';
+import { declarativeTypings, expressionTypings, macroTypings, sceneTypings, SCRIPT_CHECK_IGNORED, SCRIPT_CHECK_OPTIONS } from '@nexus/scripting';
 
 export { monaco };
 
@@ -19,15 +19,9 @@ export type TypingsKind = 'scene' | 'module' | 'macro' | 'declarative' | 'expres
 let ready = false;
 let currentTypings: TypingsKind | null = null;
 
-/** Diagnostics that make no sense for sandbox scripts (top-level return/await, imports of project modules). */
-const IGNORED_DIAGNOSTICS = [1108, 1375, 1378, 2307, 7016, 2792, 1208];
-
 type TsLanguages = {
   javascriptDefaults: TsDefaults;
   typescriptDefaults: TsDefaults;
-  ScriptTarget: Record<string, number>;
-  ModuleKind: Record<string, number>;
-  ModuleResolutionKind: Record<string, number>;
 };
 type TsDefaults = {
   setCompilerOptions(o: Record<string, unknown>): void;
@@ -95,18 +89,8 @@ export function setupMonaco(): typeof monaco {
 
   const t = ts();
   for (const d of [t.javascriptDefaults, t.typescriptDefaults]) {
-    d.setCompilerOptions({
-      target: t.ScriptTarget.ES2020,
-      module: t.ModuleKind.ESNext,
-      moduleResolution: t.ModuleResolutionKind.NodeJs,
-      allowNonTsExtensions: true,
-      allowJs: true,
-      checkJs: true,
-      strict: false,
-      noImplicitAny: false,
-      lib: ['es2022'],
-    });
-    d.setDiagnosticsOptions({ noSemanticValidation: false, noSyntaxValidation: false, diagnosticCodesToIgnore: IGNORED_DIAGNOSTICS });
+    d.setCompilerOptions(SCRIPT_CHECK_OPTIONS);
+    d.setDiagnosticsOptions({ noSemanticValidation: false, noSyntaxValidation: false, diagnosticCodesToIgnore: SCRIPT_CHECK_IGNORED });
     d.setEagerModelSync(true);
   }
   return monaco;

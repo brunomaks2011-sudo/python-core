@@ -87,7 +87,6 @@ class LayerNode {
     this.matteFilterWrap.addChild(this.matteWrap);
   }
 
-  /** Layer scale relative to composition pixels (used for resolution decisions). */
   private frameFor(layer: Layer, ctx: Ctx, world: Mat2D): ContentFrame {
     return {
       services: this.services,
@@ -101,7 +100,7 @@ class LayerNode {
       localTime: ctx.ev.localTime(layer, ctx.time),
       sourceTime: ctx.ev.sourceTime(layer, ctx.time),
       viewScale: ctx.viewScale,
-      worldScale: Math.max(0.01, Mat.scaleFactor(world)),
+      worldScale: Math.max(0.01, Mat.maxScale(world)),
       playing: ctx.playing,
       depth: 0,
       motionBlur: ctx.motionBlur,

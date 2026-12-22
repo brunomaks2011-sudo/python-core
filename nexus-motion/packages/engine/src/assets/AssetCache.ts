@@ -3,8 +3,9 @@
  * Asset URIs are resolved by the host (desktop: nexus-asset://, web: IndexedDB blob URLs),
  * so the engine never touches the file system directly.
  */
-import { CanvasTextMetrics, Texture, type TextureSource } from 'pixi.js';
+import { CanvasTextMetrics, ImageSource, Texture, type TextureSource } from 'pixi.js';
 import { findFont, type Asset, type Project } from '@nexus/core';
+import { drawingDetail, isDrawing, rasterize } from './drawing';
 
 export type AssetUrlResolver = (asset: Asset) => string | Promise<string>;
 
@@ -16,7 +17,8 @@ interface Entry<T> {
 
 export class AssetCache {
   private assets = new Map<string, Asset>();
-  private textures = new Map<string, Entry<Texture>>();
+  /** By asset and detail (always 1 for photos). */
+  private textures = new Map<string, Map<number, Entry<Texture>>>();
   private buffers = new Map<string, Entry<ArrayBuffer>>();
   private fonts = new Map<string, Entry<FontFace>>();
   private urls = new Map<string, Entry<string>>();
@@ -97,12 +99,23 @@ export class AssetCache {
     return this.urls.get(id)?.value;
   }
 
-  /** Image texture (null until loaded; loading starts on first request). */
-  texture(id: string | null | undefined): Texture | null {
-    if (!id) return null;
-    const asset = this.assets.get(id);
-    if (!asset || asset.kind !== 'image') return null;
-    let e = this.textures.get(id);
+  /**
+   * Image texture (null until loaded; loading starts on first request). `scale` says how
+   * large it appears relative to its natural size; drawings (SVG) are rasterized to match.
+   * The texture measures the natural size either way.
+   */
+  texture(id: string | null | undefined, scale?: number): Texture | null {
+    return this.loadTexture(id, scale)?.value ?? null;
+  }
+
+  private loadTexture(id: string | null | undefined, scale?: number): Entry<Texture> | null {
+    const asset = id ? this.assets.get(id) : undefined;
+    if (!id || !asset || asset.kind !== 'image') return null;
+    const drawing = isDrawing(asset);
+    const detail = drawing ? drawingDetail(asset, scale) : 1;
+    let all = this.textures.get(id);
+    if (!all) this.textures.set(id, (all = new Map()));
+    let e = all.get(detail);
     if (!e) {
       const promise = this.track(
         (async () => {
@@ -110,37 +123,33 @@ export class AssetCache {
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const blob = await res.blob();
-          const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'premultiply' });
-          const tex = Texture.from(bitmap);
-          tex.source.scaleMode = 'linear';
-          tex.source.autoGenerateMipmaps = true;
-          return tex;
+          const bitmap = drawing ? await rasterize(blob, detail) : await createImageBitmap(blob, { premultiplyAlpha: 'premultiply' });
+          // a drawing is shown at half to full size, where mipmaps would only soften it
+          return new Texture({ source: new ImageSource({ resource: bitmap, resolution: detail, scaleMode: 'linear', autoGenerateMipmaps: !drawing }) });
         })(),
       );
       e = { promise };
       promise.then((v) => (e!.value = v), (err) => (e!.error = String(err?.message ?? err)));
-      this.textures.set(id, e);
+      all.set(detail, e);
     }
-    return e.value ?? null;
+    return e;
   }
 
   textureSource(id: string | null | undefined): TextureSource | null {
     return this.texture(id)?.source ?? null;
   }
 
-  async textureAsync(id: string): Promise<Texture | null> {
-    this.texture(id);
-    const e = this.textures.get(id);
-    if (!e) return null;
+  async textureAsync(id: string, scale?: number): Promise<Texture | null> {
     try {
-      return await e.promise;
+      return (await this.loadTexture(id, scale)?.promise) ?? null;
     } catch {
       return null;
     }
   }
 
   error(id: string): string | undefined {
-    return this.textures.get(id)?.error ?? this.buffers.get(id)?.error ?? this.audio.get(id)?.error ?? this.fonts.get(id)?.error;
+    const image = [...(this.textures.get(id)?.values() ?? [])].find((e) => e.error);
+    return image?.error ?? this.buffers.get(id)?.error ?? this.audio.get(id)?.error ?? this.fonts.get(id)?.error;
   }
 
   /** Raw bytes (models, displacement maps, audio decoding). */
@@ -234,8 +243,7 @@ export class AssetCache {
   }
 
   evict(id: string): void {
-    const t = this.textures.get(id)?.value;
-    t?.destroy(true);
+    for (const e of this.textures.get(id)?.values() ?? []) e.value?.destroy(true);
     this.textures.delete(id);
     this.buffers.delete(id);
     this.audio.delete(id);

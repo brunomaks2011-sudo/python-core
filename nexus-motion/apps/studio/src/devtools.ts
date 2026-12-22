@@ -38,6 +38,7 @@ const handle = {
   importFiles,
   projects: projectService,
   platform: platform.kind,
+  assetUrl: platform.assetUrl.bind(platform),
   effectTypes: () => effectRegistry.all().map((e) => e.type),
   ai: { chat, connect, hub, media, templates, threads },
   render: { state: () => useRender.getState(), renderJob, renderQueue, cancelRender, addJob, defaultSettings },

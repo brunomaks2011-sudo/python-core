@@ -24,7 +24,8 @@ function thumbFrom(src: CanvasImageSource, w: number, h: number): string {
   c.width = Math.max(1, Math.round(w * k));
   c.height = Math.max(1, Math.round(h * k));
   c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.75);
+  // keeps transparency, unlike JPEG
+  return c.toDataURL('image/webp', 0.8);
 }
 
 function probeImage(url: string): Promise<Partial<Asset>> {

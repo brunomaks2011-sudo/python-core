@@ -25,8 +25,8 @@ import {
   type PropValue,
   type Project,
 } from '@nexus/core';
-import { CONTROL_KEYS, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
-import { coerce, describe, ScriptError } from './values';
+import { animationGlobals, CONTROL_KEYS, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
+import { chooseOption, coerce, describe, ScriptError } from './values';
 
 export interface MacroContext {
   /** Private, mutable copy of the project. */
@@ -188,7 +188,7 @@ class MacroLayer extends LayerHandle {
       const vec = Array.isArray(cur) ? [...(cur as number[])] : [0, 0];
       vec[t.component] = coerce('number', mapped, key) as number;
       value = vec;
-    } else value = coerce(t.type, mapped, `${this.layer.name}.${key}`);
+    } else value = t.options ? chooseOption(t.options, mapped, `${this.layer.name}.${key}`) : coerce(t.type, mapped, `${this.layer.name}.${key}`);
     setLayerProp(this.layer, t.path, value, time);
   }
 
@@ -354,11 +354,13 @@ export function createMacroApi(ctx: MacroContext): MacroApi {
       return new MacroComp(ctx, c);
     },
   };
+  const builder = new SceneBuilder({ project: ctx.project, comp: active?.comp ?? ctx.project.compositions[0], scriptId: MACRO_SCRIPT_ID, log: ctx.log });
   const globals: Record<string, unknown> = {
     project,
     comp: active,
     selection,
     time: ctx.time,
+    ...animationGlobals(builder),
     describe,
   };
   return { globals };

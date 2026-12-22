@@ -42,6 +42,9 @@ export function applySceneOutput(comp: Composition, scriptId: string, out: Scene
   return stats;
 }
 
+/** Undo key of typing in a script: consecutive edits and the layers they produce are one step. */
+export const editKey = (scriptId: string) => `script:${scriptId}`;
+
 class ScriptService {
   readonly runtime = new ScriptRuntime({ createWorker: createSandboxWorker, timeoutMs: 10_000 });
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -51,30 +54,36 @@ class ScriptService {
     this.runtime.prewarm();
   }
 
-  /** Called by the code editor after the user changed a script's code. */
-  codeChanged(scriptId: string): void {
+  /**
+   * Called after a script's code changed (undo step `joins`). Live scenes that depend on it
+   * run again, as part of the same undo step.
+   */
+  codeChanged(scriptId: string, joins = editKey(scriptId)): void {
     const s = doc.project.scripts.find((x) => x.id === scriptId);
-    if (!s || s.kind !== 'scene' || !s.live) {
-      // modules can be imported by live scenes: re-run those
-      if (s?.kind === 'module') for (const scene of doc.project.scripts) if (scene.kind === 'scene' && scene.live && importsModule(scene, s)) this.schedule(scene.id);
-      return;
-    }
-    this.schedule(scriptId);
+    if (s?.kind === 'scene' && s.live) this.schedule(scriptId, joins);
+    // modules can be imported by live scenes: re-run those
+    if (s?.kind === 'module') for (const scene of doc.project.scripts) if (scene.kind === 'scene' && scene.live && importsModule(scene, s)) this.schedule(scene.id, joins);
   }
 
-  private schedule(scriptId: string) {
+  private schedule(scriptId: string, joins: string) {
+    const before = doc.project;
     clearTimeout(this.timers.get(scriptId));
     this.timers.set(
       scriptId,
       setTimeout(() => {
         this.timers.delete(scriptId);
-        void this.runScene(scriptId, { live: true });
+        // undone in the meantime: the layers are already the right ones
+        if (sameCode(before, doc.project)) void this.runScene(scriptId, { live: true, joins });
       }, LIVE_DELAY_MS),
     );
   }
 
-  /** Run a scene script and merge its layers. Returns true on success. */
-  async runScene(scriptId: string, opts: { live?: boolean } = {}): Promise<boolean> {
+  /**
+   * Run a scene script and merge its layers. Returns true on success. `live` runs are
+   * quiet. With `joins`, the layers belong to the code change with that undo key: they
+   * become part of its step, and are dropped when the code is no longer the same.
+   */
+  async runScene(scriptId: string, opts: { live?: boolean; joins?: string } = {}): Promise<boolean> {
     const project = doc.project;
     const script = project.scripts.find((s) => s.id === scriptId);
     if (!script) return false;
@@ -103,6 +112,11 @@ class ScriptService {
       if (!opts.live) ui.toast(`${script.name}: ${res.error.message}`, 'error');
       return false;
     }
+    if (opts.joins && !sameCode(project, doc.project)) {
+      // undone or edited in the meantime: whatever changed the code has its own run
+      ui.setScript(scriptId, { running: false });
+      return false;
+    }
     const out = res.value;
     let stats = { added: 0, updated: 0, removed: 0 };
     doc.apply(
@@ -111,7 +125,7 @@ class ScriptService {
         const comp = p.compositions.find((c) => c.id === script.compositionId) as Composition | undefined;
         if (comp) stats = applySceneOutput(comp, scriptId, out);
       },
-      { merge: opts.live ? `script:${scriptId}` : undefined },
+      { joins: opts.joins },
     );
     for (const w of out.warnings) ui.log('warn', w, script.name, { scriptId });
     ui.setScript(scriptId, { running: false, ok: true, error: null, warnings: out.warnings, durationMs: res.durationMs, lastRun: Date.now(), layers: out.layers.length });
@@ -198,6 +212,13 @@ class ScriptService {
 function importsModule(scene: Script, mod: Script): boolean {
   const name = mod.name.replace(/\.(t|j)s$/, '');
   return new RegExp(`from\\s+["']\\.?/?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\.(t|j)s)?["']|require\\(\\s*["']\\.?/?${name}`).test(scene.code);
+}
+
+/** No script was edited, added, removed or attached elsewhere. */
+function sameCode(a: Project, b: Project): boolean {
+  if (a.scripts === b.scripts) return true;
+  const key = (p: Project) => JSON.stringify(p.scripts.map((s) => [s.id, s.code, s.compositionId]));
+  return key(a) === key(b);
 }
 
 /** Everything a macro can change is still the same object. */

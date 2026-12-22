@@ -1,5 +1,5 @@
 /** What a request produced, with the next steps: show it, open its code, improve it, undo it. */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, CircleAlert, Code2, Copy, Eye, FileDiff, FilePlus2, Sparkles, Undo2, Wand2, X } from 'lucide-react';
 import * as A from '../../state/actions';
 import { doc, useDoc, type HistoryEntry } from '../../state/doc';
@@ -170,7 +170,8 @@ export function ResultCard({ entry, mode }: { entry: ReplyEntry; mode: ChatMode 
 }
 
 function Change({ c, entryId, mode }: { c: CodeChange; entryId: string; mode: ChatMode }) {
-  const info = useDoc((s) => (c.tab ? tabInfo(s.project, c.tab) : null));
+  const project = useDoc((s) => s.project);
+  const info = useMemo(() => (c.tab ? tabInfo(project, c.tab) : null), [project, c.tab]);
   const missing = !!c.tab && !info;
   const set = (state: CodeChange['state']) => patchChange(mode, entryId, c.id, { state });
   const accept = (code: string) => {

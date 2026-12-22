@@ -2,7 +2,7 @@
  * What the tabs of the code panel show: scripts, a composition as declarative code, and
  * shader code stored in a property. Shared by the editor and the AI assistant.
  */
-import { findComposition, findLayer, getProp, getPropDescriptor, type Composition, type Layer, type Project, type Script } from '@nexus/core';
+import { findComposition, findLayer, getProp, getPropDescriptor, uid, type Composition, type Layer, type Project, type Script } from '@nexus/core';
 import { compileUserShader } from '@nexus/engine';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
@@ -85,10 +85,11 @@ export async function checkScript(script: Script, signal?: AbortSignal): Promise
 /** Put new code into a tab, the way typing it there would. */
 export function applyTabCode(t: TabInfo, code: string, label: string): void {
   if (t.kind === 'script') {
-    A.updateScript(t.id, { code }, { label });
+    const key = uid('change');
+    A.updateScript(t.id, { code }, { label, merge: key });
     editor.openTab(t.id);
-    if (t.script.kind === 'scene') void scripts.runScene(t.id);
-    else scripts.codeChanged(t.id);
+    if (t.script.kind === 'scene') void scripts.runScene(t.id, { joins: key });
+    else scripts.codeChanged(t.id, key);
   } else if (t.kind === 'prop') {
     A.setShaderCode(t.layer.id, t.path, code, label);
     editor.openTab(t.id);

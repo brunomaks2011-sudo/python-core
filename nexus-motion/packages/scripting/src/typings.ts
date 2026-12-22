@@ -18,15 +18,20 @@ function tsType(d: PropertyDescriptor): string {
     case 'vec2':
       return 'Vec2Like';
     case 'vec3':
-      return '[number, number, number] | number';
+      return 'Vec3Like';
     case 'color':
       return 'ColorLike';
     case 'boolean':
       return 'boolean';
     case 'path':
       return 'PathValue';
-    case 'enum':
-      return d.options?.length ? union(d.options.map((o) => o.value)) : 'string';
+    case 'enum': {
+      const values = d.options?.map((o) => String(o.value)) ?? [];
+      if (!values.length) return 'string';
+      // suggested, not enforced: TypeScript widens { align: "left" } in a constant to string.
+      // The runtime reports values that are no option. Numbers work too: fontWeight: 700
+      return `${union(values)} | (string & {})${values.every((v) => /^\d+$/.test(v)) ? ' | number' : ''}`;
+    }
     case 'font': {
       const names = fontRegistry.all().filter((f) => !d.outlineFont || f.outlines?.length).map((f) => f.name);
       return names.length ? `${union(names)} | (string & {})` : 'string';
@@ -54,9 +59,14 @@ function propsInterface(name: string, descs: PropertyDescriptor[], extra = ''): 
 }
 
 const COMMON = `
-type Vec2Like = [number, number] | number | { x: number; y: number };
+/** [x, y], or one number for both. */
+type Vec2Like = readonly [number, number] | readonly number[] | number | { x: number; y: number };
+/** [x, y, z], or one number for all three. */
+type Vec3Like = readonly [number, number, number] | readonly number[] | number;
 /** "#RRGGBB", "#RRGGBBAA", a CSS color name, or [r, g, b(, a)] in 0..1 or 0..255. */
-type ColorLike = string | [number, number, number] | [number, number, number, number];
+type ColorLike = string | readonly number[];
+/** [x, y], or [x, y, inX, inY, outX, outY] with bezier handles relative to the point. */
+type PointLike = readonly [number, number] | readonly number[];
 interface PathVertex { p: [number, number]; i: [number, number]; o: [number, number] }
 /** A bezier path: vertices with in/out tangents relative to the vertex. */
 interface PathValue { closed: boolean; vertices: PathVertex[] }
@@ -77,14 +87,37 @@ function effectTypes(): string {
 function layerTypes(): string {
   const transform = TRANSFORM_PROPS.filter((d) => !d.hidden);
   const types = layerTypeRegistry.all();
-  const ifaces = types.map((t) => propsInterface(`LayerProps_${t.type}`, [...transform, ...t.props]));
+  const ifaces = types.map((t) => {
+    const sized = t.props.some((d) => d.key === 'size' && d.type === 'vec2');
+    return propsInterface(`LayerProps_${t.type}`, [...transform, ...t.props], sized ? '\n  width?: number;\n  height?: number;' : '');
+  });
   return ifaces.join('\n');
 }
 
 function objectTypes(): string {
-  const ifaces = OBJECT3D_KINDS.map((k) => propsInterface(`ObjectProps_${k}`, object3DDescriptors(k), '\n  name?: string;\n  visible?: boolean;\n  /** Model asset (name or id) for kind "model". */\n  asset?: string;'));
+  const ifaces = OBJECT3D_KINDS.map((k) => propsInterface(`ObjectProps_${k}`, object3DDescriptors(k), '\n  name?: string;\n  visible?: boolean;\n  parent?: ObjectHandle | string | null;'));
   return `${ifaces.join('\n')}\ninterface ObjectPropsMap {\n${OBJECT3D_KINDS.map((k) => `  ${q(k)}: ObjectProps_${k};`).join('\n')}\n}\ntype Object3DKind = keyof ObjectPropsMap;`;
 }
+
+/**
+ * How an editor should check scripts: TypeScript compiler options in the numeric form that
+ * Monaco takes. Every script is a module, otherwise all open scripts would share one scope
+ * and two of them could not both declare `const title`.
+ */
+export const SCRIPT_CHECK_OPTIONS = {
+  target: 7, // ES2020
+  module: 99, // ESNext
+  moduleResolution: 2, // Node
+  moduleDetection: 3, // force
+  allowNonTsExtensions: true,
+  allowJs: true,
+  checkJs: true,
+  strict: false,
+  noImplicitAny: false,
+  lib: ['es2022'],
+};
+/** Diagnostics that make no sense in the sandbox: top-level return and await, imports of project modules. */
+export const SCRIPT_CHECK_IGNORED = [1108, 1375, 1378, 2307, 7016, 2792, 1208];
 
 /** Declarations for scene scripts. */
 export function sceneTypings(): string {
@@ -106,7 +139,7 @@ interface CommonCreateProps {
   /** Depth used by camera layers for parallax. */
   z?: number;
   /** Uniform (number) or [x, y] scale; 1 = 100%. */
-  scale?: number | [number, number];
+  scale?: Vec2Like;
   scaleX?: number;
   scaleY?: number;
   /** Degrees, clockwise. */
@@ -135,52 +168,57 @@ interface CommonCreateProps {
 }
 type MatteMode = "alpha" | "alphaInverted" | "luma" | "lumaInverted";
 
-interface ShapeExtras {
+interface PaintProps {
   /** Fill color, or false for no fill. */
   color?: ColorLike | false;
   fill?: ColorLike | false;
   /** Stroke color, false, or { color, width, dash, gap }. */
   stroke?: ColorLike | false | { color?: ColorLike; width?: number; dash?: number; gap?: number };
   strokeWidth?: number;
+}
+interface ShapeProps extends PaintProps {
   /** Circle radius, rectangle corner radius, or polygon/star outer radius. */
   radius?: number;
   width?: number;
   height?: number;
   sides?: number;
   /** Polygon points [[x, y], ...] (layer space, centered on the layer) — or the number of star/polygon points. */
-  points?: number | Array<[number, number] | [number, number, number, number, number, number]>;
+  points?: number | readonly PointLike[];
   closed?: boolean;
   /** SVG path data, e.g. "M0 0 L100 0 L50 80 Z". */
   d?: string;
-  gradient?: { type?: "linear" | "radial"; colors?: ColorLike[]; from?: ColorLike; to?: ColorLike; start?: [number, number]; end?: [number, number] };
+  gradient?: { type?: "linear" | "radial" | (string & {}); colors?: readonly ColorLike[]; from?: ColorLike; to?: ColorLike; start?: Vec2Like; end?: Vec2Like };
 }
+/** What A offers, as B describes it where both do. */
+type With<A, B> = Omit<A, keyof B> & B;
+type ShapeCreateProps = With<LayerProps_shape, CommonCreateProps & ShapeProps>;
 
 interface CreatePropsMap {
-  circle: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  ellipse: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  oval: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  rect: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  rectangle: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  square: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  polygon: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  star: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  path: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  line: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  shape: CommonCreateProps & ShapeExtras & LayerProps_shape;
-  text: CommonCreateProps & LayerProps_text & { color?: ColorLike; stroke?: ColorLike | false | { color?: ColorLike; width?: number } };
-  solid: CommonCreateProps & LayerProps_solid & { width?: number; height?: number };
-  image: CommonCreateProps & LayerProps_image & { /** Asset name or id */ asset?: string };
-  video: CommonCreateProps & LayerProps_video & { asset?: string };
-  audio: CommonCreateProps & LayerProps_audio & { asset?: string };
-  null: CommonCreateProps;
-  group: CommonCreateProps;
-  precomp: CommonCreateProps & { /** Composition name or id */ composition?: string };
-  adjustment: CommonCreateProps;
+  circle: ShapeCreateProps;
+  ellipse: ShapeCreateProps;
+  oval: ShapeCreateProps;
+  rect: ShapeCreateProps;
+  rectangle: ShapeCreateProps;
+  square: ShapeCreateProps;
+  polygon: ShapeCreateProps;
+  star: ShapeCreateProps;
+  path: ShapeCreateProps;
+  line: ShapeCreateProps;
+  shape: ShapeCreateProps;
+  text: With<LayerProps_text, CommonCreateProps & PaintProps>;
+  solid: With<LayerProps_solid, CommonCreateProps>;
+  image: With<LayerProps_image, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
+  video: With<LayerProps_video, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
+  audio: With<LayerProps_audio, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
+  null: With<LayerProps_null, CommonCreateProps>;
+  group: With<LayerProps_group, CommonCreateProps>;
+  precomp: With<LayerProps_precomp, CommonCreateProps & { /** Composition name or id */ composition?: string }>;
+  adjustment: With<LayerProps_adjustment, CommonCreateProps>;
   shader: CommonCreateProps & LayerProps_shader & { [uniform: string]: unknown };
-  particles: CommonCreateProps & LayerProps_particles;
-  scene3d: CommonCreateProps & LayerProps_scene3d & { objects?: Array<{ kind: Object3DKind } & Record<string, unknown>> };
-  "3d": CommonCreateProps & LayerProps_scene3d;
-  camera: CommonCreateProps & LayerProps_camera;
+  particles: With<LayerProps_particles, CommonCreateProps>;
+  scene3d: With<LayerProps_scene3d, CommonCreateProps & { objects?: ReadonlyArray<{ kind: Object3DKind | (string & {}) } & Record<string, unknown>> }>;
+  "3d": CreatePropsMap["scene3d"];
+  camera: With<LayerProps_camera, CommonCreateProps>;
 }
 type CreateType = keyof CreatePropsMap;
 
@@ -210,6 +248,9 @@ interface AnimateOptions {
   [prop: string]: unknown;
 }
 
+/** [time in seconds, value, easing to the next keyframe]. */
+type KeyFrameLike = readonly [number, unknown, EasingLike?] | readonly unknown[];
+
 declare class LayerHandle {
   readonly id: string;
   readonly name: string;
@@ -220,13 +261,15 @@ declare class LayerHandle {
   x: number;
   y: number;
   z: number;
-  position: [number, number];
+  get position(): [number, number];
+  set position(value: Vec2Like);
   /** The point the layer turns and scales around, from its centre. */
-  anchor: [number, number];
+  get anchor(): [number, number];
+  set anchor(value: Vec2Like);
   rotation: number;
   opacity: number;
   get scale(): [number, number];
-  set scale(value: number | [number, number]);
+  set scale(value: Vec2Like);
   /** Set static values (replaces existing animation of these properties). */
   set(props: Record<string, unknown>): this;
   /** Value of a property at a composition time (default: the layer start). */
@@ -235,12 +278,12 @@ declare class LayerHandle {
   /** Add a keyframe at composition time. */
   key(prop: string, time: number, value: unknown, easing?: EasingLike): this;
   /** Add keyframes: [[time, value, easing?], ...]. */
-  keys(prop: string, frames: Array<[number, unknown, EasingLike?]>): this;
+  keys(prop: string, frames: ReadonlyArray<KeyFrameLike>): this;
   /** Attach an expression (evaluated every frame), e.g. expression("rotation", "time * 90"). */
   expression(prop: string, code: string): this;
   effect<T extends EffectType>(type: T, params?: EffectParamsMap[T] & { name?: string; enabled?: boolean }): EffectHandle;
   /** Show only a part of the layer. x and y are relative to its centre; on a group they are composition coordinates and default to the middle of its members. */
-  mask(spec: { rect?: [number, number]; ellipse?: [number, number]; circle?: number; points?: Array<[number, number]>; d?: string; path?: PathValue; x?: number; y?: number; radius?: number; mode?: "add" | "subtract" | "intersect" | "none"; inverted?: boolean; feather?: number; opacity?: number; name?: string }): this;
+  mask(spec: { rect?: Vec2Like; ellipse?: Vec2Like; circle?: number; points?: readonly PointLike[]; d?: string; path?: PathValue; x?: number; y?: number; radius?: number; mode?: "add" | "subtract" | "intersect" | "none"; inverted?: boolean; feather?: number; opacity?: number; name?: string }): this;
   matte(source: LayerHandle | string, mode?: MatteMode): this;
   /** Follow another layer from now on without moving; null lets go. Its opacity is not inherited. */
   parent(target: LayerHandle | string | null): this;
@@ -254,7 +297,7 @@ declare class EffectHandle {
   set(params: Record<string, unknown>): this;
   animate(options: AnimateOptions): Tween;
   key(param: string, time: number, value: unknown, easing?: EasingLike): this;
-  keys(param: string, frames: Array<[number, unknown, EasingLike?]>): this;
+  keys(param: string, frames: ReadonlyArray<KeyFrameLike>): this;
   expression(param: string, code: string): this;
   enable(on?: boolean): this;
 }
@@ -264,7 +307,7 @@ declare class ObjectHandle {
   set(props: Record<string, unknown>): this;
   animate(options: AnimateOptions): Tween;
   key(prop: string, time: number, value: unknown, easing?: EasingLike): this;
-  keys(prop: string, frames: Array<[number, unknown, EasingLike?]>): this;
+  keys(prop: string, frames: ReadonlyArray<KeyFrameLike>): this;
   expression(prop: string, code: string): this;
 }
 
@@ -286,7 +329,7 @@ declare const scene: {
    * Members keep their composition coordinates. The group's x, y is the middle of its members, which it
    * turns and scales around; giving x or y moves everything there.
    */
-  group(name: string | CommonCreateProps, children?: LayerHandle[], props?: CommonCreateProps): LayerHandle;
+  group(name: string | CreatePropsMap["group"], children?: LayerHandle[], props?: CreatePropsMap["group"]): LayerHandle;
   camera(props?: CreatePropsMap["camera"]): LayerHandle;
   background(color: ColorLike): void;
   setDuration(seconds: number): void;
@@ -331,7 +374,7 @@ declare function range(start: number, end: number, step?: number): number[];
 declare function hsl(h: number, s: number, l: number, a?: number): string;
 declare function rgb(r: number, g: number, b: number, a?: number): string;
 declare function mixColor(a: string, b: string, t: number): string;
-declare function path(points: Array<[number, number] | [number, number, number, number, number, number]>, closed?: boolean): PathValue;
+declare function path(points: readonly PointLike[], closed?: boolean): PathValue;
 declare function svgPath(d: string): PathValue | null;
 declare function polygon(sides: number, radius: number): PathValue;
 declare function starShape(points: number, outerRadius: number, innerRadius: number): PathValue;
@@ -349,7 +392,7 @@ declare const exports: any;
 
 /** Declarations for macros (scripts that edit the open project). */
 export function macroTypings(): string {
-  return `${sceneTypings().replace(/declare const scene:[\s\S]*?\n};\n/, '').replace(/declare function animate[\s\S]*?declare function timeline\(start\?: number\): TimelineBuilder;\n/, '')}
+  return `${sceneTypings().replace(/declare const scene:[\s\S]*?\n};\n/, '')}
 declare class MacroLayer extends LayerHandle {
   name: string;
   readonly index: number;

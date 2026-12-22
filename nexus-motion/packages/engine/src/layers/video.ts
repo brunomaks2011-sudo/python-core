@@ -103,7 +103,8 @@ export class VideoContent implements LayerContent {
       this.url = null;
       this.problem = null;
     }
-    frame.services.diagnose(`layer:${frame.layer.id}:media`, this.problem);
+    const missing = assetId && !frame.services.assets.get(assetId);
+    frame.services.diagnose(`layer:${frame.layer.id}:media`, missing ? 'The video cannot be shown: its file is no longer in the project' : this.problem);
     if (assetId && !this.video) {
       const u = frame.services.assets.url(assetId);
       const now = frame.services.assets.urlNow(assetId);

@@ -1,6 +1,6 @@
 /** Value editors: scrubbable numbers, vectors, colors, toggles, selects. */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { formatColor, parseColor } from '@nexus/core';
+import { formatColor, isColorString, normalizeColor, parseColor } from '@nexus/core';
 
 export type EditPhase = 'begin' | 'preview' | 'commit' | 'cancel' | 'set';
 
@@ -231,14 +231,11 @@ export function ColorField({ value, onEdit, showHex = true }: { value: string; o
           }}
           onBlur={() => {
             const t = hex.trim();
-            if (t && t !== value) {
-              try {
-                const c = parseColor(t.startsWith('#') || /^[a-z]+$/i.test(t) || t.startsWith('rgb') || t.startsWith('hsl') ? t : `#${t}`);
-                onEdit(formatColor(c), 'set');
-              } catch {
-                setHex(value);
-              }
-            }
+            if (!t || t === value) return;
+            // the # may be left out; what is no colour is put back
+            const css = [t, `#${t}`].find(isColorString);
+            if (css) onEdit(normalizeColor(css), 'set');
+            else setHex(value);
           }}
         />
       ) : null}

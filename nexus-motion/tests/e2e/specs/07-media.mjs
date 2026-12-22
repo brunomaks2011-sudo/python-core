@@ -60,6 +60,32 @@ function quadGlb() {
 export default {
   name: 'media',
   tests: {
+    'draws SVG files sharply at any size and names images it cannot read': async (app) => {
+      await app.blank({ width: 640, height: 360, duration: 2 });
+      // a green right half on nothing: the edge is in the middle
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect x="20" width="20" height="40" fill="#00ff00"/></svg>';
+      const asset = await importBytes(app, Buffer.from(svg), 'half.svg', 'image/svg+xml');
+      const [w] = [asset.width];
+      const id = await app.studio((s, a) => s.actions.addAssetLayer(a, { time: 0 }), asset.id);
+      await app.settle();
+      const edge = async () => (await app.sample([[317, 180], [323, 180]])).map((p) => p[1]);
+      let [out, inside] = await edge();
+      assert.ok(out < 25 && inside > 240, `at its natural size (${out}, ${inside})`);
+      // 8 times as large, a stretched bitmap would be soft over 8 pixels
+      await app.studio((s, l) => s.actions.setProp([l], 'transform.scale', [8, 8]), id);
+      await app.waitFor((s) => !s.engine.assetCache.busy, null, 'the larger drawing');
+      await app.settle();
+      [out, inside] = await edge();
+      assert.ok(out < 25 && inside > 240, `eight times as large (${out}, ${inside})`);
+      const far = await app.sample([[320 + w * 4 - 4, 180], [Math.min(636, 320 + w * 4 + 4), 180]]);
+      assert.ok(far[0][1] > 240, 'and really that large');
+
+      app.allowErrors(/decod/i);
+      const bad = await importBytes(app, Buffer.from('not a picture'), 'bad.png', 'image/png');
+      await app.studio((s, a) => s.actions.addAssetLayer(a, { time: 0 }), bad.id);
+      await app.waitFor((s) => Object.values(s.uiState().engineDiagnostics).some((m) => /image cannot be shown/i.test(m)), null, 'a note about the broken image');
+    },
+
     'imports video, shows the right frame, trims and remaps time': async (app) => {
       if (!hasFfmpeg) return;
       // 2 s clip: first second red, second one blue

@@ -55,9 +55,10 @@ import {
   type PathValue,
   type Project,
   type PropValue,
+  type PropertyDescriptor,
   type ValueType,
 } from '@nexus/core';
-import { coerce, describe, plain, ScriptError } from './values';
+import { chooseOption, coerce, describe, plain, ScriptError } from './values';
 
 export type LogLevel = 'log' | 'info' | 'warn' | 'error';
 
@@ -134,6 +135,8 @@ const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
 interface Target {
   path: string;
   type: ValueType;
+  /** The values an "enum" property may have. */
+  options?: PropertyDescriptor['options'];
   /** Component index when an alias addresses one dimension of a vector. */
   component?: number;
   /** Convert a script value to the stored value (e.g. circle radius → size). */
@@ -359,7 +362,11 @@ export class ObjectHandle {
       if (k === 'name') this.object.name = String(v);
       else if (k === 'visible') this.object.visible = !!v;
       else if (k === 'parent') this.object.parentId = v instanceof ObjectHandle ? v.id : v === null ? null : String(v);
-      else if (k === 'asset') this.object.assetId = this.b.resolveAsset(v, ['model', 'image']).id;
+      else if (k === 'asset') {
+        const { id } = this.b.resolveAsset(v, ['model', 'image']);
+        if (this.object.props.asset) this.object.props.asset = { value: id };
+        else this.object.assetId = id;
+      }
       else this.b.setStatic(this.owner, this.b.objectTarget(this, k), v);
     }
     return this;
@@ -551,14 +558,14 @@ export class SceneBuilder {
         return { path: 'props.points', type: 'number' };
     }
     if (key.startsWith('transform.') || key.startsWith('props.')) {
-      return { path: key, type: getPropType(layer, key) };
+      return { path: key, type: getPropType(layer, key), options: layerPropDescriptors(layer).find((p) => `props.${p.key}` === key)?.options };
     }
     if (TRANSFORM_KEYS.has(key)) {
       if (key === 'position' && sep) return { path: 'transform.position', type: 'vec2' };
       return { path: `transform.${key}`, type: TRANSFORM_PROPS.find((p) => p.key === key)!.type };
     }
     const d = layerPropDescriptors(layer).find((p) => p.key === key);
-    if (d) return { path: `props.${key}`, type: d.type };
+    if (d) return { path: `props.${key}`, type: d.type, options: d.options };
     const known = ['x', 'y', 'scale', 'rotation', 'opacity', 'anchor', ...layerPropDescriptors(layer).map((p) => p.key)];
     throw new ScriptError(`"${key}" is not a property of ${layer.type} layer "${layer.name}". Known: ${known.slice(0, 40).join(', ')}`);
   }
@@ -571,13 +578,13 @@ export class SceneBuilder {
     const d = getEffectDescriptor(e.effect.type);
     const pd = d?.params.find((p) => p.key === param) ?? (d?.dynamicParams?.(e.effect) ?? []).find((p) => p.key === param);
     if (!pd && !(param in e.effect.params)) throw new ScriptError(`Effect "${e.effect.type}" has no parameter "${param}". Parameters: ${(d?.params ?? []).map((p) => p.key).join(', ')}`);
-    return { path: `effects.${e.effect.id}.${param}`, type: pd?.type ?? 'number' };
+    return { path: `effects.${e.effect.id}.${param}`, type: pd?.type ?? 'number', options: pd?.options };
   }
 
   objectTarget(o: ObjectHandle, prop: string): Target {
     const pd = object3DDescriptors(o.object.kind).find((p) => p.key === prop);
     if (!pd) throw new ScriptError(`3D ${o.object.kind} has no property "${prop}". Properties: ${object3DDescriptors(o.object.kind).map((p) => p.key).join(', ')}`);
-    return { path: `objects.${o.object.id}.${prop}`, type: pd.type };
+    return { path: `objects.${o.object.id}.${prop}`, type: pd.type, options: pd.options };
   }
 
   private prop(layer: Layer, path: string): AnimProp {
@@ -594,7 +601,7 @@ export class SceneBuilder {
       vec[t.component] = coerce('number', mapped, what) as number;
       return vec;
     }
-    return coerce(t.type, mapped, what);
+    return t.options ? chooseOption(t.options, mapped, what) : coerce(t.type, mapped, what);
   }
 
   setStatic(h: LayerHandle, t: Target, v: unknown): void {
@@ -942,11 +949,13 @@ export class SceneBuilder {
     const obj = createObject3D(kind as Object3DKind);
     h.layer.objects = [...(h.layer.objects ?? []), obj];
     const oh = Object.seal(new ObjectHandle(this, h, obj));
-    try {
-      oh.set(props ?? {});
-    } catch (e) {
-      if (e instanceof ScriptError) this.warn(e.message);
-      else throw e;
+    for (const [k, v] of Object.entries(props ?? {})) {
+      try {
+        oh.set({ [k]: v });
+      } catch (e) {
+        if (e instanceof ScriptError) this.warn(e.message);
+        else throw e;
+      }
     }
     return oh;
   }
@@ -966,7 +975,7 @@ export class SceneBuilder {
       return { start: Number.isFinite(start) ? start : 0, end: Number.isFinite(end) ? end : 0 };
     }
     if (!(target instanceof LayerHandle || target instanceof EffectHandle || target instanceof ObjectHandle)) {
-      throw new ScriptError('animate(target, props): target must be a layer, effect or 3D object created by the script');
+      throw new ScriptError('animate(target, props): target must be a layer, effect or 3D object, or an array of them');
     }
     if (!opts || typeof opts !== 'object') throw new ScriptError('animate(target, props): props must be an object');
     const duration = Math.max(0, Number(opts.duration ?? 1));
@@ -1116,6 +1125,40 @@ export interface SceneApi {
   builder: SceneBuilder;
 }
 
+/** animate() and timeline(), for scene scripts and macros alike. */
+export function animationGlobals(b: SceneBuilder) {
+  const animate = (target: Animatable | Animatable[], opts: Record<string, unknown>) => b.animate(target, opts);
+  const timeline = (start = 0) => {
+    let cursor = Number(start) || 0;
+    const play = (target: Animatable | Animatable[], opts: Record<string, unknown>) => b.animate(target, { ...opts, delay: cursor + Number(opts?.delay ?? 0) });
+    const tl = {
+      get cursor() {
+        return cursor;
+      },
+      /** Animate starting at the cursor, then move the cursor to the end. */
+      to(target: Animatable | Animatable[], opts: Record<string, unknown>) {
+        cursor = play(target, opts).end;
+        return tl;
+      },
+      /** Animate starting at the cursor without moving it (parallel). */
+      with(target: Animatable | Animatable[], opts: Record<string, unknown>) {
+        play(target, opts);
+        return tl;
+      },
+      at(t: number) {
+        cursor = Number(t) || 0;
+        return tl;
+      },
+      wait(s: number) {
+        cursor += Number(s) || 0;
+        return tl;
+      },
+    };
+    return tl;
+  };
+  return { animate, timeline };
+}
+
 /** Build the objects visible to a scene script. */
 export function createSceneApi(ctx: SceneContext): SceneApi {
   const b = new SceneBuilder(ctx);
@@ -1169,39 +1212,9 @@ export function createSceneApi(ctx: SceneContext): SceneApi {
     if (c === undefined) return r * a;
     return a + r * (c - a);
   };
-  const timeline = (start = 0) => {
-    let cursor = Number(start) || 0;
-    const tl = {
-      get cursor() {
-        return cursor;
-      },
-      /** Animate starting at the cursor, then move the cursor to the end. */
-      to(target: Animatable | Animatable[], opts: Record<string, unknown>) {
-        const r = b.animate(target, { ...opts, delay: cursor + Number(opts?.delay ?? 0) });
-        cursor = r.end;
-        return tl;
-      },
-      /** Animate starting at the cursor without moving it (parallel). */
-      with(target: Animatable | Animatable[], opts: Record<string, unknown>) {
-        b.animate(target, { ...opts, delay: cursor + Number(opts?.delay ?? 0) });
-        return tl;
-      },
-      at(t: number) {
-        cursor = Number(t) || 0;
-        return tl;
-      },
-      wait(s: number) {
-        cursor += Number(s) || 0;
-        return tl;
-      },
-    };
-    return tl;
-  };
-
   const globals: Record<string, unknown> = {
     scene,
-    animate: (target: Animatable | Animatable[], opts: Record<string, unknown>) => b.animate(target, opts),
-    timeline,
+    ...animationGlobals(b),
     stagger: (i: number, step: number, base = 0) => base + i * step,
     random,
     randomInt: (a: number, c: number) => Math.floor(random(a, c + 1)),

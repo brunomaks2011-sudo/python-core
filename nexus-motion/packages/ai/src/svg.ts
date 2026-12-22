@@ -12,10 +12,28 @@ const ALLOWED = new Set(
 
 const MAX_SIZE = 4096;
 
-/** url(...) may only point inside the document. */
-const localRefs = (v: string) => v.replace(/url\(\s*(['"]?)(?!#)[^)]*\1\s*\)/gi, 'none');
+const character = (hex: string) => {
+  const n = parseInt(hex, 16);
+  return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : '\ufffd';
+};
 
-const safeStyle = (css: string) => localRefs(css.replace(/@import[^;]*;?/gi, '').replace(/expression\s*\(/gi, '('));
+/**
+ * CSS that loads nothing from outside the drawing. Escapes (\69mport) are resolved and
+ * comments dropped first, so the rules see what a browser would see. Whatever is cut out
+ * leaves a gap: the text around it can never grow together into something new.
+ */
+export function safeCss(css: string): string {
+  return css
+    .replace(/\\(?:([0-9a-f]{1,6})\s?|([\s\S]))/gi, (_, hex: string | undefined, other: string | undefined) => (hex ? character(hex) : (other ?? '')))
+    .replace(/\\/g, ' ')
+    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ')
+    .replace(/@import[^;]*;?/gi, ' ')
+    .replace(/url\(([^)]*)(?:\)|$)/gi, (_, target: string) => {
+      const inside = target.replace(/['"\s]/g, '');
+      return /^#[^#(]+$/.test(inside) ? `url(${inside})` : 'none';
+    })
+    .replace(/(?:image-set|cross-fade|image|src|element|paint|expression)\s*\(/gi, 'none(');
+}
 
 export interface CleanSvg {
   svg: string;
@@ -42,13 +60,13 @@ export function sanitizeSvg(source: string, size: { width: number; height: numbe
       if (!ALLOWED.has(child.localName.toLowerCase())) child.remove();
       else walk(child);
     }
-    if (el.localName.toLowerCase() === 'style') el.textContent = safeStyle(el.textContent ?? '');
+    if (el.localName.toLowerCase() === 'style') el.textContent = safeCss(el.textContent ?? '');
     for (const a of [...el.attributes]) {
-      const name = a.name.toLowerCase();
-      if (name.startsWith('on')) el.removeAttribute(a.name);
-      else if ((name === 'href' || name === 'xlink:href' || name === 'src') && !a.value.trim().startsWith('#')) el.removeAttribute(a.name);
-      else if (name === 'style') el.setAttribute(a.name, safeStyle(a.value));
-      else if (/url\(/i.test(a.value)) el.setAttribute(a.name, localRefs(a.value));
+      // the prefix of a namespace is free to choose, so names count without it
+      const name = a.localName.toLowerCase();
+      if (name.startsWith('on') || name === 'base' || ((name === 'href' || name === 'src') && !a.value.trim().startsWith('#'))) el.removeAttributeNode(a);
+      // most attributes are CSS as well: fill="url(#sky)"
+      else if (/[\\(]/.test(a.value)) a.value = safeCss(a.value);
     }
   };
   walk(root);
