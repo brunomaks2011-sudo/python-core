@@ -2,6 +2,7 @@
 {% if order.is_telegram_payment and not order.is_paid %}
 Щоб оплатити, напишіть адміністратору в Telegram{% if place.telegram %} @{{ place.telegram }} ({{ place.telegram_url }}){% endif %}:
 «{{ order.payment_message }}»
+Він відкладе товари для вас і підкаже, як оплатити.
 {% endif %}
 Доставка: {{ order.get_delivery_method_display }} — {{ order.delivery_summary }}
 

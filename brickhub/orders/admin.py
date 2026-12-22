@@ -19,6 +19,8 @@ class OrderAdmin(admin.ModelAdmin):
     list_display = ("number", "full_name", "phone", "status", "payment_status", "total", "created_at")
     list_filter = ("status", "payment_method", "delivery_method")
     search_fields = ("number", "phone", "email", "last_name")
+    # a status moves the goods too: it is changed in the panel, through orders.services.change_status
+    readonly_fields = ("status",)
     inlines = [ItemInline, EventInline]
 
 

@@ -21,6 +21,7 @@ urlpatterns = [
     path("api/kartynky/rezultat/", views.picture_report, name="picture_report"),
     path("tovary/perevirka-foto/", views.picture_recheck, name="picture_recheck"),
     path("zamovlennia/", views.order_list, name="orders"),
+    path("zamovlennia/kod/", views.order_code, name="order_code"),
     path("zamovlennia/nalashtuvannia/", views.order_settings, name="order_settings"),
     path("zamovlennia/<int:pk>/", views.order_detail, name="order_detail"),
     path("zamovlennia/<int:pk>/pakuvannia/", views.order_packing, name="order_packing"),

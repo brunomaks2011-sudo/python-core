@@ -7,17 +7,19 @@
   <div class="alert alert-warn" style="margin-bottom:14px"><svg class="ic"><use href="#i-alert"/></svg>
     <div>Вкажіть Telegram адміністратора: без нього покупці після оформлення не бачать кнопки «Написати адміністратору». <a class="link" href="{% url 'panel:order_settings' %}">Вказати</a></div></div>
 {% endif %}
+{% include "panel/_order_code.html" %}
 <form class="order-search" method="get" role="search">
   <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-  <input type="search" name="q" value="{{ q }}" placeholder="Номер замовлення, напр. #482910, або телефон, ім'я, ТТН" aria-label="Пошук замовлення" autofocus enterkeyhint="search" autocomplete="off">
+  <input type="search" name="q" value="{{ q }}" placeholder="Ім'я, телефон або ТТН" aria-label="Пошук замовлення" enterkeyhint="search" autocomplete="off">
   {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
-  <button class="btn btn-primary" type="submit">Знайти</button>
+  <button class="btn" type="submit">Знайти</button>
 </form>
 <nav class="order-tabs" aria-label="Фільтр замовлень">
-  {% for key, label, n in tabs %}
-    <a href="?{% if key %}tab={{ key }}{% endif %}{% if q %}{% if key %}&amp;{% endif %}q={{ q|urlencode }}{% endif %}" class="{% if key == tab %}is-active{% endif %}{% if key == 'new' and n %} has-new{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}<span>{{ n }}</span></a>
+  {% for t in tabs %}
+    <a href="?{% if t.key %}tab={{ t.key }}{% endif %}{% if q %}{% if t.key %}&amp;{% endif %}q={{ q|urlencode }}{% endif %}"{% if t.key == tab %} class="is-active" aria-current="page"{% endif %}>{{ t.label }}<span>{{ t.n }}</span></a>
   {% endfor %}
 </nav>
+{% if tab == "new" %}<p class="tab-hint">Покупці отримали номер, але ще не написали вам. Товари за цими замовленнями не відкладено, у статистику вони не потрапляють. Коли покупець напише, введіть його номер угорі.</p>{% endif %}
 <details class="order-dates"{% if date_from or date_to %} open{% endif %}>
   <summary>За датою оформлення{% if date_from or date_to %}: {{ date_from|default:"…" }} — {{ date_to|default:"…" }}{% endif %}</summary>
   <form class="pfilters" method="get">
@@ -33,13 +35,13 @@
     <thead><tr><th>№</th><th>Оформлено</th><th>Покупець</th><th>Доставка</th><th>Статус</th><th>Оплата</th><th>Шт.</th><th>Сума</th></tr></thead>
     <tbody>
     {% for o in page.object_list %}
-      <tr class="{% if not o.viewed_at %}is-new{% endif %}">
-        <td><a class="order-link mono" href="{% url 'panel:order_detail' o.pk %}">#{{ o.number }}</a>{% if not o.viewed_at %}<span class="new-dot" title="Ще не відкривали">нове</span>{% endif %}</td>
+      <tr{% if o.status == "new" %} class="is-new"{% endif %}>
+        <td><a class="order-link mono" href="{% url 'panel:order_detail' o.pk %}">#{{ o.number }}</a></td>
         <td class="muted nowrap">{{ o.created_at|date:"j.m.Y H:i" }}</td>
         <td>{{ o.full_name }}<br><a class="muted" style="font-size:12px" href="tel:{{ o.phone }}">{{ o.phone }}</a></td>
         <td style="font-size:13px">{{ o.get_delivery_method_display }}{% if o.city %}<br><span class="muted">{{ o.city }}</span>{% endif %}{% if o.tracking_number %}<br><span class="mono" style="font-size:12px">ТТН {{ o.tracking_number }}</span>{% endif %}</td>
-        <td><span class="status s-{{ o.status }}">{{ o.get_status_display }}</span>{% if o.status_changed_at %}<br><span class="muted" style="font-size:12px">{{ o.status_changed_at|date:"j.m H:i" }}</span>{% endif %}</td>
-        <td style="font-size:13px">{% if o.is_paid %}<b class="paid-yes">Оплачено</b>{% if o.paid_at %}<br><span class="muted">{{ o.paid_at|date:"j.m H:i" }}</span>{% endif %}{% elif o.status == "cancelled" or o.status == "returned" %}<span class="muted">—</span>{% else %}<span class="paid-no">Не оплачено</span>{% endif %}</td>
+        <td><span class="status s-{{ o.status }}">{{ o.get_status_display }}</span>{% if o.status == "new" %}<br><span class="muted" style="font-size:12px">ще не написав</span>{% elif o.status_changed_at %}<br><span class="muted" style="font-size:12px">{{ o.status_changed_at|date:"j.m H:i" }}</span>{% endif %}</td>
+        <td style="font-size:13px">{% if o.is_paid %}<b class="paid-yes">Оплачено</b>{% if o.paid_at %}<br><span class="muted">{{ o.paid_at|date:"j.m H:i" }}</span>{% endif %}{% elif o.is_accepted %}<span class="paid-no">Не оплачено</span>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num">{{ o.n_items|default:0 }}</td>
         <td class="num"><b>{{ o.total|uah }}</b></td>
       </tr>

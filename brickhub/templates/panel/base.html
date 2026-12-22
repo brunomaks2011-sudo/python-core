@@ -17,7 +17,7 @@
     <nav class="pl-nav">
       <span class="pl-group">Продажі</span>
       <a href="{% url 'panel:dashboard' %}" class="{% if section == 'dashboard' %}is-active{% endif %}"><svg class="ic"><use href="#i-chart"/></svg>Статистика</a>
-      {% new_orders_count as n_new %}<a href="{% url 'panel:orders' %}" class="{% if section == 'orders' %}is-active{% endif %}"><svg class="ic"><use href="#i-box"/></svg>Замовлення{% if n_new %}<span class="nav-count" title="Нові, ще не відкриті">{{ n_new }}</span>{% endif %}</a>
+      {% orders_in_work as n_work %}<a href="{% url 'panel:orders' %}" class="{% if section == 'orders' %}is-active{% endif %}"><svg class="ic"><use href="#i-box"/></svg>Замовлення{% if n_work %}<span class="nav-count" title="У роботі: чекають на оплату або відправку">{{ n_work }}</span>{% endif %}</a>
       <a href="{% url 'panel:crud_list' 'promo' %}" class="{% if section == 'promo' %}is-active{% endif %}"><svg class="ic"><use href="#i-tag"/></svg>Промокоди</a>
       <span class="pl-group">Асортимент</span>
       <a href="{% url 'panel:products' %}" class="{% if section == 'products' %}is-active{% endif %}"><svg class="ic"><use href="#i-layers"/></svg>Товари і склад</a>

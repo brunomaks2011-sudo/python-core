@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import secrets
 from decimal import Decimal
 
@@ -13,7 +14,7 @@ from catalog.models import Product
 
 
 class Order(models.Model):
-    STATUS_NEW = "new"
+    STATUS_NEW = "new"  # placed on the site, but the buyer has not written to the administrator yet
     STATUS_AWAITING_PAYMENT = "awaiting_payment"
     STATUS_CONFIRMED = "confirmed"
     STATUS_PAID = "paid"
@@ -40,6 +41,10 @@ class Order(models.Model):
     TIMELINE_COD = [STATUS_NEW, STATUS_CONFIRMED, STATUS_ASSEMBLING, STATUS_SHIPPED, STATUS_DELIVERED]
     OPEN_STATUSES = {STATUS_NEW, STATUS_AWAITING_PAYMENT, STATUS_CONFIRMED, STATUS_PAID, STATUS_ASSEMBLING}
     CLOSED_STATUSES = {STATUS_COMPLETED, STATUS_CANCELLED, STATUS_RETURNED}
+    # The administrator has taken the order on: its goods are out of stock and it counts as a sale. A «Нове» order
+    # holds nothing and is not counted anywhere: the buyer may have got the number and changed their mind.
+    ACCEPTED_STATUSES = {STATUS_AWAITING_PAYMENT, STATUS_CONFIRMED, STATUS_PAID, STATUS_ASSEMBLING, STATUS_SHIPPED,
+                         STATUS_DELIVERED, STATUS_COMPLETED}
 
     DELIVERY_NP_WAREHOUSE = "np_warehouse"
     DELIVERY_NP_POSTOMAT = "np_postomat"
@@ -110,8 +115,6 @@ class Order(models.Model):
     updated_at = models.DateTimeField("Оновлено", auto_now=True)
     status_changed_at = models.DateTimeField("Статус змінено", null=True, blank=True)
     paid_at = models.DateTimeField("Оплату підтверджено", null=True, blank=True)
-    viewed_at = models.DateTimeField("Відкрито в панелі", null=True, blank=True,
-                                     help_text="Порожньо — адміністратор ще не відкривав замовлення (нове)")
     # one checkout form sends one order: a second press of the button finds the order the first one made
     checkout_token = models.CharField(max_length=40, null=True, blank=True, unique=True, editable=False)
 
@@ -149,8 +152,12 @@ class Order(models.Model):
 
     @staticmethod
     def clean_number(text: str) -> str:
-        """What a person types for an order number: «#482910», «№ 482910», «bh26110001» → the number."""
-        return "".join(ch for ch in (text or "").strip().upper() if ch.isalnum())
+        """The order number in what a person types or pastes: «#482910», «№ 482 910», «bh26110001», or the whole
+        message from the chat («Вітаю! Хочу оплатити замовлення №482910 на суму 1 500 грн»)."""
+        text = (text or "").strip().upper()
+        found = (re.search(r"[№#]\s*(\d{3}\s?\d{3}(?!\d)|[A-Z0-9]+)", text) or
+                 re.search(r"(?<!\d)(\d{6})(?!\d)", text))
+        return "".join(ch for ch in (found.group(1) if found else text) if ch.isalnum())
 
     # ----- helpers ------------------------------------------------------
     @property
@@ -193,6 +200,20 @@ class Order(models.Model):
     @property
     def is_open(self) -> bool:
         return self.status in self.OPEN_STATUSES
+
+    @property
+    def is_accepted(self) -> bool:
+        return self.status in self.ACCEPTED_STATUSES
+
+    @property
+    def buyer_status(self) -> str:
+        """The status as the buyer sees it: their order waits for payment from the start, «Нове» is the shop's word
+        for «nobody has written about it yet»."""
+        return self.STATUS_AWAITING_PAYMENT if self.status == self.STATUS_NEW else self.status
+
+    @property
+    def buyer_status_label(self) -> str:
+        return dict(self.STATUSES)[self.buyer_status]
 
     @property
     def can_cancel(self) -> bool:

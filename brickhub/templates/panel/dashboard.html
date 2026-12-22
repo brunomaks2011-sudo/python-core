@@ -3,6 +3,7 @@
 {% block heading %}Статистика продажів{% endblock %}
 {% block actions %}<a class="btn btn-primary" href="{% url 'panel:product_new' %}"><svg class="ic"><use href="#i-plus"/></svg>Додати товар</a>{% endblock %}
 {% block content %}
+{% include "panel/_order_code.html" %}
 <div class="pgrid c4">
   <div class="stat accent"><span>Виручка за 30 днів</span><b>{{ w30.total|uah }}</b><small>{{ w30.n }} {{ w30.n|plural:"замовлення,замовлення,замовлень" }}</small></div>
   <div class="stat"><span>За 7 днів</span><b>{{ w7.total|uah }}</b><small>{{ w7.n }} {{ w7.n|plural:"замовлення,замовлення,замовлень" }}</small></div>
@@ -49,15 +50,15 @@
   <section class="pcard">
     <h2>Замовлення за статусами <a class="link" href="{% url 'panel:orders' %}" style="font-size:13px">Усі</a></h2>
     <div class="stack">
-      {% for s in statuses %}{% if s.n %}
-        <a href="{% url 'panel:orders' %}?status={{ s.code }}" style="display:grid;grid-template-columns:140px 1fr 40px;gap:10px;align-items:center;font-size:14px">
-          <span class="status s-{{ s.code }}">{{ s.label }}</span><span class="mini-bar"><i style="width:{{ s.pct }}%"></i></span><b class="num" style="text-align:right">{{ s.n }}</b>
+      {% for s in stages %}
+        <a href="{% url 'panel:orders' %}?tab={{ s.key }}" style="display:grid;grid-template-columns:140px 1fr 40px;gap:10px;align-items:center;font-size:14px">
+          <span class="status s-{{ s.status }}" style="justify-self:start">{{ s.label }}</span><span class="mini-bar"><i style="width:{{ s.pct }}%"></i></span><b class="num" style="text-align:right">{{ s.n }}</b>
         </a>
-      {% endif %}{% empty %}<p class="muted">Замовлень ще немає.</p>{% endfor %}
+      {% endfor %}
     </div>
     <hr>
     <dl class="dl">
-      <dt>Відкриті замовлення</dt><dd>{{ open_orders }}</dd>
+      <dt>Замовлення в роботі</dt><dd>{% orders_in_work %}</dd>
       <dt>Користувачів</dt><dd>{{ users_total }} <span class="muted">(+{{ new_users }} за 30 днів)</span></dd>
       <dt>Чекають надходження</dt><dd><a class="link" href="{% url 'panel:notifications' %}">{{ pending_notifications }} підписок</a></dd>
       <dt>Відгуки на модерації</dt><dd><a class="link" href="{% url 'panel:reviews' %}">{{ pending_reviews }}</a></dd>

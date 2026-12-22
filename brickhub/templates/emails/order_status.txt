@@ -1,4 +1,4 @@
-Замовлення {{ order.number }}: {{ order.get_status_display|lower }}
+Замовлення {{ order.number }}: {{ order.buyer_status_label|lower }}
 {% if event.note %}{{ event.note }}{% endif %}
 {% if order.tracking_number %}ТТН: {{ order.tracking_number }} — {{ order.tracking_url }}{% endif %}
 

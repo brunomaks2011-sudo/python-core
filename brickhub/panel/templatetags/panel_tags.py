@@ -51,8 +51,8 @@ def photo_badge(product, small=False):
 
 
 @register.simple_tag
-def new_orders_count():
-    """Orders the shop has not opened yet, for the badge next to «Замовлення»."""
+def orders_in_work():
+    """Accepted orders that wait for the shop (to confirm the payment, pack, send): the badge next to «Замовлення»."""
     from orders.models import Order
 
-    return Order.objects.filter(viewed_at__isnull=True).count()
+    return Order.objects.filter(status__in=Order.OPEN_STATUSES & Order.ACCEPTED_STATUSES).count()

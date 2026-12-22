@@ -1,0 +1,15 @@
+{# The buyer has written in Telegram: the administrator types the number from the message, the order opens and its goods are put aside. `code` is a number that was typed and not found. #}
+<section class="order-code" aria-labelledby="order-code-title">
+  <div class="oc-text">
+    <h2 id="order-code-title">Покупець написав у Telegram?</h2>
+    <p>Введіть номер із його повідомлення. Замовлення відкриється, а товари відкладуться для покупця.</p>
+  </div>
+  <form method="post" action="{% url 'panel:order_code' %}">{% csrf_token %}
+    <label class="oc-field{% if code %} is-error{% endif %}">
+      <span class="sr-only">Номер замовлення</span><b aria-hidden="true">№</b>
+      <input type="text" name="code" value="{{ code|default:'' }}" placeholder="482910" inputmode="numeric" autocomplete="off" enterkeyhint="go" required{% if code %} aria-invalid="true" aria-describedby="order-code-error"{% endif %}{% if section == "orders" %} autofocus{% endif %}>
+    </label>
+    <button class="btn btn-primary" type="submit">Відкрити замовлення</button>
+    {% if code %}<p class="oc-error" id="order-code-error" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span>Замовлення №{{ code }} не знайдено. Перевірте номер у повідомленні покупця: у ньому 6 цифр.</span></p>{% endif %}
+  </form>
+</section>

@@ -24,7 +24,9 @@ from .forms import CheckoutForm, TrackForm
 from .models import Order, OrderSettings, Payment
 from .payments import card_payments_enabled, card_provider
 from .payments.liqpay import LiqPayError, LiqPayProvider
-from .services import CheckoutError, DuplicateOrder, change_status, delivery_cost_for, place_order
+from .services import (
+    ActionError, CheckoutError, DuplicateOrder, change_status, delivery_cost_for, place_order, record_payment,
+)
 
 logger = logging.getLogger("brickhub")
 
@@ -166,7 +168,11 @@ def liqpay_callback(request):
         payment.status = "success"
         payment.save()
         if order.payment_status != "paid":
-            change_status(order, Order.STATUS_PAID, note="Оплату отримано через LiqPay")
+            note = "Оплату отримано через LiqPay"
+            try:
+                change_status(order, Order.STATUS_PAID, note=note)
+            except ActionError as exc:  # paid for goods sold in the meantime: keep the payment, the shop decides
+                record_payment(order, f"{note}. {exc}", visible=False)
     elif status in ("failure", "error"):
         payment.status = "failure"
         payment.save()

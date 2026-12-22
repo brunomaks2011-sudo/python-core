@@ -4,17 +4,34 @@
 {% block actions %}<a class="btn" href="{% url 'panel:order_packing' order.pk %}" target="_blank"><svg class="ic"><use href="#i-printer"/></svg>Пакувальний лист</a><a class="btn btn-ghost" href="{% url 'panel:orders' %}">До списку</a>{% endblock %}
 {% block content %}
 <section class="order-actions pcard" aria-label="Дії із замовленням">
+  {% if missing %}
+    <div class="oa-next is-short">
+      <h2>На складі не вистачає товарів</h2>
+      <ul>{% for line in missing %}<li>{{ line }}</li>{% endfor %}</ul>
+      <p>Прийняти замовлення зараз не можна. Оновіть залишок, якщо товар є, або напишіть покупцю і скасуйте замовлення.</p>
+    </div>
+  {% elif order.status == "new" %}
+    <div class="oa-next">
+      <h2>Покупець ще не написав</h2>
+      <p>Товари не відкладено, у статистику замовлення не потрапляє. Коли покупець напише, прийміть замовлення: товари відкладуться для нього.</p>
+    </div>
+  {% elif order.is_open and not order.is_paid %}
+    <div class="oa-next">
+      <h2>Чекаємо на оплату {{ order.total|uah }}</h2>
+      <p>Товари відкладено для покупця. Напишіть йому, як оплатити, і підтвердьте оплату, коли гроші надійдуть.</p>
+    </div>
+  {% endif %}
   <div class="oa-state">
     <span>Оформлено <b>{{ order.created_at|date:"j.m.Y H:i" }}</b></span>
-    {% if order.status_changed_at %}<span>Статус змінено <b>{{ order.status_changed_at|date:"j.m.Y H:i" }}</b></span>{% endif %}
-    <span>{% if order.is_paid %}<b class="paid-yes">Оплачено{% if order.paid_at %} {{ order.paid_at|date:"j.m.Y H:i" }}{% endif %}</b>{% elif order.status == "cancelled" or order.status == "returned" %}Оплата: —{% else %}<b class="paid-no">Оплату ще не підтверджено</b>{% endif %}</span>
+    {% if order.status != "new" and order.status_changed_at %}<span>Статус змінено <b>{{ order.status_changed_at|date:"j.m.Y H:i" }}</b></span>{% endif %}
+    {% if order.is_paid %}<span><b class="paid-yes">Оплачено{% if order.paid_at %} {{ order.paid_at|date:"j.m.Y H:i" }}{% endif %}</b></span>{% elif order.is_accepted %}<span><b class="paid-no">Оплату ще не підтверджено</b></span>{% endif %}
   </div>
   {% if actions %}
-    <div class="oa-buttons">
+    <div class="oa-buttons{% if not order.is_paid %} is-unpaid{% endif %}">
       {% for code, label in actions %}
-        <form method="post"{% if code == "pay" %} data-confirm="Підтвердити оплату {{ order.total|uah }} за замовлення #{{ order.number }}? Натискайте, лише коли гроші вже надійшли."{% elif code == "cancel" %} data-confirm="Скасувати замовлення #{{ order.number }}? Товари повернуться на склад, а покупець побачить статус «Скасоване»."{% elif code == "ship" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно позначити замовлення як відправлене?"{% elif code == "complete" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно завершити замовлення?"{% endif %}>{% csrf_token %}
+        <form method="post"{% if code == "pay" %} data-confirm="Підтвердити оплату {{ order.total|uah }} за замовлення #{{ order.number }}? Натискайте, лише коли гроші вже надійшли."{% elif code == "cancel" %} data-confirm="Скасувати замовлення #{{ order.number }}? {% if order.is_accepted %}Товари повернуться на склад, а покупець{% else %}Покупець{% endif %} побачить статус «Скасоване»."{% elif code == "ship" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно позначити замовлення як відправлене?"{% elif code == "complete" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно завершити замовлення?"{% endif %}>{% csrf_token %}
           <input type="hidden" name="form" value="action"><input type="hidden" name="action" value="{{ code }}">
-          <button class="btn oa-{{ code }}" type="submit">{% if code == "pay" %}<svg class="ic"><use href="#i-check"/></svg>{% elif code == "ship" %}<svg class="ic"><use href="#i-truck"/></svg>{% elif code == "assemble" %}<svg class="ic"><use href="#i-box"/></svg>{% elif code == "complete" %}<svg class="ic"><use href="#i-shield"/></svg>{% else %}<svg class="ic"><use href="#i-x"/></svg>{% endif %}{% if code == "ship" %}Позначити відправленим{% elif code == "complete" %}Завершити замовлення{% elif code == "cancel" %}Скасувати замовлення{% elif code == "assemble" %}Почати збирати{% else %}{{ label }}{% endif %}</button>
+          <button class="btn oa-{{ code }}" type="submit">{% if code == "pay" or code == "accept" %}<svg class="ic"><use href="#i-check"/></svg>{% elif code == "ship" %}<svg class="ic"><use href="#i-truck"/></svg>{% elif code == "assemble" %}<svg class="ic"><use href="#i-box"/></svg>{% elif code == "complete" %}<svg class="ic"><use href="#i-shield"/></svg>{% else %}<svg class="ic"><use href="#i-x"/></svg>{% endif %}{% if code == "ship" %}Позначити відправленим{% elif code == "complete" %}Завершити замовлення{% elif code == "cancel" %}Скасувати замовлення{% elif code == "assemble" %}Почати збирати{% else %}{{ label }}{% endif %}</button>
         </form>
       {% endfor %}
     </div>
@@ -72,7 +89,7 @@
         <dt>Підтверджено</dt><dd>{% if order.paid_at %}{{ order.paid_at|date:"j.m.Y H:i" }}{% else %}<span class="muted">ще ні</span>{% endif %}</dd>
         <dt>Спосіб</dt><dd>{{ order.get_payment_method_display }}</dd>
       </dl>
-      {% if order.is_telegram_payment and not order.is_paid %}<p class="muted" style="font-size:12px;margin:12px 0 0">Покупець напише в Telegram{% if place.telegram %} @{{ place.telegram }}{% endif %}: «{{ order.payment_message }}»</p>{% endif %}
+      {% if order.is_telegram_payment and order.status == "new" %}<p class="muted" style="font-size:12px;margin:12px 0 0">Покупець напише в Telegram{% if place.telegram %} @{{ place.telegram }}{% endif %}: «{{ order.payment_message }}»</p>{% endif %}
     </section>
     <section class="pcard">
       <h2>Покупець</h2>
@@ -115,7 +132,7 @@
         <div class="field">{{ status_form.note }}</div>
         <label class="check">{{ status_form.notify }}<span>{{ status_form.notify.label }}</span></label>
         <button class="btn btn-dark btn-block" type="submit">Оновити статус</button>
-        <p class="muted" style="font-size:12px;margin:0">Скасування або повернення автоматично повертає товари на склад.</p>
+        <p class="muted" style="font-size:12px;margin:0">Статуси «Нове», «Скасоване» і «Повернення» повертають товари на склад, решта відкладають їх для покупця.</p>
       </form>
     </details>
   </div>

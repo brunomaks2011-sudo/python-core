@@ -35,6 +35,7 @@
 .pcard + .pcard { margin-top: 16px; }
 .pcard h2 { font-size: 16px; font-family: var(--font); font-weight: 700; letter-spacing: 0; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pgrid { display: grid; gap: 16px; }
+.pgrid > .pcard + .pcard { margin-top: 0; }
 .pgrid.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pgrid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pgrid.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -152,35 +153,58 @@
 
 /* ---------- orders ---------- */
 .nav-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--lego-yellow); color: #111; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
-.order-search { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 6px 6px 6px 16px; border-radius: 16px; background: #fff; border: 1.5px solid var(--line); transition: border-color 150ms ease, box-shadow 150ms ease; }
+/* the yellow plate the buyer gets the number on (.order-no), here with a field: this is where that number goes */
+.order-code { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); align-items: center; gap: 16px 32px; margin-bottom: 16px; padding: 20px 22px 24px; border-radius: 22px; background: var(--lego-yellow); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .12); color: var(--ink); }
+.order-code h2 { font-size: 20px; margin: 0 0 6px; }
+.order-code .oc-text p { margin: 0; max-width: 46ch; font-size: 14px; line-height: 1.45; color: #3a3000; }
+.order-code form { display: flex; flex-wrap: wrap; gap: 10px; }
+.oc-field { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: 6px; height: 60px; padding: 0 16px; border-radius: 16px; background: #fff; border: 2px solid transparent; cursor: text; transition: border-color 150ms ease, box-shadow 150ms ease; }
+.oc-field b, .oc-field input { font-size: 28px; font-weight: 800; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.oc-field b { color: var(--muted); }
+.oc-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); outline: none; }
+.oc-field input::placeholder { color: #c3c6cc; }
+.oc-field:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(10, 99, 201, .3); }
+.oc-field.is-error { border-color: var(--red-600); }
+.order-code .btn { height: 60px; padding: 0 26px; border-radius: 16px; font-size: 16px; }
+.oc-error { flex-basis: 100%; display: flex; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 12px; background: #fff; color: var(--red-600); font-size: 14px; font-weight: 600; line-height: 1.4; }
+.oc-error .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.order-search { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 4px 4px 4px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line); transition: border-color 150ms ease, box-shadow 150ms ease; }
 .order-search:focus-within { border-color: var(--primary); box-shadow: var(--focus-ring); }
-.order-search .ic { width: 22px; height: 22px; color: var(--muted); flex: none; }
-.order-search input { flex: 1; min-width: 0; height: 48px; border: 0; background: transparent; font-size: 17px; outline: none; }
-.order-search .btn { height: 48px; padding: 0 22px; }
+.order-search .ic { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.order-search input { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; font-size: 15px; outline: none; }
+.order-search .btn { height: 40px; padding: 0 18px; border-radius: 11px; }
 .order-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; padding-bottom: 2px; }
 .order-tabs::-webkit-scrollbar { display: none; }
 .order-tabs a { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--ink-2); white-space: nowrap; transition: background-color 150ms ease, border-color 150ms ease; }
 .order-tabs a span { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); display: inline-grid; place-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .order-tabs a.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
 .order-tabs a.is-active span { background: rgba(255, 255, 255, .22); }
-.order-tabs a.has-new span { background: var(--lego-yellow); color: #111; }
+.tab-hint { margin: 0 0 12px; max-width: 78ch; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
 .order-dates { margin-bottom: 14px; font-size: 14px; }
 .order-dates summary { cursor: pointer; color: var(--muted); font-weight: 500; width: max-content; }
 .order-dates .pfilters { margin: 10px 0 0; }
-.orders-list tr.is-new td { background: #fffbea; }
+/* nobody has written about these yet: quieter than the orders the shop works on */
+.orders-list tr.is-new td { background: #fafbfc; color: var(--muted); }
+.orders-list tr.is-new b { font-weight: 600; }
 .order-link { font-weight: 700; color: var(--primary); font-size: 15px; }
-.new-dot { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--lego-yellow); color: #111; font-size: 11px; font-weight: 700; vertical-align: 1px; }
 .paid-yes { color: #0e6b30; }
 .paid-no { color: #7a4b00; font-weight: 600; }
 .order-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+.oa-next { flex-basis: 100%; }
+.oa-next h2 { display: block; font-size: 20px; margin-bottom: 4px; }
+.oa-next p { margin: 0; max-width: 76ch; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.oa-next ul { margin: 0 0 8px; padding-left: 20px; font-size: 15px; font-weight: 600; line-height: 1.6; }
+.oa-next.is-short h2 { color: var(--red-600); }
 .oa-state { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; color: var(--muted); }
 .oa-state b { color: var(--ink); font-weight: 600; }
 .oa-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .oa-buttons form { margin: 0; }
 .oa-buttons .btn { height: 48px; padding: 0 18px; font-size: 15px; }
 .oa-buttons .oa-pay { --btn-bg: var(--ok); --btn-fg: #fff; --btn-hover: #0e6b30; height: 52px; padding: 0 24px; font-size: 16px; }
-.oa-buttons .oa-ship, .oa-buttons .oa-complete { --btn-bg: var(--primary); --btn-fg: #fff; --btn-hover: var(--primary-hover); }
+.oa-buttons .oa-accept, .oa-buttons .oa-ship, .oa-buttons .oa-complete { --btn-bg: var(--primary); --btn-fg: #fff; --btn-hover: var(--primary-hover); }
 .oa-buttons .oa-assemble { --btn-bg: #efe9fb; --btn-fg: #5a35b0; --btn-hover: #e3d9f7; }
+/* until the money comes the only strong button is the one that confirms it */
+.oa-buttons.is-unpaid :is(.oa-assemble, .oa-ship, .oa-complete) { --btn-bg: var(--surface-2); --btn-fg: var(--ink); --btn-hover: var(--line); }
 .oa-buttons .oa-cancel { --btn-bg: #fff; --btn-fg: var(--red-600); --btn-bd: #f3c2c4; --btn-hover: var(--red-50); }
 .oitems { list-style: none; margin: 0; padding: 0; }
 .oitems li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-2); font-size: 14px; }
@@ -197,6 +221,8 @@
 .other-status summary::-webkit-details-marker { display: none; }
 .how-list { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 10px; font-size: 14px; }
 @media (max-width: 860px) {
+  .order-code { grid-template-columns: minmax(0, 1fr); padding: 18px 16px 22px; }
+  .order-code .btn { flex: 1 1 100%; }
   .order-search input { font-size: 16px; }
   .oa-buttons { width: 100%; }
   .oa-buttons form { flex: 1 1 calc(50% - 8px); }

@@ -6,6 +6,7 @@ import json
 import time
 from datetime import timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -30,7 +31,9 @@ from catalog.item_info import element_for, known_part, lego_numbers, new_minifig
 from catalog.images import photos_to_process, remove_photo_background, restore_photo_background
 from catalog.notifications import notify_back_in_stock
 from orders.models import Order, OrderItem, OrderSettings
-from orders.services import ACTIONS, ActionError, allowed_actions, apply_action, change_status
+from orders.services import (
+    ACTIONS, ActionError, accept_order, allowed_actions, apply_action, change_status, missing_goods,
+)
 
 from . import forms as pf
 from .owners import owner_people, sales_by_owner, split_order
@@ -38,7 +41,6 @@ from .importers import ImportFileError, TEMPLATES, export_rows, read_table, run_
 
 staff_required = user_passes_test(lambda u: u.is_active and u.is_staff, login_url="accounts:login")
 superuser_required = user_passes_test(lambda u: u.is_active and u.is_superuser, login_url="accounts:login")
-REVENUE_STATUSES = [s for s, _ in Order.STATUSES if s not in (Order.STATUS_CANCELLED, Order.STATUS_RETURNED)]
 
 
 def _page(request, qs, per=50):
@@ -52,7 +54,7 @@ def _page(request, qs, per=50):
 def dashboard(request):
     now = timezone.now()
     today = timezone.localdate()
-    orders = Order.objects.filter(status__in=REVENUE_STATUSES)
+    orders = Order.objects.filter(status__in=Order.ACCEPTED_STATUSES)
 
     def window(days):
         since = now - timedelta(days=days)
@@ -71,11 +73,12 @@ def dashboard(request):
         r = by_day.get(d, {"total": Decimal("0"), "n": 0})
         days.append({"date": d, "total": r["total"] or Decimal("0"), "n": r["n"],
                      "pct": float((r["total"] or 0) / peak * 100) if peak else 0})
-    status_counts = dict(Order.objects.values_list("status").annotate(n=Count("id")))
-    max_n = max(status_counts.values() or [1]) or 1
-    statuses = [{"code": c, "label": label, "n": status_counts.get(c, 0),
-                 "pct": round(status_counts.get(c, 0) / max_n * 100)} for c, label in Order.STATUSES]
-    top = (OrderItem.objects.filter(order__status__in=REVENUE_STATUSES, order__created_at__gte=now - timedelta(days=30))
+    stages = _order_tabs(Order.objects.all())[1:]
+    max_n = max(s["n"] for s in stages) or 1
+    for s in stages:
+        s["pct"] = round(s["n"] / max_n * 100)
+    top = (OrderItem.objects.filter(order__status__in=Order.ACCEPTED_STATUSES,
+                                    order__created_at__gte=now - timedelta(days=30))
            .values("sku", "title").annotate(qty=Sum("quantity"), revenue=Sum(F("unit_price") * F("quantity")))
            .order_by("-revenue")[:10])
     low_stock = (Product.objects.active().filter(inventory__quantity__lte=F("inventory__low_stock_threshold"))
@@ -86,14 +89,13 @@ def dashboard(request):
     User = get_user_model()
     ctx = {
         "owner_rows": _owner_rows(now),
-        "w1": window(1), "w7": window(7), "w30": window(30), "days": days, "statuses": statuses, "top": top,
+        "w1": window(1), "w7": window(7), "w30": window(30), "days": days, "stages": stages, "top": top,
         "low_stock": low_stock, "kinds": kinds, "stock_value": stock_value,
-        "recent_orders": Order.objects.order_by("-created_at")[:8],
+        "recent_orders": Order.objects.exclude(status=Order.STATUS_NEW).order_by("-created_at")[:8],
         "new_users": User.objects.filter(date_joined__gte=now - timedelta(days=30)).count(),
         "users_total": User.objects.count(),
         "pending_notifications": StockNotification.objects.filter(notified_at__isnull=True).count(),
         "pending_reviews": Review.objects.filter(is_published=False).count(),
-        "open_orders": Order.objects.filter(status__in=Order.OPEN_STATUSES).count(),
         "section": "dashboard",
     }
     return render(request, "panel/dashboard.html", ctx)
@@ -621,17 +623,44 @@ def catalog_lookup(request):
 # Orders
 # ---------------------------------------------------------------------------
 # what the order tabs show: the shop's stages, not every stored status
+_WAITING = Q(status__in=[Order.STATUS_AWAITING_PAYMENT, Order.STATUS_CONFIRMED])
+# (key, label, orders, status whose colour the label takes). «Нові» have a number, but nobody has written about them.
 ORDER_TABS = [
-    ("", "Усі", Q()),
-    ("new", "Нові", Q(viewed_at__isnull=True)),
-    ("awaiting", "Очікують оплату", Q(status__in=[Order.STATUS_NEW, Order.STATUS_AWAITING_PAYMENT,
-                                                 Order.STATUS_CONFIRMED]) & ~Q(payment_status="paid")),
+    ("", "Усі", Q(), ""),
+    ("new", "Нові", Q(status=Order.STATUS_NEW), Order.STATUS_NEW),
+    ("awaiting", "Очікують оплату", _WAITING & ~Q(payment_status="paid"), Order.STATUS_AWAITING_PAYMENT),
     ("paid", "Оплачені", Q(status__in=[Order.STATUS_PAID, Order.STATUS_ASSEMBLING]) |
-     (Q(status__in=[Order.STATUS_NEW, Order.STATUS_CONFIRMED]) & Q(payment_status="paid"))),
-    ("shipped", "Відправлені", Q(status__in=[Order.STATUS_SHIPPED, Order.STATUS_DELIVERED])),
-    ("completed", "Завершені", Q(status=Order.STATUS_COMPLETED)),
-    ("cancelled", "Скасовані", Q(status__in=[Order.STATUS_CANCELLED, Order.STATUS_RETURNED])),
+     (_WAITING & Q(payment_status="paid")), Order.STATUS_PAID),
+    ("shipped", "Відправлені", Q(status__in=[Order.STATUS_SHIPPED, Order.STATUS_DELIVERED]), Order.STATUS_SHIPPED),
+    ("completed", "Завершені", Q(status=Order.STATUS_COMPLETED), Order.STATUS_COMPLETED),
+    ("cancelled", "Скасовані", Q(status__in=[Order.STATUS_CANCELLED, Order.STATUS_RETURNED]),
+     Order.STATUS_CANCELLED),
 ]
+
+
+def _order_tabs(orders) -> list[dict]:
+    counts = orders.aggregate(**{key or "all": Count("id", filter=cond) for key, _, cond, _ in ORDER_TABS})
+    return [{"key": key, "label": label, "status": status, "n": counts[key or "all"]}
+            for key, label, _, status in ORDER_TABS]
+
+
+@staff_required
+@require_POST
+def order_code(request):
+    """The buyer has written and gave the number of the order: accept it, if it is new, and open it."""
+    number = Order.clean_number(request.POST.get("code", ""))
+    order = Order.objects.filter(number__iexact=number).first() if number else None
+    if order is None:
+        return redirect(f"{reverse('panel:orders')}?{urlencode({'code': number[:20]})}")
+    try:
+        if accept_order(order, by=request.user):
+            messages.success(request, f"Замовлення №{order.number} прийнято, товари відкладено")
+        elif order.status == Order.STATUS_CANCELLED:
+            messages.warning(request, f"Замовлення №{order.number} скасоване. Щоб прийняти його знову, поставте "
+                                      "внизу сторінки статус «Очікує оплату»")
+    except ActionError:
+        messages.error(request, f"Замовлення №{order.number} не прийнято: на складі не вистачає товарів")
+    return redirect("panel:order_detail", pk=order.pk)
 
 
 @staff_required
@@ -643,8 +672,9 @@ def order_list(request):
         exact = Order.objects.filter(number__iexact=number).first()
         if exact:
             return redirect("panel:order_detail", pk=exact.pk)
+    code = Order.clean_number(request.GET.get("code", ""))  # typed into the field for the code, but not found
     tab = request.GET.get("tab", "")
-    tabs = dict((key, cond) for key, _, cond in ORDER_TABS)
+    tabs = {key: cond for key, _, cond, _ in ORDER_TABS}
     if tab not in tabs:
         tab = ""
     base = Order.objects.all()
@@ -660,13 +690,11 @@ def order_list(request):
         if len(digits) >= 5:
             found |= Q(phone__icontains=digits[-9:])
         base = base.filter(found)
-    counts = base.aggregate(**{key or "all": Count("id", filter=cond) for key, _, cond in ORDER_TABS})
     qs = base.filter(tabs[tab]).annotate(n_items=Sum("items__quantity")).order_by("-created_at")
     page = _page(request, qs, 40)
     return render(request, "panel/orders.html", {
         "page": page, "q": raw, "tab": tab, "date_from": date_from, "date_to": date_to, "section": "orders",
-        "tabs": [(key, label, counts[key or "all"]) for key, label, _ in ORDER_TABS],
-        "place": OrderSettings.get(),
+        "tabs": _order_tabs(base), "place": OrderSettings.get(), "code": code,
     })
 
 
@@ -674,9 +702,6 @@ def order_list(request):
 def order_detail(request, pk):
     order = get_object_or_404(Order.objects.prefetch_related("items__product__inventory", "items__product__images",
                                                              "events__created_by", "payments"), pk=pk)
-    if order.viewed_at is None:
-        # the first look by the shop: the order stops being «new»
-        Order.objects.filter(pk=order.pk, viewed_at__isnull=True).update(viewed_at=timezone.now())
     status_form = pf.OrderStatusForm(initial={"status": order.status})
     people = {p["pk"]: p for p in owner_people()}
     owner_totals = [{"person": people.get(key), "owner_id": key, **data} for key, data in split_order(order).items()]
@@ -689,17 +714,22 @@ def order_detail(request, pk):
             except ActionError as exc:
                 messages.error(request, str(exc))
             else:
-                done = {"pay": "Оплату підтверджено, замовлення оплачене", "assemble": "Замовлення збирається",
+                done = {"accept": "Замовлення прийнято, товари відкладено",
+                        "pay": "Оплату підтверджено, замовлення оплачене", "assemble": "Замовлення збирається",
                         "ship": "Позначено як відправлене", "complete": "Замовлення завершене",
-                        "cancel": "Замовлення скасоване, товари повернуто на склад"}
+                        "cancel": "Замовлення скасоване" + (", товари повернуто на склад" if order.is_accepted else "")}
                 messages.success(request, done.get(action, "Готово"))
             return redirect("panel:order_detail", pk=order.pk)
         if request.POST.get("form") == "status":
             status_form = pf.OrderStatusForm(request.POST)
             if status_form.is_valid():
-                change_status(order, status_form.cleaned_data["status"], note=status_form.cleaned_data["note"],
-                              by=request.user, notify=status_form.cleaned_data["notify"])
-                messages.success(request, "Статус оновлено")
+                try:
+                    change_status(order, status_form.cleaned_data["status"], note=status_form.cleaned_data["note"],
+                                  by=request.user, notify=status_form.cleaned_data["notify"])
+                except ActionError as exc:
+                    messages.error(request, f"Статус не змінено. {exc}")
+                else:
+                    messages.success(request, "Статус оновлено")
                 return redirect("panel:order_detail", pk=order.pk)
         else:
             meta_form = pf.OrderMetaForm(request.POST, instance=order)
@@ -708,15 +738,19 @@ def order_detail(request, pk):
                 order = meta_form.save(commit=False)
                 order.recalc()
                 order.save()
-                if order.tracking_number and not had_ttn and order.status in Order.OPEN_STATUSES:
-                    change_status(order, Order.STATUS_SHIPPED, note=f"ТТН {order.tracking_number}",
-                                  by=request.user)
                 messages.success(request, "Збережено")
+                if order.tracking_number and not had_ttn and order.status in Order.OPEN_STATUSES:
+                    try:
+                        change_status(order, Order.STATUS_SHIPPED, note=f"ТТН {order.tracking_number}",
+                                      by=request.user)
+                    except ActionError as exc:
+                        messages.error(request, f"Статус не змінено. {exc}")
                 return redirect("panel:order_detail", pk=order.pk)
+    missing = missing_goods(order) if order.status == Order.STATUS_NEW else []
     return render(request, "panel/order_detail.html", {
         "order": order, "status_form": status_form, "meta_form": meta_form, "section": "orders",
-        "owner_totals": owner_totals, "actions": [(a, ACTIONS[a]) for a in allowed_actions(order)],
-        "place": OrderSettings.get(),
+        "owner_totals": owner_totals, "missing": missing, "place": OrderSettings.get(),
+        "actions": [(a, ACTIONS[a]) for a in allowed_actions(order) if not (a == "accept" and missing)],
     })
 
 
@@ -745,7 +779,9 @@ def order_packing(request, pk):
 @staff_required
 def user_list(request):
     User = get_user_model()
-    qs = User.objects.annotate(n_orders=Count("orders"), spent=Sum("orders__total")).order_by("-date_joined")
+    bought = Q(orders__status__in=Order.ACCEPTED_STATUSES)
+    qs = User.objects.annotate(n_orders=Count("orders", filter=bought),
+                               spent=Sum("orders__total", filter=bought)).order_by("-date_joined")
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(email__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q) |

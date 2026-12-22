@@ -33,7 +33,7 @@ def send_new_order_emails(order_id: int):
     from .models import OrderSettings
 
     ctx = {"order": order, "link": link, "shop": settings.SHOP, "place": OrderSettings.get()}
-    _send(f"Замовлення {order.number} прийнято — {settings.SHOP['NAME']}", "order_created", ctx, [order.email])
+    _send(f"Замовлення {order.number} оформлено — {settings.SHOP['NAME']}", "order_created", ctx, [order.email])
     admin_link = _site(reverse("panel:order_detail", args=[order.pk]))
     _send(f"Нове замовлення {order.number} на {order.total} ₴", "order_admin",
           {**ctx, "admin_link": admin_link}, settings.SHOP["ORDER_NOTIFY_EMAILS"])
@@ -45,5 +45,5 @@ def send_status_email(order_id: int, event_id: int):
     order = Order.objects.get(pk=order_id)
     event = OrderStatusEvent.objects.get(pk=event_id)
     link = _site(reverse("orders:success", args=[order.number]) + f"?t={order.access_token}")
-    _send(f"Замовлення {order.number}: {order.get_status_display().lower()}", "order_status",
+    _send(f"Замовлення {order.number}: {order.buyer_status_label.lower()}", "order_status",
           {"order": order, "event": event, "link": link, "shop": settings.SHOP}, [order.email])

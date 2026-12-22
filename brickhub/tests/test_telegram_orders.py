@@ -10,7 +10,7 @@ from django.urls import reverse
 from accounts.models import User
 from catalog.models import Inventory
 from orders.models import Order, OrderNumber, OrderSettings
-from orders.services import ActionError, apply_action
+from orders.services import ActionError, accept_order, apply_action
 
 from .factories import base_catalog, part_product, set_product
 
@@ -47,11 +47,11 @@ class TelegramOrderTests(TestCase):
         return Order.objects.latest("pk"), r
 
     # ----- the buyer --------------------------------------------------------------------------------------
-    def test_order_is_saved_waiting_for_payment_with_a_short_number(self):
+    def test_order_is_saved_with_a_short_number_and_waits_for_the_buyer_to_write(self):
         order, _ = self.place(comment="Подзвоніть перед відправкою")
         self.assertRegex(order.number, r"^\d{6}$")
         self.assertTrue(OrderNumber.objects.filter(number=order.number).exists())
-        self.assertEqual(order.status, Order.STATUS_AWAITING_PAYMENT)
+        self.assertEqual((order.status, order.buyer_status), (Order.STATUS_NEW, Order.STATUS_AWAITING_PAYMENT))
         self.assertEqual(order.payment_status, "pending")
         self.assertEqual(order.payment_method, Order.PAYMENT_TELEGRAM)
         self.assertEqual((order.first_name, order.last_name, order.phone), ("Іван", "Петренко", "+380671234567"))
@@ -61,8 +61,7 @@ class TelegramOrderTests(TestCase):
         self.assertEqual(sorted(order.items.values_list("quantity", "unit_price")),
                          [(1, Decimal("8999.00")), (10, Decimal("6.00"))])
         self.assertIsNotNone(order.status_changed_at)
-        self.assertIsNone(order.viewed_at)  # new for the shop
-        self.assertEqual(Inventory.objects.get(product=self.xwing).quantity, 1)  # reserved
+        self.assertEqual(Inventory.objects.get(product=self.xwing).quantity, 2)  # not put aside yet
 
     def test_success_page_sends_the_buyer_to_telegram(self):
         order, r = self.place()
@@ -100,7 +99,7 @@ class TelegramOrderTests(TestCase):
         second = self.checkout(checkout_token=token)
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(first["Location"], second["Location"])
-        self.assertEqual(Inventory.objects.get(product=self.part).quantity, 47)
+        self.assertEqual(Order.objects.get().items.get().quantity, 3)
 
     def test_checkout_page_hands_out_a_token_and_no_payment_choice(self):
         self.add(self.part, 1)
@@ -155,7 +154,7 @@ class TelegramOrderTests(TestCase):
         self.client.force_login(self.buyer)
         self.client.post(detail, {"form": "action", "action": "pay"})
         order.refresh_from_db()
-        self.assertEqual((order.status, order.payment_status), (Order.STATUS_AWAITING_PAYMENT, "pending"))
+        self.assertEqual((order.status, order.payment_status), (Order.STATUS_NEW, "pending"))
 
     # ----- the administrator ----------------------------------------------------------------------------
     def test_admin_finds_an_order_by_the_number_from_telegram(self):
@@ -172,13 +171,14 @@ class TelegramOrderTests(TestCase):
         self.client.force_login(self.staff)
         html = self.client.get(reverse("panel:orders")).content.decode()
         self.assertRegex(html, r"Нові<span>1</span>")
-        self.assertRegex(html, r"Очікують оплату<span>1</span>")
-        self.assertIn("нове", html)
-        self.client.get(reverse("panel:order_detail", args=[order.pk]))  # opening it makes it seen
-        order.refresh_from_db()
-        self.assertIsNotNone(order.viewed_at)
+        self.assertRegex(html, r"Очікують оплату<span>0</span>")
+        self.assertIn("ще не написав", html)
+        self.client.get(reverse("panel:order_detail", args=[order.pk]))  # looking at an order changes nothing
+        self.assertContains(self.client.get(reverse("panel:orders"), {"tab": "new"}), f"#{order.number}</a>")
+        accept_order(order, by=self.staff)
         html = self.client.get(reverse("panel:orders"), {"tab": "new"}).content.decode()
         self.assertRegex(html, r"Нові<span>0</span>")
+        self.assertRegex(html, r"Очікують оплату<span>1</span>")
         self.assertNotIn(f"#{order.number}</a>", html)
 
     def test_admin_confirms_payment_then_ships_and_completes(self):
@@ -186,6 +186,11 @@ class TelegramOrderTests(TestCase):
         self.client.force_login(self.staff)
         detail = reverse("panel:order_detail", args=[order.pk])
         page = self.client.get(detail)
+        self.assertContains(page, "Покупець ще не написав")
+        self.assertNotContains(page, 'value="pay"')  # first the goods are put aside, then the money
+        self.client.post(detail, {"form": "action", "action": "accept"})
+        page = self.client.get(detail)
+        self.assertContains(page, "Чекаємо на оплату")
         self.assertContains(page, "Підтвердити оплату")
         self.assertContains(page, "Іван Петренко")
         self.assertContains(page, "Відділення №1")
@@ -203,7 +208,7 @@ class TelegramOrderTests(TestCase):
             order.refresh_from_db()
             self.assertEqual(order.status, status)
         self.assertEqual(order.paid_at, paid_at)
-        self.assertEqual(order.events.count(), 5)
+        self.assertEqual(order.events.count(), 6)
         # the buyer sees it paid
         self.assertContains(self.client.get(reverse("orders:success", args=[order.number]) +
                                             f"?t={order.access_token}"), "Оплату підтверджено")
@@ -212,6 +217,8 @@ class TelegramOrderTests(TestCase):
 
     def test_cancel_asks_first_and_gives_the_goods_back(self):
         order, _ = self.place()
+        accept_order(order)
+        self.assertEqual(Inventory.objects.get(product=self.xwing).quantity, 1)
         self.client.force_login(self.staff)
         detail = reverse("panel:order_detail", args=[order.pk])
         self.assertContains(self.client.get(detail), "Скасувати замовлення #")  # the confirmation text

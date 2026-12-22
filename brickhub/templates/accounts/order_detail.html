@@ -4,7 +4,7 @@
 {% if order.is_telegram_payment and not order.is_paid and order.status != "cancelled" and order.status != "returned" %}{% include "orders/_telegram_pay.html" %}{% endif %}
 <div class="panel-card" style="margin-bottom:16px">
   <div class="row" style="justify-content:space-between">
-    <span class="status s-{{ order.status }}">{{ order.get_status_display }}</span>
+    <span class="status s-{{ order.buyer_status }}">{{ order.buyer_status_label }}</span>
     <span class="muted">від {{ order.created_at|date:"j E Y, H:i" }}</span>
   </div>
   {% include "orders/_timeline.html" %}

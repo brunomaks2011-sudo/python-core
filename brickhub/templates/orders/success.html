@@ -27,7 +27,7 @@
     <dl class="done-facts">
       <div><dt>Покупець</dt><dd>{{ order.full_name }}<br><span class="muted">{{ order.phone }}</span></dd></div>
       <div><dt>Доставка</dt><dd>{{ order.get_delivery_method_display }}{% if order.delivery_summary %}<br><span class="muted">{{ order.delivery_summary }}</span>{% endif %}</dd></div>
-      <div><dt>Статус</dt><dd><span class="status s-{{ order.status }}">{{ order.get_status_display }}</span></dd></div>
+      <div><dt>Статус</dt><dd><span class="status s-{{ order.buyer_status }}">{{ order.buyer_status_label }}</span></dd></div>
       <div><dt>Оформлено</dt><dd>{{ order.created_at|date:"j.m.Y H:i" }}</dd></div>
       {% if order.tracking_number %}<div><dt>ТТН</dt><dd><a class="link" href="{{ order.tracking_url }}" target="_blank" rel="noopener">{{ order.tracking_number }}</a></dd></div>{% endif %}
       {% if order.comment %}<div class="wide"><dt>Коментар</dt><dd>{{ order.comment }}</dd></div>{% endif %}

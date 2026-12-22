@@ -20,7 +20,6 @@ from orders.models import Order, OrderItem
 
 # Distinct, readable label colours; the shop owner gets the first one.
 PALETTE = ["#2f6fcf", "#e8590c", "#7048e8", "#0ca678", "#d6336c", "#1098ad", "#f08c00", "#5c940d"]
-REVENUE_STATUSES = [s for s, _ in Order.STATUSES if s not in (Order.STATUS_CANCELLED, Order.STATUS_RETURNED)]
 CENT = Decimal("0.01")
 
 
@@ -80,7 +79,7 @@ def split_order(order) -> dict:
 
 def sales_by_owner(since=None) -> dict:
     """{owner pk or None: {"amount": Decimal, "qty": int, "orders": int}} over orders that count as sales."""
-    items = OrderItem.objects.filter(order__status__in=REVENUE_STATUSES)
+    items = OrderItem.objects.filter(order__status__in=Order.ACCEPTED_STATUSES)
     if since is not None:
         items = items.filter(order__created_at__gte=since)
     rows = list(items.annotate(who=Coalesce("owner_id", "product__owner_id", output_field=IntegerField()))

@@ -11,7 +11,7 @@
   </form>
   {% if order %}
     <div class="panel-card" style="margin-bottom:16px">
-      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Замовлення {{ order.number }}</h2><span class="status s-{{ order.status }}">{{ order.get_status_display }}</span></div>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Замовлення {{ order.number }}</h2><span class="status s-{{ order.buyer_status }}">{{ order.buyer_status_label }}</span></div>
       {% include "orders/_timeline.html" %}
       <table class="specs">
         <tr><th>Створено</th><td>{{ order.created_at|date:"j E Y, H:i" }}</td></tr>

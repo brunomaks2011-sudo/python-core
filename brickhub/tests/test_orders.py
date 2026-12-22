@@ -11,9 +11,9 @@ from django.urls import reverse
 from accounts.models import User
 from cart.models import PromoCode
 from catalog.models import Inventory
-from orders.models import Order, Payment
+from orders.models import Order, OrderItem, Payment
 from orders.payments.liqpay import LiqPayProvider
-from orders.services import change_status
+from orders.services import accept_order, change_status
 from orders.shipping import NovaPoshtaClient, tracking_url
 
 from .factories import base_catalog, part_product, set_product
@@ -43,7 +43,7 @@ class CheckoutTests(TestCase):
                              HTTP_X_REQUESTED_WITH="fetch")
         self.assertEqual(r.status_code, 400)
 
-    def test_order_flow_decrements_stock_and_sends_mail(self):
+    def test_order_flow_sends_mail_and_takes_the_goods_when_accepted(self):
         self.add(self.part, 10)
         self.add(self.xwing, 1)
         with self.captureOnCommitCallbacks(execute=True):
@@ -53,8 +53,11 @@ class CheckoutTests(TestCase):
         self.assertEqual(order.phone, "+380671234567")
         self.assertEqual(order.subtotal, Decimal("9059.00"))
         self.assertEqual(order.delivery_cost, Decimal("0"))  # above the free delivery threshold
-        self.assertEqual(order.status, Order.STATUS_AWAITING_PAYMENT)
+        self.assertEqual(order.status, Order.STATUS_NEW)
         self.assertEqual(order.payment_method, Order.PAYMENT_TELEGRAM)
+        self.assertEqual(Inventory.objects.get(product=self.part).quantity, 50)  # still on sale
+        self.assertEqual(Inventory.objects.get(product=self.xwing).quantity, 2)
+        accept_order(order)
         self.assertEqual(Inventory.objects.get(product=self.part).quantity, 40)
         self.assertEqual(Inventory.objects.get(product=self.xwing).quantity, 1)
         self.assertEqual(order.items.count(), 2)
@@ -67,6 +70,8 @@ class CheckoutTests(TestCase):
         self.add(self.part, 5)
         self.client.post(reverse("orders:checkout"), CHECKOUT)
         order = Order.objects.get()
+        accept_order(order)
+        self.assertEqual(Inventory.objects.get(product=self.part).quantity, 45)
         change_status(order, Order.STATUS_CANCELLED, note="test", notify=False)
         self.assertEqual(Inventory.objects.get(product=self.part).quantity, 50)
 
@@ -93,7 +98,7 @@ class CheckoutTests(TestCase):
                                                           status="paid"))
         order = Order.objects.get()
         self.assertEqual((order.payment_method, order.payment_status, order.status),
-                         (Order.PAYMENT_TELEGRAM, "pending", Order.STATUS_AWAITING_PAYMENT))
+                         (Order.PAYMENT_TELEGRAM, "pending", Order.STATUS_NEW))
 
     def test_ukrposhta_requires_postal_code(self):
         self.add(self.part, 1)
@@ -171,6 +176,21 @@ class LiqPayTests(TestCase):
         self.assertEqual(self.order.payment_status, "paid")
         self.assertEqual(self.order.status, Order.STATUS_PAID)
         self.assertEqual(Payment.objects.get(order=self.order).status, "success")
+
+    def test_payment_for_goods_sold_meanwhile_is_not_lost(self):
+        OrderItem.objects.create(order=self.order, product=self.part, title="Brick 2 x 4", unit_price=5, quantity=20)
+        Order.objects.filter(pk=self.order.pk).update(status=Order.STATUS_NEW)  # 20 ordered, 10 in stock
+        data, sig = self._sign({"order_id": self.order.number, "status": "success", "amount": "100.00",
+                                "currency": "UAH"})
+        r = self.client.post(reverse("orders:liqpay_callback"), {"data": data, "signature": sig})
+        self.assertEqual(r.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual((self.order.status, self.order.payment_status), (Order.STATUS_NEW, "paid"))
+        self.assertIsNotNone(self.order.paid_at)
+        self.assertEqual(Inventory.objects.get(product=self.part).quantity, 10)
+        event = self.order.events.get()
+        self.assertIn("потрібно 20, на складі 10", event.note)
+        self.assertFalse(event.is_customer_visible)
 
 
 class NovaPoshtaTests(TestCase):

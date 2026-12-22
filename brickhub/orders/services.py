@@ -23,6 +23,10 @@ class CheckoutError(Exception):
     pass
 
 
+class ActionError(Exception):
+    """The administrator's action can not be done now; the text tells why."""
+
+
 class DuplicateOrder(Exception):
     """The same checkout form was sent twice: the order from the first press already exists."""
 
@@ -42,11 +46,11 @@ def delivery_cost_for(total: Decimal, method: str):
 
 
 def place_order(request, cart, data: dict, user=None) -> Order:
-    """Turn the cart into an order that waits for payment through the administrator.
+    """Turn the cart into a «Нове» order: saved with its number, waiting for the buyer to write to the administrator.
 
-    Everything is checked again on the server: stock (locked rows), the promo code, the prices, which are
-    taken from the products, never from the form. The goods are reserved at once: an order that is never paid
-    gives them back when it is cancelled."""
+    Everything is checked again on the server: stock, the promo code, the prices, which are taken from the
+    products, never from the form. The goods stay on sale until the administrator accepts the order
+    (``change_status``): a buyer who got the number and changed their mind does not hold them."""
     from .models import OrderSettings
 
     email = data.get("email", "")
@@ -60,11 +64,9 @@ def place_order(request, cart, data: dict, user=None) -> Order:
     if not sellable:
         raise CheckoutError("Кошик порожній або товари закінчилися.")
     with transaction.atomic():
-        ids = [i.product_id for i in sellable]
-        locked = {inv.product_id: inv for inv in Inventory.objects.select_for_update().filter(product_id__in=ids)}
+        stock = _stock_rows(sellable)
         for item in sellable:
-            inv = locked.get(item.product_id)
-            if inv is None or inv.quantity < item.quantity:
+            if item.product_id not in stock or stock[item.product_id].quantity < item.quantity:
                 raise CheckoutError(
                     f"«{item.product.title}»: стільки немає в наявності. Оновіть кількість у кошику.")
         promo = summary.promo
@@ -83,7 +85,7 @@ def place_order(request, cart, data: dict, user=None) -> Order:
         now = timezone.now()
         order = Order(
             user=user if user and user.is_authenticated else None,
-            status=Order.STATUS_AWAITING_PAYMENT, status_changed_at=now,
+            status=Order.STATUS_NEW, status_changed_at=now,
             first_name=data["first_name"].strip(), last_name=data["last_name"].strip(), phone=data["phone"],
             email=email, delivery_method=method, city="" if pickup else data.get("city", "").strip(),
             city_ref="" if pickup else data.get("city_ref", ""),
@@ -113,18 +115,11 @@ def place_order(request, cart, data: dict, user=None) -> Order:
                                    number=p.official_number, color_name=p.color.display_name if p.color_id else "",
                                    condition=p.condition, unit_price=p.price, quantity=item.quantity,
                                    owner_id=p.owner_id))
-            inv = locked[p.pk]
-            inv.quantity -= item.quantity
-            inv.save(update_fields=["quantity", "updated_at"])
-            InventoryMovement.objects.create(inventory=inv, change=-item.quantity, quantity_after=inv.quantity,
-                                             reason="order", order=order, user=order.user)
-            Product.objects.filter(pk=p.pk).update(sold_count=F("sold_count") + item.quantity)
         OrderItem.objects.bulk_create(items)
         if promo:
             PromoCode.objects.filter(pk=promo.pk).update(used_count=F("used_count") + 1)
         OrderStatusEvent.objects.create(order=order, status=order.status, created_at=now,
-                                        note="Замовлення створено на сайті, чекає на оплату через адміністратора",
-                                        created_by=order.user)
+                                        note="Замовлення створено на сайті", created_by=order.user)
         cart.items.all().delete()
         cart.promo = None
         cart.save(update_fields=["promo"])
@@ -134,17 +129,73 @@ def place_order(request, cart, data: dict, user=None) -> Order:
     return order
 
 
+# ---------------------------------------------------------------------------
+# The goods of an order: out of stock while it is accepted, on the shelf otherwise
+# ---------------------------------------------------------------------------
+def _stock_rows(items, lock: bool = False) -> dict[int, Inventory]:
+    rows = Inventory.objects.filter(product_id__in=[i.product_id for i in items if i.product_id])
+    return {inv.product_id: inv for inv in (rows.select_for_update() if lock else rows)}
+
+
+def _missing(items, stock) -> list[str]:
+    left = {pk: inv.quantity for pk, inv in stock.items()}
+    out = []
+    for item in items:
+        have = left.get(item.product_id, 0)
+        if have < item.quantity:
+            out.append(f"«{item.title}»: потрібно {item.quantity}, на складі {have}")
+        else:
+            left[item.product_id] = have - item.quantity
+    return out
+
+
+def missing_goods(order: Order) -> list[str]:
+    """What the stock lacks to accept the order right now, one line per product."""
+    items = list(order.items.all())
+    return _missing(items, _stock_rows(items))
+
+
+def _move(inv: Inventory, change: int, reason: str, order: Order, by):
+    inv.quantity += change
+    inv.save(update_fields=["quantity", "updated_at"])
+    InventoryMovement.objects.create(inventory=inv, change=change, quantity_after=inv.quantity, reason=reason,
+                                     order=order, user=by)
+
+
+def _take_goods(order: Order, by):
+    items = list(order.items.all())
+    stock = _stock_rows(items, lock=True)
+    missing = _missing(items, stock)
+    if missing:
+        raise ActionError("Товарів не вистачає: " + "; ".join(missing))
+    for item in items:
+        _move(stock[item.product_id], -item.quantity, "order", order, by)
+        Product.objects.filter(pk=item.product_id).update(sold_count=F("sold_count") + item.quantity)
+
+
+def _return_goods(order: Order, by):
+    items = [i for i in order.items.all() if i.product_id]
+    stock = _stock_rows(items, lock=True)
+    for item in items:
+        inv = stock.get(item.product_id) or Inventory.objects.create(product_id=item.product_id)
+        _move(inv, item.quantity, "return" if order.status == Order.STATUS_RETURNED else "cancel", order, by)
+        Product.objects.filter(pk=item.product_id, sold_count__gte=item.quantity).update(
+            sold_count=F("sold_count") - item.quantity)
+
+
 def change_status(order: Order, status: str, note: str = "", by=None, notify: bool = True,
                   visible: bool = True) -> Order:
+    """Move an order to another status, and its goods with it.
+
+    They leave the stock when the order becomes accepted (``Order.ACCEPTED_STATUSES``) and come back when it is
+    cancelled, returned or put back to «Нове». When the stock is short, ActionError is raised and nothing changes."""
     if status not in dict(Order.STATUSES):
         raise ValueError(status)
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order.pk)
-        previous = order.status
+        previous, was_accepted = order.status, order.is_accepted
         if previous == status and not note:
             return order
-        restock = status in (Order.STATUS_CANCELLED, Order.STATUS_RETURNED) and previous not in (
-            Order.STATUS_CANCELLED, Order.STATUS_RETURNED)
         order.status = status
         now = timezone.now()
         if previous != status:
@@ -156,18 +207,10 @@ def change_status(order: Order, status: str, note: str = "", by=None, notify: bo
         if order.payment_status == "paid" and not order.paid_at:
             order.paid_at = now
         order.save(update_fields=["status", "payment_status", "status_changed_at", "paid_at", "updated_at"])
-        if restock:
-            for item in order.items.select_related("product"):
-                if not item.product_id:
-                    continue
-                inv = Inventory.objects.select_for_update().get_or_create(product_id=item.product_id)[0]
-                inv.quantity += item.quantity
-                inv.save()
-                InventoryMovement.objects.create(
-                    inventory=inv, change=item.quantity, quantity_after=inv.quantity,
-                    reason="cancel" if status == Order.STATUS_CANCELLED else "return", order=order, user=by)
-                Product.objects.filter(pk=item.product_id, sold_count__gte=item.quantity).update(
-                    sold_count=F("sold_count") - item.quantity)
+        if order.is_accepted and not was_accepted:
+            _take_goods(order, by)
+        elif was_accepted and not order.is_accepted:
+            _return_goods(order, by)
         event = OrderStatusEvent.objects.create(order=order, status=status, note=note, created_by=by,
                                                 is_customer_visible=visible, created_at=now)
         if notify and previous != status:
@@ -181,11 +224,8 @@ def change_status(order: Order, status: str, note: str = "", by=None, notify: bo
 # The administrator's buttons on an order. Only the panel calls these (staff only, POST with CSRF): a buyer has
 # no way to mark an order paid.
 # ---------------------------------------------------------------------------
-class ActionError(Exception):
-    pass
-
-
 ACTIONS = {
+    "accept": "Прийняти замовлення",
     "pay": "Підтвердити оплату",
     "assemble": "Збирається",
     "ship": "Відправлене",
@@ -196,6 +236,8 @@ ACTIONS = {
 
 def allowed_actions(order: Order) -> list[str]:
     status = order.status
+    if status == Order.STATUS_NEW:  # first the buyer writes and the goods are put aside, then the money
+        return ["accept", "cancel"]
     if status in Order.CLOSED_STATUSES:
         return []
     actions = []
@@ -209,6 +251,32 @@ def allowed_actions(order: Order) -> list[str]:
     return actions
 
 
+def accept_order(order: Order, by=None) -> bool:
+    """The buyer has written to the administrator: put the goods aside and wait for the money.
+
+    False when there was nothing to do, because the order had left «Нове» before. Goods sold to someone else in the
+    meantime raise ActionError and the order stays «Нове»."""
+    with transaction.atomic():
+        if Order.objects.select_for_update().get(pk=order.pk).status != Order.STATUS_NEW:
+            return False
+        # no letter: the buyer is in the chat with the administrator right now
+        change_status(order, Order.STATUS_AWAITING_PAYMENT, by=by, notify=False,
+                      note="Адміністратор прийняв замовлення, товари відкладено")
+    return True
+
+
+def record_payment(order: Order, note: str, by=None, visible: bool = True) -> Order:
+    """The money has come but the order stays where it is: packed already, or its goods are not in stock."""
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order.pk)
+        order.payment_status = "paid"
+        order.paid_at = timezone.now()
+        order.save(update_fields=["payment_status", "paid_at", "updated_at"])
+        OrderStatusEvent.objects.create(order=order, status=order.status, note=note, created_by=by,
+                                        is_customer_visible=visible)
+    return order
+
+
 def confirm_payment(order: Order, by=None) -> Order:
     """The administrator has the money: the order becomes paid, with the date of the confirmation."""
     if order.is_paid:
@@ -216,24 +284,25 @@ def confirm_payment(order: Order, by=None) -> Order:
     if order.status in Order.CLOSED_STATUSES:
         raise ActionError("Замовлення закрите — оплату підтвердити не можна")
     note = f"Оплату {order.total} ₴ підтвердив адміністратор"
-    if order.status in (Order.STATUS_NEW, Order.STATUS_AWAITING_PAYMENT, Order.STATUS_CONFIRMED):
+    if order.status in (Order.STATUS_AWAITING_PAYMENT, Order.STATUS_CONFIRMED):
         return change_status(order, Order.STATUS_PAID, note=note, by=by)
-    # already moving (packed or sent before the money came): the payment is recorded, the stage stays
-    with transaction.atomic():
-        locked = Order.objects.select_for_update().get(pk=order.pk)
-        locked.payment_status = "paid"
-        locked.paid_at = timezone.now()
-        locked.save(update_fields=["payment_status", "paid_at", "updated_at"])
-        OrderStatusEvent.objects.create(order=locked, status=locked.status, note=note, created_by=by)
-    return locked
+    return record_payment(order, note, by=by)
 
 
-def apply_action(order: Order, action: str, by=None) -> Order:
+@transaction.atomic
+def apply_action(order: Order, action: str, by=None) -> None:
+    # the page may be stale: the button was pressed twice, or the buyer has cancelled the order meanwhile
+    order = Order.objects.select_for_update().get(pk=order.pk)
     if action not in allowed_actions(order):
         raise ActionError("Цю дію зараз виконати не можна — оновіть сторінку")
-    if action == "pay":
-        return confirm_payment(order, by=by)
-    target = {"assemble": Order.STATUS_ASSEMBLING, "ship": Order.STATUS_SHIPPED,
-              "complete": Order.STATUS_COMPLETED, "cancel": Order.STATUS_CANCELLED}[action]
-    note = {"cancel": "Скасовано адміністратором, товари повернуто на склад"}.get(action, "")
-    return change_status(order, target, note=note, by=by)
+    if action == "accept":
+        accept_order(order, by=by)
+    elif action == "pay":
+        confirm_payment(order, by=by)
+    else:
+        target = {"assemble": Order.STATUS_ASSEMBLING, "ship": Order.STATUS_SHIPPED,
+                  "complete": Order.STATUS_COMPLETED, "cancel": Order.STATUS_CANCELLED}[action]
+        note = ""
+        if action == "cancel":
+            note = "Скасовано адміністратором" + (", товари повернуто на склад" if order.is_accepted else "")
+        change_status(order, target, note=note, by=by)

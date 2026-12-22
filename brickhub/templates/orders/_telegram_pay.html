@@ -1,9 +1,10 @@
 {% load shop_tags %}{# How the buyer pays: write to the administrator in Telegram. Needs `order` and `place`. #}
 <section class="tg-card" aria-labelledby="tg-title">
-  <h2 id="tg-title">Для завершення оформлення та оплати вашого замовлення необхідно написати адміністратору в Telegram</h2>
+  <h2 id="tg-title">{% if order.is_accepted %}Про оплату домовтеся з адміністратором у Telegram{% else %}Для завершення оформлення та оплати вашого замовлення необхідно написати адміністратору в Telegram{% endif %}</h2>
   <ol class="tg-steps">
-    <li><span>1</span>Напишіть адміністратору номер замовлення</li>
-    <li><span>2</span>Він підкаже, як оплатити {{ order.total|uah }}</li>
+    {% if order.is_accepted %}<li class="is-done"><span><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>Товари відкладено для вас</li>
+    {% else %}<li><span>1</span>Напишіть адміністратору номер замовлення, і він відкладе товари для вас</li>{% endif %}
+    <li><span>2</span>Адміністратор підкаже, як оплатити {{ order.total|uah }}</li>
     <li><span>3</span>Після оплати ми зберемо й відправимо замовлення</li>
   </ol>
   {% if place.telegram %}
