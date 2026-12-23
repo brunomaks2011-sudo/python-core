@@ -1,0 +1,9 @@
+{% load shop_tags %}{# Removes an order nobody has paid for (Order.can_delete). In the list it is a small bin: `filters` is the query string of the list, to come back to the same tab, search and page. #}
+<form method="post" action="{% url 'panel:order_delete' order.pk %}" data-confirm="Видалити замовлення #{{ order.number }} назавжди?&#10;&#10;{{ order.full_name }}, {{ order.total|uah }}.{% if order.is_accepted %} Товари повернуться на склад.{% endif %}">{% csrf_token %}
+  {% if in_list %}
+    {% if filters %}<input type="hidden" name="filters" value="{{ filters }}">{% endif %}
+    <button class="row-del" type="submit" title="Видалити" aria-label="Видалити замовлення #{{ order.number }}"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+  {% else %}
+    <button class="btn oa-delete" type="submit"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Видалити назавжди</button>
+  {% endif %}
+</form>

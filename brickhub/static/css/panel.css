@@ -187,6 +187,15 @@
 .orders-list tr.is-new td { background: #fafbfc; color: var(--muted); }
 .orders-list tr.is-new b { font-weight: 600; }
 .order-link { font-weight: 700; color: var(--primary); font-size: 15px; }
+/* the bin stays in sight when the table is wider than the screen and scrolls under it */
+.orders-list .col-del { position: sticky; right: 0; width: 56px; padding: 0 8px; }
+.orders-list td.col-del { background: var(--row-bg, #fff); }
+.orders-list thead, .orders-list tr.is-new { --row-bg: #fafbfc; }
+.col-del form { margin: 0; }
+.row-del { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.row-del .ic { width: 18px; height: 18px; }
+.row-del:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (hover: hover) and (pointer: fine) { .row-del:hover { background: var(--red-50); color: var(--red-600); } }
 .paid-yes { color: #0e6b30; }
 .paid-no { color: #7a4b00; font-weight: 600; }
 .order-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
@@ -206,6 +215,8 @@
 /* until the money comes the only strong button is the one that confirms it */
 .oa-buttons.is-unpaid :is(.oa-assemble, .oa-ship, .oa-complete) { --btn-bg: var(--surface-2); --btn-fg: var(--ink); --btn-hover: var(--line); }
 .oa-buttons .oa-cancel { --btn-bg: #fff; --btn-fg: var(--red-600); --btn-bd: #f3c2c4; --btn-hover: var(--red-50); }
+.oa-buttons .oa-delete { --btn-bg: transparent; --btn-fg: var(--muted); --btn-hover: var(--red-50); }
+@media (hover: hover) and (pointer: fine) { .oa-buttons .oa-delete:hover { --btn-fg: var(--red-600); } }
 .oitems { list-style: none; margin: 0; padding: 0; }
 .oitems li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-2); font-size: 14px; }
 .oitems li:last-child { border-bottom: 0; }
@@ -221,6 +232,8 @@
 .other-status summary::-webkit-details-marker { display: none; }
 .how-list { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 10px; font-size: 14px; }
 @media (max-width: 860px) {
+  .orders-list .col-del::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 12px; background: linear-gradient(90deg, transparent, var(--row-bg, #fff)); }
+  .row-del { width: 44px; height: 44px; }
   .order-code { grid-template-columns: minmax(0, 1fr); padding: 18px 16px 22px; }
   .order-code .btn { flex: 1 1 100%; }
   .order-search input { font-size: 16px; }

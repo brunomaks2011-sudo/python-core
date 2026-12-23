@@ -25,6 +25,7 @@ urlpatterns = [
     path("zamovlennia/nalashtuvannia/", views.order_settings, name="order_settings"),
     path("zamovlennia/<int:pk>/", views.order_detail, name="order_detail"),
     path("zamovlennia/<int:pk>/pakuvannia/", views.order_packing, name="order_packing"),
+    path("zamovlennia/<int:pk>/vydalyty/", views.order_delete, name="order_delete"),
     path("korystuvachi/", views.user_list, name="users"),
     path("korystuvachi/<int:pk>/", views.user_detail, name="user_detail"),
     path("vidguky/", views.review_list, name="reviews"),

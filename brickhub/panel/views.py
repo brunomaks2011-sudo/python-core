@@ -30,9 +30,9 @@ from catalog.media import catalogue_pictures
 from catalog.item_info import element_for, known_part, lego_numbers, new_minifig_info, new_part_info, new_set_info
 from catalog.images import photos_to_process, remove_photo_background, restore_photo_background
 from catalog.notifications import notify_back_in_stock
-from orders.models import Order, OrderItem, OrderSettings
+from orders.models import Order, OrderItem, OrderNumber, OrderSettings
 from orders.services import (
-    ACTIONS, ActionError, accept_order, allowed_actions, apply_action, change_status, missing_goods,
+    ACTIONS, ActionError, accept_order, allowed_actions, apply_action, change_status, delete_order, missing_goods,
 )
 
 from . import forms as pf
@@ -692,7 +692,27 @@ def order_list(request):
     return render(request, "panel/orders.html", {
         "page": page, "q": raw, "tab": tab, "date_from": date_from, "date_to": date_to, "section": "orders",
         "tabs": _order_tabs(base), "place": OrderSettings.get(), "code": code,
+        "code_deleted": bool(code) and OrderNumber.objects.filter(number__iexact=code).exists(),
     })
+
+
+@staff_required
+@require_POST
+def order_delete(request, pk):
+    """Remove an unpaid order and come back to the list as it was: its tab, search and page."""
+    try:
+        order = Order.objects.get(pk=pk)
+        had_goods = delete_order(order, by=request.user)
+    except Order.DoesNotExist:  # pressed twice, or another administrator was faster
+        messages.info(request, "Це замовлення вже видалено")
+    except ActionError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Замовлення №{order.number} видалено" +
+                         (", товари повернуто на склад" if had_goods else ""))
+    filters = QueryDict(request.POST.get("filters", ""), mutable=True)
+    filters.pop("code", None)  # a number that was not found: the message about it is not needed any more
+    return redirect(reverse("panel:orders") + (f"?{filters.urlencode()}" if filters else ""))
 
 
 @staff_required

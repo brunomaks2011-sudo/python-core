@@ -25,13 +25,15 @@
         <p>Підтвердьте її, коли гроші надійдуть: тоді сума потрапить у виручку.</p>
       {% endif %}
     </div>
+  {% elif not actions %}
+    <div class="oa-next"><p>Замовлення закрите. Змінити статус можна внизу сторінки, у блоці «Інший статус».</p></div>
   {% endif %}
   <div class="oa-state">
     <span>Оформлено <b>{{ order.created_at|date:"j.m.Y H:i" }}</b></span>
     {% if order.status != "new" and order.status_changed_at %}<span>Статус змінено <b>{{ order.status_changed_at|date:"j.m.Y H:i" }}</b></span>{% endif %}
     {% if order.is_paid %}<span><b class="paid-yes">Оплачено{% if order.paid_at %} {{ order.paid_at|date:"j.m.Y H:i" }}{% endif %}</b></span>{% endif %}
   </div>
-  {% if actions %}
+  {% if actions or order.can_delete %}
     <div class="oa-buttons{% if not order.is_paid %} is-unpaid{% endif %}">
       {% for code, label in actions %}
         <form method="post"{% if code == "pay" %} data-confirm="Підтвердити оплату {{ order.total|uah }} за замовлення #{{ order.number }}? Натискайте, лише коли гроші вже надійшли."{% elif code == "cancel" %} data-confirm="Скасувати замовлення #{{ order.number }}? {% if order.is_accepted %}Товари повернуться на склад, а покупець{% else %}Покупець{% endif %} побачить статус «Скасоване»."{% elif code == "ship" and not order.is_paid %} data-confirm="Оплату ще не підтверджено. Все одно позначити замовлення як відправлене?"{% elif code == "complete" and not order.is_paid %} data-confirm="Оплату ще не підтверджено, тому сума не потрапить у виручку. Все одно завершити замовлення?"{% endif %}>{% csrf_token %}
@@ -39,9 +41,8 @@
           <button class="btn oa-{{ code }}" type="submit">{% if code == "pay" or code == "accept" %}<svg class="ic"><use href="#i-check"/></svg>{% elif code == "ship" %}<svg class="ic"><use href="#i-truck"/></svg>{% elif code == "assemble" %}<svg class="ic"><use href="#i-box"/></svg>{% elif code == "complete" %}<svg class="ic"><use href="#i-shield"/></svg>{% else %}<svg class="ic"><use href="#i-x"/></svg>{% endif %}{% if code == "ship" %}Позначити відправленим{% elif code == "complete" %}Завершити замовлення{% elif code == "cancel" %}Скасувати замовлення{% elif code == "assemble" %}Почати збирати{% else %}{{ label }}{% endif %}</button>
         </form>
       {% endfor %}
+      {% if order.can_delete %}{% include "panel/_order_delete.html" %}{% endif %}
     </div>
-  {% else %}
-    <p class="muted" style="margin:0;font-size:14px">Замовлення закрите. Змінити статус можна внизу сторінки, у блоці «Інший статус».</p>
   {% endif %}
 </section>
 
@@ -137,7 +138,7 @@
         <div class="field">{{ status_form.note }}</div>
         <label class="check">{{ status_form.notify }}<span>{{ status_form.notify.label }}</span></label>
         <button class="btn btn-dark btn-block" type="submit">Оновити статус</button>
-        <p class="muted" style="font-size:12px;margin:0">Статуси «Нове», «Скасоване» і «Повернення» повертають товари на склад, решта відкладають їх для покупця.{% if order.is_paid and order.is_accepted %} Підтвердили оплату помилково? Оберіть «Очікує оплату»: сума зникне з виручки.{% endif %}</p>
+        <p class="muted" style="font-size:12px;margin:0">Статуси «Нове», «Скасоване» і «Повернення» повертають товари на склад, решта відкладають їх для покупця.{% if order.is_paid and order.is_accepted %} Підтвердили оплату помилково? Оберіть «Очікує оплату»: сума зникне з виручки, а замовлення можна буде видалити.{% endif %}</p>
       </form>
     </details>
   </div>

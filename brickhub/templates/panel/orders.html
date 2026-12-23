@@ -32,7 +32,7 @@
 </details>
 <div class="ptable-wrap">
   <table class="ptable orders-list">
-    <thead><tr><th>№</th><th>Оформлено</th><th>Покупець</th><th>Доставка</th><th>Статус</th><th>Оплата</th><th>Шт.</th><th>Сума</th></tr></thead>
+    <thead><tr><th>№</th><th>Оформлено</th><th>Покупець</th><th>Доставка</th><th>Статус</th><th>Оплата</th><th>Шт.</th><th>Сума</th><th class="col-del"><span class="sr-only">Видалити</span></th></tr></thead>
     <tbody>
     {% for o in page.object_list %}
       <tr{% if o.status == "new" %} class="is-new"{% endif %}>
@@ -44,8 +44,9 @@
         <td style="font-size:13px">{% if o.is_paid %}<b class="paid-yes">Оплачено</b>{% if o.paid_at %}<br><span class="muted">{{ o.paid_at|date:"j.m H:i" }}</span>{% endif %}{% elif o.is_accepted %}<span class="paid-no">Не оплачено</span>{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num">{{ o.n_items|default:0 }}</td>
         <td class="num"><b>{{ o.total|uah }}</b></td>
+        <td class="col-del">{% if o.can_delete %}{% include "panel/_order_delete.html" with order=o in_list=True filters=request.GET.urlencode %}{% endif %}</td>
       </tr>
-    {% empty %}<tr><td colspan="8" class="muted" style="padding:28px">{% if q %}За запитом «{{ q }}» замовлень немає.{% else %}Замовлень тут поки немає.{% endif %}</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="9" class="muted" style="padding:28px">{% if q %}За запитом «{{ q }}» замовлень немає.{% else %}Замовлень тут поки немає.{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
 </div>

@@ -312,3 +312,22 @@ def apply_action(order: Order, action: str, by=None) -> None:
         if action == "cancel":
             note = "Скасовано адміністратором" + (", товари повернуто на склад" if order.is_accepted else "")
         change_status(order, target, note=note, by=by)
+
+
+@transaction.atomic
+def delete_order(order: Order, by=None) -> bool:
+    """Remove an unpaid order as if it had never been placed. True when it had goods to give back to the stock.
+
+    Its number stays in ``OrderNumber``: another buyer never gets it, and the panel can say what became of it."""
+    order = Order.objects.select_for_update().get(pk=order.pk)  # the list may be older than the payment
+    if not order.can_delete:
+        raise ActionError(f"За замовлення №{order.number} уже надійшла оплата, тому видалити його не можна")
+    had_goods = order.is_accepted
+    if had_goods:
+        _return_goods(order, by)
+    if order.promo_code:
+        PromoCode.objects.filter(code=order.promo_code, used_count__gt=0).update(used_count=F("used_count") - 1)
+    # the stock journal outlives the order: without the number its lines would say nothing
+    InventoryMovement.objects.filter(order=order).update(note=f"№{order.number}, видалене")
+    order.delete()
+    return had_goods

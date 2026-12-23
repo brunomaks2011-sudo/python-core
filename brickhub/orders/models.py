@@ -232,6 +232,11 @@ class Order(models.Model):
         return self.status in {self.STATUS_NEW, self.STATUS_AWAITING_PAYMENT, self.STATUS_CONFIRMED}
 
     @property
+    def can_delete(self) -> bool:
+        """The administrator may remove an order no money has come for: a test one, or one the buyer gave up on."""
+        return self.payment_status not in ("paid", "refunded")
+
+    @property
     def items_count(self) -> int:
         return sum(i.quantity for i in self.items.all())
 

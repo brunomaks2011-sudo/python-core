@@ -179,7 +179,7 @@
           {% if movements %}
             <h2 style="margin-top:18px">Рух товару</h2>
             <table class="ptable" style="font-size:13px"><tbody>
-              {% for m in movements %}<tr><td class="muted">{{ m.created_at|date:"j.m H:i" }}</td><td>{{ m.get_reason_display }}{% if m.order %} {{ m.order.number }}{% endif %}</td><td class="num" style="color:{% if m.change > 0 %}var(--green){% else %}var(--red){% endif %}">{% if m.change > 0 %}+{% endif %}{{ m.change }}</td><td class="num">{{ m.quantity_after }}</td></tr>{% endfor %}
+              {% for m in movements %}<tr><td class="muted">{{ m.created_at|date:"j.m H:i" }}</td><td>{{ m.get_reason_display }}{% if m.order %} {{ m.order.number }}{% elif m.note %} {{ m.note }}{% endif %}</td><td class="num" style="color:{% if m.change > 0 %}var(--green){% else %}var(--red){% endif %}">{% if m.change > 0 %}+{% endif %}{{ m.change }}</td><td class="num">{{ m.quantity_after }}</td></tr>{% endfor %}
             </tbody></table>
           {% endif %}
           <button class="btn btn-ghost btn-block" style="margin-top:14px;color:var(--red)" type="submit" form="delete-form">Видалити товар</button>
