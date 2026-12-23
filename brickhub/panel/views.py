@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import user_passes_test
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Q, Sum
+from django.db.models import BooleanField, Count, ExpressionWrapper, F, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import Http404, HttpResponse, JsonResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -30,13 +30,14 @@ from catalog.media import catalogue_pictures
 from catalog.item_info import element_for, known_part, lego_numbers, new_minifig_info, new_part_info, new_set_info
 from catalog.images import photos_to_process, remove_photo_background, restore_photo_background
 from catalog.notifications import notify_back_in_stock
+from core.utils import plural_uk
 from orders.models import Order, OrderItem, OrderNumber, OrderSettings
 from orders.services import (
     ACTIONS, ActionError, accept_order, allowed_actions, apply_action, change_status, delete_order, missing_goods,
 )
 
 from . import forms as pf
-from .owners import owner_people, sales_by_owner, split_order
+from .owners import owner_people, sales_by_owner, seller_switches, split_order
 from .importers import ImportFileError, TEMPLATES, export_rows, read_table, run_import, template_xlsx
 
 staff_required = user_passes_test(lambda u: u.is_active and u.is_staff, login_url="accounts:login")
@@ -78,11 +79,12 @@ def dashboard(request):
     top = (OrderItem.objects.filter(order__in=Order.objects.sales(now - timedelta(days=30)))
            .values("sku", "title").annotate(qty=Sum("quantity"), revenue=Sum(F("unit_price") * F("quantity")))
            .order_by("-revenue")[:10])
-    low_stock = (Product.objects.active().filter(inventory__quantity__lte=F("inventory__low_stock_threshold"))
-                 | Product.objects.active().exclude(kind="part").filter(inventory__quantity__lte=2))
+    goods = Product.objects.filter(is_active=True)  # also of a seller whose goods are off the site for now
+    low_stock = (goods.filter(inventory__quantity__lte=F("inventory__low_stock_threshold"))
+                 | goods.exclude(kind="part").filter(inventory__quantity__lte=2))
     low_stock = low_stock.select_related("inventory").order_by("inventory__quantity")[:12]
-    kinds = dict(Product.objects.active().values_list("kind").annotate(n=Count("id")))
-    stock_value = Product.objects.active().aggregate(v=Sum(F("price") * F("inventory__quantity")))["v"] or 0
+    kinds = dict(goods.values_list("kind").annotate(n=Count("id")))
+    stock_value = goods.aggregate(v=Sum(F("price") * F("inventory__quantity")))["v"] or 0
     User = get_user_model()
     ctx = {
         "owner_rows": _owner_rows(now),
@@ -102,8 +104,8 @@ def _owner_rows(now) -> dict:
     """Sales and stock per owner of the goods for the dashboard."""
     periods = {"d1": sales_by_owner(now - timedelta(days=1)), "d7": sales_by_owner(now - timedelta(days=7)),
                "d30": sales_by_owner(now - timedelta(days=30)), "all": sales_by_owner()}
-    stock = {row["owner_id"]: row for row in Product.objects.active().order_by().values("owner_id").annotate(
-        value=Sum(F("price") * F("inventory__quantity")), n=Count("id"))}
+    stock = {row["owner_id"]: row for row in Product.objects.filter(is_active=True).order_by().values(
+        "owner_id").annotate(value=Sum(F("price") * F("inventory__quantity")), n=Count("id"))}
     zero = {"amount": Decimal("0"), "qty": 0, "orders": 0}
     people = owner_people()
     keys = [p["pk"] for p in people]
@@ -143,10 +145,10 @@ def _filter_products(qs, params):
     elif stock == "low":
         qs = qs.filter(inventory__quantity__gt=0, inventory__quantity__lte=3)
     status = params.get("status", "")
-    if status == "hidden":
-        qs = qs.filter(is_active=False)
+    if status == "hidden":  # hidden on its own or together with all goods of its seller
+        qs = qs.filter(Q(is_active=False) | Q(owner__goods_on_site=False))
     elif status == "active":
-        qs = qs.filter(is_active=True)
+        qs = qs.filter(Product.on_site_q())
     photo = params.get("photo", "")
     if photo == "none":  # nothing is shown on the site: no own photo and no BrickLink / LEGO picture
         qs = qs.filter(images__isnull=True, catalog_picture="none")
@@ -171,7 +173,7 @@ def _filter_products(qs, params):
 @staff_required
 def product_list(request):
     qs = Product.objects.select_related("inventory", "color", "part", "lego_set", "minifigure", "category",
-                                        "theme").prefetch_related("images")
+                                        "theme", "owner").prefetch_related("images")
     qs, f = _filter_products(qs, request.GET)
     q, kind, stock, status, photo, cat, owner = (
         f[k] for k in ("q", "kind", "stock", "status", "photo", "category", "owner"))
@@ -181,12 +183,14 @@ def product_list(request):
         order = "-updated_at"
     qs = qs.order_by(order)
     page = _page(request, qs, 50)
+    owners = owner_people()
     return render(request, "panel/products.html", {
         "page": page, "q": q, "kind": kind, "stock": stock, "status": status, "order": order, "category": cat,
         "photo": photo, "no_photo_count": Product.objects.filter(images__isnull=True, catalog_picture="none").count(),
         "unchecked_count": Product.objects.filter(images__isnull=True, catalog_picture="").count(),
         "category_groups": _category_groups(), "kinds": Product.KINDS, "section": "products",
-        "owner": owner, "owners": owner_people(), "no_owner_count": Product.objects.filter(owner__isnull=True).count(),
+        "owner": owner, "owners": owners, "no_owner_count": Product.objects.filter(owner__isnull=True).count(),
+        "sellers": seller_switches(owners),
         "photos_waiting": photos_to_process().count(),
         "total": page.paginator.count,
     })
@@ -201,6 +205,35 @@ def _category_groups() -> list[tuple[Category, list[tuple[Category, str]]]]:
         elif groups:
             groups[-1][1].append((cat, path.split(" › ", 1)[1]))
     return groups
+
+
+@staff_required
+@require_POST
+def owner_site(request, pk):
+    """The switch «Чиї товари бачать покупці»: all goods of one seller leave the public site or come back.
+
+    Only the seller's flag changes. The listings stay in the panel with everything in them, and one that is hidden
+    on its own does not appear when its seller is back."""
+    seller = next((p for p in owner_people() if p["pk"] == pk), None)
+    if seller is None:
+        raise Http404
+    show = request.POST.get("show") == "1"
+    get_user_model().objects.filter(pk=pk).update(goods_on_site=show)
+    n = Product.objects.filter(owner_id=pk, is_active=True).count()
+    goods = f"{n} {plural_uk(n, 'товар', 'товари', 'товарів')}"
+    if show:
+        messages.success(request, f"{seller['name']}: на сайті знову {goods}" if n else
+                         f"Товари продавця «{seller['name']}» показуватимуться на сайті")
+    else:
+        messages.success(request, f"{seller['name']}: з сайту приховано {goods}. У панелі вони залишилися" if n else
+                         f"Товари продавця «{seller['name']}» не показуватимуться на сайті")
+    if show:  # what came into stock while it was off the site: its subscribers have not been told yet
+        waiting = StockNotification.objects.filter(notified_at__isnull=True, product__owner_id=pk,
+                                                   product__inventory__quantity__gt=0)
+        sent = sum(notify_back_in_stock(product) for product in set(waiting.values_list("product_id", flat=True)))
+        if sent:
+            messages.info(request, f"Надіслано листів про надходження: {sent}")
+    return redirect(request.POST.get("next") or "panel:products")
 
 
 @staff_required
@@ -220,8 +253,15 @@ def product_bulk(request):
     if not ids:
         messages.error(request, "Оберіть товари")
     elif action == "activate":
-        n = qs.update(is_active=True)
-        messages.success(request, f"Показано на сайті: {n}")
+        # counted first: the filter behind qs may look at what the update changes
+        held = dict(qs.filter(owner__goods_on_site=False).order_by().values_list("owner_id").annotate(n=Count("id")))
+        n = qs.update(is_active=True) - sum(held.values())
+        if n or not held:
+            messages.success(request, f"Показано на сайті: {n}")
+        if held:
+            names = ", ".join(p["name"] for p in owner_people() if p["pk"] in held)
+            messages.warning(request, f"Ще не на сайті: {sum(held.values())}. Товари продавця приховано ({names}), "
+                                      f"їх повертає перемикач «Чиї товари бачать покупці»")
     elif action == "deactivate":
         n = qs.update(is_active=False)
         messages.success(request, f"Приховано: {n}")
@@ -248,16 +288,19 @@ def product_bulk(request):
             messages.success(request, f"Перенесено в «{cat}»: {n}")
     elif action == "set_owner":
         raw = request.POST.get("owner", "")
-        if raw == "none":
-            n = qs.update(owner=None)
-            messages.success(request, f"Власника знято: {n}")
+        person = get_user_model().objects.filter(pk=int(raw), is_staff=True).first() if raw.isdigit() else None
+        if raw != "none" and person is None:
+            messages.error(request, "Оберіть, чий це товар")
         else:
-            person = get_user_model().objects.filter(pk=int(raw), is_staff=True).first() if raw.isdigit() else None
-            if person is None:
-                messages.error(request, "Оберіть, чий це товар")
-            else:
-                n = qs.update(owner=person)
-                messages.success(request, f"Позначено як товар «{person.first_name or person.email}»: {n}")
+            shown = person is None or person.goods_on_site
+            back = qs.filter(is_active=True, owner__goods_on_site=False).count() if shown else 0
+            n = qs.update(owner=person)
+            messages.success(request, f"Позначено як товар «{person.first_name or person.email}»: {n}" if person else
+                             f"Власника знято: {n}")
+            if not shown:
+                messages.info(request, "Покупці їх не бачать: товари цього продавця приховано з сайту")
+            elif back:
+                messages.info(request, f"Тепер їх видно на сайті: {back}")
     elif action == "category_from_catalog":
         # each selected part goes to the category of its Design ID in the parts catalogue
         n = skipped = 0
@@ -325,8 +368,8 @@ def product_quick_update(request, pk):
 
 @staff_required
 def product_edit(request, pk=None):
-    product = get_object_or_404(Product.objects.select_related("inventory", "lego_set", "part", "minifigure"),
-                                pk=pk) if pk else None
+    product = get_object_or_404(Product.objects.select_related("inventory", "lego_set", "part", "minifigure",
+                                                               "owner"), pk=pk) if pk else None
     initial = {}
     if not product:
         initial = {"kind": request.GET.get("kind", "set"), "condition": "new", "is_active": True,
@@ -861,9 +904,10 @@ def notification_list(request):
         sent = notify_back_in_stock(int(pid)) if pid and pid.isdigit() else 0
         messages.success(request, f"Надіслано листів: {sent}")
         return redirect("panel:notifications")
-    rows = (StockNotification.objects.filter(notified_at__isnull=True).values(
-        "product_id", "product__title", "product__sku", "product__inventory__quantity")
-        .annotate(n=Count("id")).order_by("-n"))
+    rows = (StockNotification.objects.filter(notified_at__isnull=True)
+            .annotate(on_site=ExpressionWrapper(Product.on_site_q("product__"), BooleanField()))
+            .values("product_id", "product__title", "product__sku", "product__inventory__quantity", "on_site")
+            .annotate(n=Count("id")).order_by("-n"))
     return render(request, "panel/notifications.html", {"rows": rows, "section": "notifications",
                                                         "sent": StockNotification.objects.filter(
                                                             notified_at__isnull=False).count()})

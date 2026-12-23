@@ -39,10 +39,12 @@ def get_cart(request, create: bool = False) -> Cart | None:
 
 
 def cart_count(request) -> int:
+    """The number at the cart in the header: what can be ordered, the same as ``summarize`` counts."""
     cart = get_cart(request)
     if not cart:
         return 0
-    return sum(CartItem.objects.filter(cart=cart).values_list("quantity", flat=True))
+    return sum(CartItem.objects.filter(Product.on_site_q("product__"), cart=cart, product__inventory__quantity__gt=0)
+               .values_list("quantity", flat=True))
 
 
 class CartError(Exception):
@@ -51,7 +53,7 @@ class CartError(Exception):
 
 def add_product(cart: Cart, product: Product, quantity: int = 1) -> tuple[CartItem, int]:
     """Add up to ``quantity`` items, never more than in stock. Returns (item, really added)."""
-    if not product.is_active:
+    if not product.on_site:
         raise CartError("Цей товар недоступний для замовлення.")
     stock = product.stock
     if stock <= 0:
@@ -108,12 +110,12 @@ def summarize(cart: Cart | None, user=None, email: str = "") -> CartSummary:
         return summary
     items = list(
         cart.items.select_related("product", "product__inventory", "product__color", "product__part",
-                                  "product__lego_set", "product__minifigure", "product__theme")
+                                  "product__lego_set", "product__minifigure", "product__theme", "product__owner")
         .prefetch_related("product__images")
     )
     for item in items:
         p = item.product
-        if not p.is_active:
+        if not p.on_site:
             summary.warnings.append(f"«{p.title}» більше не продається і буде прибраний із замовлення.")
         elif p.stock < item.quantity:
             if p.stock <= 0:
@@ -122,7 +124,7 @@ def summarize(cart: Cart | None, user=None, email: str = "") -> CartSummary:
                 summary.warnings.append(f"«{p.title}»: стільки немає в наявності, кількість зменшено.")
                 item.quantity = p.stock
                 item.save(update_fields=["quantity"])
-    sellable = [i for i in items if i.product.is_active and i.product.stock > 0]
+    sellable = [i for i in items if i.product.on_site and i.product.stock > 0]
     summary.items = items
     summary.count = sum(i.quantity for i in sellable)
     summary.subtotal = money(sum((i.line_total for i in sellable), Decimal("0")))
@@ -144,9 +146,14 @@ def summarize(cart: Cart | None, user=None, email: str = "") -> CartSummary:
 # Favourites and comparison (session for guests, database for customers)
 # ---------------------------------------------------------------------------
 def favorite_ids(request) -> set[int]:
+    """Favourites that are on the site now. One that is hidden stays saved and comes back with the product."""
     if request.user.is_authenticated:
-        return set(Favorite.objects.filter(user=request.user).values_list("product_id", flat=True))
-    return set(request.session.get(SESSION_FAVORITES, []))
+        ids = Favorite.objects.filter(user=request.user).values("product_id")
+    else:
+        ids = request.session.get(SESSION_FAVORITES)
+        if not ids:
+            return set()
+    return set(Product.objects.active().filter(pk__in=ids).values_list("pk", flat=True))
 
 
 def toggle_favorite(request, product: Product) -> bool:
@@ -168,7 +175,11 @@ def toggle_favorite(request, product: Product) -> bool:
 
 
 def compare_ids(request) -> list[int]:
-    return list(request.session.get(SESSION_COMPARE, []))
+    ids = request.session.get(SESSION_COMPARE)
+    if not ids:
+        return []
+    shown = set(Product.objects.active().filter(pk__in=ids).values_list("pk", flat=True))
+    return [pk for pk in ids if pk in shown]
 
 
 def toggle_compare(request, product: Product) -> tuple[bool, str]:

@@ -38,6 +38,12 @@
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); input.blur(); save(); } });
   });
 
+  // a seller's switch moves at once; the page with the new list comes a moment later
+  $$(".seller").forEach((form) => form.addEventListener("submit", () => {
+    const button = $(".switch", form);
+    button.setAttribute("aria-checked", form.elements.show.value === "1" ? "true" : "false");
+  }));
+
   // bulk selection
   const all = $("[data-check-all]");
   if (all) all.addEventListener("change", () => $$("input[name=ids]").forEach((c) => { c.checked = all.checked; }));

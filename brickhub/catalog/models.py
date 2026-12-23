@@ -417,7 +417,8 @@ class Minifigure(models.Model):
 
 class ProductQuerySet(models.QuerySet):
     def active(self):
-        return self.filter(is_active=True)
+        """What buyers see on the site (``Product.on_site_q``). The panel's figures count every seller's goods."""
+        return self.filter(Product.on_site_q())
 
     def in_stock(self):
         return self.filter(inventory__quantity__gt=0)
@@ -662,6 +663,19 @@ class Product(models.Model):
     def themes(self) -> list:
         """The series of the listing: the main one and the second one, if any."""
         return [t for t in (self.theme, self.theme2) if t is not None]
+
+    @staticmethod
+    def on_site_q(prefix: str = "") -> Q:
+        """Listings buyers see: shown themselves, and of a seller whose goods are shown (or of nobody in particular).
+
+        ``prefix`` leads to the listings from another model: ``Part.objects.filter(Product.on_site_q("products__"))``."""
+        return Q(**{f"{prefix}is_active": True}) & (
+            Q(**{f"{prefix}owner__isnull": True}) | Q(**{f"{prefix}owner__goods_on_site": True}))
+
+    @property
+    def on_site(self) -> bool:
+        """``on_site_q`` for one listing: buyers can open and order it."""
+        return self.is_active and (self.owner_id is None or self.owner.goods_on_site)
 
     @staticmethod
     def in_themes_q(ids):

@@ -60,7 +60,7 @@ def place_order(request, cart, data: dict, user=None) -> Order:
         if existing:
             raise DuplicateOrder(existing)
     summary = summarize(cart, user=user, email=email)
-    sellable = [i for i in summary.items if i.product.is_active and i.product.stock > 0]
+    sellable = [i for i in summary.items if i.product.on_site and i.product.stock > 0]
     if not sellable:
         raise CheckoutError("Кошик порожній або товари закінчилися.")
     with transaction.atomic():

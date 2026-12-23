@@ -46,6 +46,9 @@ class User(AbstractUser):
     address = models.CharField("Адреса", max_length=255, blank=True)
     postal_code = models.CharField("Поштовий індекс", max_length=10, blank=True)
     marketing_opt_in = models.BooleanField("Отримувати новини та знижки", default=False)
+    # The switch «Чиї товари бачать покупці» in the panel: takes all listings of a seller (Product.owner) off the
+    # public site at once. The listings themselves do not change, so they come back exactly as they were.
+    goods_on_site = models.BooleanField("Показувати товари цього продавця на сайті", default=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []
@@ -59,6 +62,11 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.get_full_name() or self.email
+
+    @property
+    def seller_name(self) -> str:
+        """The name on the «Чий товар» labels."""
+        return (self.first_name or "").strip() or self.get_full_name().strip() or self.email.split("@")[0]
 
     def save(self, *args, **kwargs):
         if self.email:

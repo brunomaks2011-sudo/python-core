@@ -1,0 +1,17 @@
+{% load shop_tags panel_tags %}
+{# One switch per seller (Product.owner). It changes only the seller's flag, so the goods come back as they were. #}
+<section class="sellers" aria-labelledby="sellers-title">
+  <h2 id="sellers-title">Чиї товари бачать покупці</h2>
+  <div class="sellers-list">
+    {% for s in sellers.people %}
+      <form class="seller" method="post" action="{% url 'panel:owner_site' s.pk %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="show" value="{% if s.on_site %}0{% else %}1{% endif %}">
+        <span class="seller-who">{% owner_badge s.pk %}
+          <a class="link" href="{% url 'panel:products' %}?owner={{ s.pk }}">{{ s.products }} {{ s.products|plural:"товар,товари,товарів" }}</a></span>
+        <button class="switch" type="submit" role="switch" aria-checked="{% if s.on_site %}true{% else %}false{% endif %}" aria-label="{{ s.name }}: {% if s.on_site %}на сайті{% else %}приховано{% endif %}"><i aria-hidden="true"></i><span>{% if s.on_site %}на сайті{% else %}приховано{% endif %}</span></button>
+      </form>
+    {% endfor %}
+  </div>
+  {% if sellers.unmarked %}<p>Не вказано, чий це товар: {{ sellers.unmarked }}. На такі товари перемикачі не діють. {% if owner == "none" %}Позначте їх галочками нижче, оберіть дію «Позначити, чий товар…» і продавця.{% else %}<a class="link" href="{% url 'panel:products' %}?owner=none">Показати їх</a>{% endif %}</p>{% endif %}
+</section>

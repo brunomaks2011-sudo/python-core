@@ -103,7 +103,7 @@
     <aside class="summary checkout-summary" id="order-summary">
       <div class="sum-head"><h3>Ваше замовлення</h3><a class="link" href="{% url 'cart:detail' %}">Змінити</a></div>
       <ul class="sum-items">
-        {% for item in summary.items %}{% if item.product.is_active and item.product.in_stock %}
+        {% for item in summary.items %}{% if item.product.on_site and item.product.in_stock %}
           <li>
             {% product_img item.product "mini" cls="ci-mini" %}
             <span class="si-title">{{ item.product.title }}<small>{% if item.product.color_id %}{{ item.product.color.display_name }}, {% endif %}{{ item.quantity }} × {{ item.product.price|uah }}</small></span>

@@ -8,10 +8,10 @@
       {% for w in summary.warnings %}<div class="alert alert-warn"><svg class="ic"><use href="#i-alert"/></svg>{{ w }}</div>{% endfor %}
       <div class="cart-list">
         {% for item in summary.items %}{% with p=item.product %}
-          <div class="cart-item{% if not p.is_active or not p.in_stock %} is-warn{% endif %}">
-            <a class="ci-img" href="{{ p.get_absolute_url }}">{% product_img p "thumb" %}</a>
+          <div class="cart-item{% if not p.on_site or not p.in_stock %} is-warn{% endif %}">
+            {% if p.on_site %}<a class="ci-img" href="{{ p.get_absolute_url }}">{% product_img p "thumb" %}</a>{% else %}<span class="ci-img">{% product_img p "thumb" %}</span>{% endif %}
             <div>
-              <a class="ci-title" href="{{ p.get_absolute_url }}">{{ p.title }}</a>
+              {% if p.on_site %}<a class="ci-title" href="{{ p.get_absolute_url }}">{{ p.title }}</a>{% else %}<span class="ci-title">{{ p.title }}</span>{% endif %}
               <div class="ci-meta">
                 <span>{{ p.get_kind_display }}</span>
                 {% if p.official_number %}<span class="mono">{{ p.official_number }}</span>{% endif %}
@@ -21,7 +21,7 @@
               </div>
             </div>
             <div class="ci-side">
-              {% if p.is_active and p.in_stock %}
+              {% if p.on_site and p.in_stock %}
                 <form method="post" action="{% url 'cart:update' item.pk %}" data-auto-update>{% csrf_token %}
                   <div class="stepper sm" data-stepper><button type="button" data-step="-1" aria-label="Менше">−</button><input type="number" name="quantity" value="{{ item.quantity }}" min="1" max="{{ p.stock }}" data-limit="{{ p.limit_note }}" inputmode="numeric" aria-label="Кількість"><button type="button" data-step="1" aria-label="Більше">+</button></div>
                   <noscript><button class="btn btn-sm" type="submit">Оновити</button></noscript>

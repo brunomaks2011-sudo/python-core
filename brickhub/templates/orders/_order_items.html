@@ -3,7 +3,7 @@
   {% for item in order.items.all %}
     <div class="cart-item" style="grid-template-columns:minmax(0,1fr) auto">
       <div>
-        <div class="ci-title">{% if item.product %}<a href="{{ item.product.get_absolute_url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</div>
+        <div class="ci-title">{% if item.product.on_site %}<a href="{{ item.product.get_absolute_url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</div>
         <div class="ci-meta"><span class="mono">{{ item.number|default:item.sku }}</span>{% if item.color_name %}<span>{{ item.color_name }}</span>{% endif %}<span>{{ item.condition_label }}</span><span>{{ item.quantity }} × {{ item.unit_price|uah }}</span></div>
       </div>
       <b class="ci-total">{{ item.line_total|uah }}</b>

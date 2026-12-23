@@ -9,6 +9,7 @@ urlpatterns = [
     path("tovary/", views.product_list, name="products"),
     path("tovary/novyi/", views.product_edit, name="product_new"),
     path("tovary/masovo/", views.product_bulk, name="product_bulk"),
+    path("tovary/prodavets/<int:pk>/", views.owner_site, name="owner_site"),
     path("tovary/<int:pk>/", views.product_edit, name="product_edit"),
     path("tovary/<int:pk>/shvydko/", views.product_quick_update, name="product_quick_update"),
     path("tovary/<int:pk>/vydalyty/", views.product_delete, name="product_delete"),

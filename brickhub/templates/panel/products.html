@@ -9,6 +9,7 @@
   <a class="btn btn-primary" href="{% url 'panel:product_new' %}{% if kind %}?kind={{ kind }}{% endif %}"><svg class="ic"><use href="#i-plus"/></svg>Додати товар</a>
 {% endblock %}
 {% block content %}
+{% if sellers %}{% include "panel/_sellers.html" %}{% endif %}
 <form class="pfilters" method="get">
   <input type="search" name="q" value="{{ q }}" placeholder="Пошук: артикул, номер LEGO, Design ID, Element ID, назва, колір">
   <select name="kind"><option value="">Усі типи</option>{% for v, l in kinds %}<option value="{{ v }}" {% if kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
@@ -68,13 +69,13 @@
       <thead><tr><th></th><th></th><th>Товар</th><th>Номер LEGO · BrickLink</th><th>Стан</th><th>Ціна, ₴</th><th>Залишок</th><th>Місце</th><th>Продано</th><th></th></tr></thead>
       <tbody>
       {% for p in page.object_list %}
-        <tr class="{% if not p.is_active %}is-hidden{% endif %}">
+        <tr class="{% if not p.on_site %}is-hidden{% endif %}">
           <td><input type="checkbox" name="ids" value="{{ p.pk }}" aria-label="Обрати {{ p.sku }}"></td>
           <td>{% product_img p "mini" cls="thumb" %}</td>
           <td style="min-width:240px"><a class="link" style="color:var(--ink)" href="{% url 'panel:product_edit' p.pk %}">{{ p.title|truncatechars:60 }}</a><br>
             <span class="muted mono" style="font-size:12px">{{ p.sku }}</span> {% owner_badge p.owner_id %}
             {% if p.color_id %}<span class="swatch-inline muted" style="font-size:12px;margin-left:6px"><span class="swatch" style="--c:{{ p.color.hex }};--s:10px"></span>{{ p.color.display_name }}</span>{% endif %}
-            {% if not p.is_active %}<span class="badge" style="height:20px">прихований</span>{% endif %}
+            {% if not p.is_active %}<span class="badge" style="height:20px">прихований</span>{% elif not p.on_site %}<span class="badge" style="height:20px" title="Товари продавця «{{ p.owner.seller_name }}» приховано з сайту">не на сайті</span>{% endif %}
             {% if p.low_stock %}<span class="badge badge-orange" style="height:20px">закінчується</span>{% endif %}
             {% if p.show_stock %}<span class="badge" style="height:20px" title="Покупці бачать кількість на складі">кількість видно</span>{% endif %}
             {% photo_badge p small=True %}</td>

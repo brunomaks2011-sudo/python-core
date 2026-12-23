@@ -163,6 +163,7 @@
         <div class="checks" style="margin:16px 0">
           {% for f in form %}{% if f.name in "is_active is_featured is_bestseller is_new is_rare" %}<label class="check">{{ f }}<span>{{ f.label }}</span></label>{% endif %}{% endfor %}
         </div>
+        {% if product.is_active and not product.on_site %}<p class="alert alert-warn" style="margin:0 0 16px"><svg class="ic"><use href="#i-eye-off"/></svg><span>Покупці не бачать цей товар: товари продавця «{{ product.owner.seller_name }}» приховано з сайту. <a class="link" href="{% url 'panel:products' %}?owner={{ product.owner_id }}">Змінити</a></span></p>{% endif %}
         <div class="stack">
           <button class="btn btn-lg btn-primary btn-block" type="submit">Зберегти</button>
           <button class="btn btn-block" type="submit" name="then" value="new">Зберегти й додати ще</button>

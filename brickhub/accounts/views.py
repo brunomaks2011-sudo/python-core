@@ -11,7 +11,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from cart import services as cart_services
-from catalog.models import Favorite, StockNotification
+from catalog.models import StockNotification
 from orders.models import Order
 from orders.services import change_status
 
@@ -73,7 +73,7 @@ def dashboard(request):
     orders = request.user.orders.prefetch_related("items")[:5]
     return render(request, "accounts/dashboard.html", _account_ctx(
         request, "Особистий кабінет", orders=orders, active="dashboard",
-        favorites_count=Favorite.objects.filter(user=request.user).count(),
+        favorites_count=len(cart_services.favorite_ids(request)),
         open_orders=request.user.orders.filter(status__in=Order.OPEN_STATUSES).count(),
         orders_count=request.user.orders.count()))
 
@@ -120,7 +120,7 @@ def orders(request):
 
 @login_required
 def order_detail(request, number):
-    order = get_object_or_404(request.user.orders.prefetch_related("items__product", "events"), number=number)
+    order = get_object_or_404(request.user.orders.prefetch_related("items__product__owner", "events"), number=number)
     return render(request, "accounts/order_detail.html", _account_ctx(
         request, f"Замовлення {order.number}", order=order, active="orders",
         events=[e for e in order.events.all() if e.is_customer_visible]))
@@ -132,9 +132,9 @@ def order_repeat(request, number):
     order = get_object_or_404(request.user.orders, number=number)
     cart = cart_services.get_cart(request, create=True)
     added, skipped = 0, []
-    for item in order.items.select_related("product__inventory"):
+    for item in order.items.select_related("product__inventory", "product__owner"):
         product = item.product
-        if not product or not product.is_active or not product.in_stock:
+        if not product or not product.on_site or not product.in_stock:
             skipped.append(item.title)
             continue
         try:
@@ -164,7 +164,7 @@ def order_cancel(request, number):
 @login_required
 def notifications(request):
     subs = StockNotification.objects.filter(email__iexact=request.user.email).select_related(
-        "product", "product__inventory")
+        "product", "product__inventory", "product__owner")
     return render(request, "accounts/notifications.html", _account_ctx(
         request, "Повідомлення про надходження", subs=subs, active="notifications"))
 

@@ -19,7 +19,7 @@
       <tbody>
       {% for r in owner_rows.rows %}
         <tr>
-          <td>{% owner_badge r.owner_id %}{% if r.person %} <span class="muted" style="font-size:12px">{{ r.person.role }}</span>{% endif %}</td>
+          <td>{% owner_badge r.owner_id %}{% if r.person %} <span class="muted" style="font-size:12px">{{ r.person.role }}</span>{% if not r.person.on_site %} <span class="badge" style="height:20px">приховано з сайту</span>{% endif %}{% endif %}</td>
           <td class="num">{{ r.d1.amount|uah }}</td>
           <td class="num">{{ r.d7.amount|uah }}</td>
           <td class="num"><b>{{ r.d30.amount|uah }}</b><br><span class="muted" style="font-size:12px">{{ r.d30.orders }} {{ r.d30.orders|plural:"замовлення,замовлення,замовлень" }}</span></td>

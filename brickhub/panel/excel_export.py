@@ -44,7 +44,7 @@ def _row(p: Product) -> list:
         p.get_condition_display(), inv.quantity if inv else 0,
         p.price, p.old_price or None, inv.location if inv else "",
         p.category.name if p.category_id else "", ", ".join(t.display_name for t in p.themes),
-        owner, "так" if p.is_active else "ні", p.sold_count,
+        owner, "так" if p.on_site else "ні", p.sold_count,
     ]
 
 

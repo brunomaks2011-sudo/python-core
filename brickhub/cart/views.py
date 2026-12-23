@@ -114,7 +114,8 @@ def promo(request):
     if not promo_code:
         messages.error(request, "Такого промокоду не знайдено")
         return redirect("cart:detail")
-    items = [i for i in cart.items.select_related("product__inventory") if i.product.is_active and i.product.in_stock]
+    items = [i for i in cart.items.select_related("product__inventory", "product__owner")
+             if i.product.on_site and i.product.in_stock]
     error = promo_code.validate_for(items, user=request.user)
     if error:
         messages.error(request, error)

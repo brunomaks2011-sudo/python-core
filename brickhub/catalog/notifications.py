@@ -17,7 +17,7 @@ def notify_back_in_stock(product_id: int) -> int:
     pending = list(StockNotification.objects.filter(product_id=product_id, notified_at__isnull=True))
     if not pending:
         return 0
-    product = Product.objects.filter(pk=product_id, is_active=True).select_related("inventory").first()
+    product = Product.objects.active().filter(pk=product_id).select_related("inventory").first()
     if not product or not product.in_stock:
         return 0
     sent = 0

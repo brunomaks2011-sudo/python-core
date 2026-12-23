@@ -11,8 +11,6 @@ from orders.models import Order, OrderSettings
 
 from catalog.item_info import element_for, known_part, new_minifig_info, new_part_info, new_set_info
 
-from .owners import owner_name
-
 
 class SearchableSelect(forms.Select):
     """A normal <select>; app.js turns it into a field where you can type to search."""
@@ -111,7 +109,7 @@ class ProductForm(forms.ModelForm):
         owner = self.fields["owner"]
         owner.queryset = get_user_model().objects.filter(
             Q(is_staff=True) | Q(pk=self.instance.owner_id or 0)).order_by("-is_superuser", "pk")
-        owner.label_from_instance = lambda u: f"{owner_name(u)} ({'власник магазину' if u.is_superuser else u.email})"
+        owner.label_from_instance = lambda u: f"{u.seller_name} ({'власник магазину' if u.is_superuser else u.email})"
         owner.empty_label = "— не вказано —"
         owner.help_text = "Для статистики: хто скільки продав"
         themes = Theme.objects.filter(Q(parent__isnull=True) | Q(products__isnull=False) |

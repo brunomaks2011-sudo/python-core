@@ -41,7 +41,7 @@ class ThemeSitemap(Sitemap):
     priority = 0.7
 
     def items(self):
-        return Theme.objects.filter(products__is_active=True).distinct()
+        return Theme.objects.filter(Product.on_site_q("products__")).distinct()
 
 
 class ProductSitemap(Sitemap):
@@ -50,7 +50,7 @@ class ProductSitemap(Sitemap):
     limit = 5000
 
     def items(self):
-        return Product.objects.filter(is_active=True).only("slug", "updated_at").order_by("pk")
+        return Product.objects.active().only("slug", "updated_at").order_by("pk")
 
     def lastmod(self, obj):
         return obj.updated_at
@@ -61,7 +61,7 @@ class PartDesignSitemap(Sitemap):
     priority = 0.6
 
     def items(self):
-        return Part.objects.filter(products__is_active=True).distinct().only("design_id").order_by("design_id")
+        return Part.objects.filter(Product.on_site_q("products__")).distinct().only("design_id").order_by("design_id")
 
     def location(self, obj):
         return reverse("catalog:part_design", args=[obj.design_id])

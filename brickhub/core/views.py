@@ -37,8 +37,8 @@ def home(request):
     # the main series, plus the shop's other series (DC, BrickHeadz, Jurassic World…) once they have something on sale;
     # the ones with the most products first, two rows of seven at most
     series = list(Theme.objects.filter(Q(is_primary=True) | Q(slug__in=[s[0] for s in SERIES] + ["brickheadz"])).annotate(
-        n1=Count("products", filter=Q(products__is_active=True), distinct=True),
-        n2=Count("products_second", filter=Q(products_second__is_active=True), distinct=True)))
+        n1=Count("products", filter=Product.on_site_q("products__"), distinct=True),
+        n2=Count("products_second", filter=Product.on_site_q("products_second__"), distinct=True)))
     for s in series:
         s.n = s.n1 + s.n2
     series = sorted((s for s in series if s.is_primary or s.n), key=lambda s: (-s.n, s.sort_order, s.name))[:14]

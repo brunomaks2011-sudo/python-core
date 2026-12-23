@@ -2,6 +2,7 @@
 {% block content %}
 {% with p=product s=product.lego_set %}
 <div class="container">
+  {% if not p.on_site %}<div class="alert alert-warn pdx-hidden"><svg class="ic"><use href="#i-eye-off"/></svg><span><b>Покупці не бачать цей товар.</b> {% if not p.is_active %}У його картці вимкнено «Показувати на сайті». <a class="link" href="{% url 'panel:product_edit' p.pk %}">Відкрити картку</a>{% else %}Товари продавця «{{ p.owner.seller_name }}» приховано з сайту. <a class="link" href="{% url 'panel:products' %}?owner={{ p.owner_id }}">Змінити в панелі</a>{% endif %}</span></div>{% endif %}
   <div class="pdx">
     {% gallery_items p as images %}
     <div class="pdx-gallery" data-gallery>

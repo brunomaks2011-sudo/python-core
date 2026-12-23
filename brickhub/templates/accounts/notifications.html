@@ -4,8 +4,8 @@
 <div class="panel-card">
   {% for s in subs %}
     <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line-2);padding:12px 0">
-      <a class="link" href="{{ s.product.get_absolute_url }}">{{ s.product.title }}</a>
-      <span>{% if s.notified_at %}<span class="badge badge-green">Повідомлено {{ s.notified_at|date:"j E" }}</span>{% elif s.product.in_stock %}<span class="badge badge-green">Уже в наявності</span>{% else %}<span class="badge">Чекаємо</span>{% endif %}</span>
+      {% if s.product.on_site %}<a class="link" href="{{ s.product.get_absolute_url }}">{{ s.product.title }}</a>{% else %}<span>{{ s.product.title }}</span>{% endif %}
+      <span>{% if s.notified_at %}<span class="badge badge-green">Повідомлено {{ s.notified_at|date:"j E" }}</span>{% elif s.product.on_site and s.product.in_stock %}<span class="badge badge-green">Уже в наявності</span>{% else %}<span class="badge">Чекаємо</span>{% endif %}</span>
       <form method="post" action="{% url 'accounts:notification_delete' s.pk %}">{% csrf_token %}<button class="btn btn-sm btn-ghost" type="submit">Відписатися</button></form>
     </div>
   {% empty %}

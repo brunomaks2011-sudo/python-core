@@ -40,8 +40,8 @@
     <ul class="done-items">
       {% for item in order.items.all %}
         <li>
-          {% if item.product %}<a class="di-img" href="{{ item.product.get_absolute_url }}">{% product_img item.product "thumb" %}</a>{% else %}<span class="di-img"></span>{% endif %}
-          <span class="di-title">{% if item.product %}<a href="{{ item.product.get_absolute_url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
+          {% if item.product.on_site %}<a class="di-img" href="{{ item.product.get_absolute_url }}">{% product_img item.product "thumb" %}</a>{% else %}<span class="di-img">{% if item.product %}{% product_img item.product "thumb" %}{% endif %}</span>{% endif %}
+          <span class="di-title">{% if item.product.on_site %}<a href="{{ item.product.get_absolute_url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}
             <small>{% if item.number %}<span class="mono">{{ item.number }}</span>{% endif %}{% if item.color_name %} {{ item.color_name }}{% endif %}</small>
             <small>{{ item.quantity }} × {{ item.unit_price|uah }}</small></span>
           <b>{{ item.line_total|uah }}</b>

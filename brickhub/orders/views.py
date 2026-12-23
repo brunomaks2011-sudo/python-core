@@ -109,7 +109,7 @@ def checkout(request):
 
 
 def _order_for(request, number) -> Order:
-    order = get_object_or_404(Order.objects.prefetch_related("items", "events"), number=number)
+    order = get_object_or_404(Order.objects.prefetch_related("items__product__owner", "events"), number=number)
     token = request.GET.get("t", "")
     allowed = (
         (token and hmac.compare_digest(token, order.access_token))
@@ -200,7 +200,7 @@ def track(request):
             cache.set(key, tries + 1, 600)
             number = Order.clean_number(form.cleaned_data["number"])
             contact = form.cleaned_data["contact"].strip().lower()
-            candidate = Order.objects.filter(number=number).prefetch_related("items", "events").first()
+            candidate = Order.objects.filter(number=number).prefetch_related("items__product__owner", "events").first()
             if candidate and (contact == candidate.email.lower() or
                               (normalize_phone(contact) and normalize_phone(contact) == candidate.phone)):
                 order = candidate

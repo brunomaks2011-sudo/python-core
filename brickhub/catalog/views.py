@@ -128,10 +128,9 @@ def search(request):
             part = (Part.objects.filter(Q(design_id__iexact=num) | Q(lego_no__iexact=num) | Q(bricklink_no__iexact=num)
                                         | Q(elements__element_id=num) | Q(elements__lego_design_id=num))
                     .distinct().first())
-            if part and part.products.filter(is_active=True).exists():
-                agg = part.products.filter(is_active=True).aggregate(colors=Count("color", distinct=True),
-                                                                     pmin=Min("price"),
-                                                                     stock=Sum("inventory__quantity"))
+            if part and part.products.active().exists():
+                agg = part.products.active().aggregate(colors=Count("color", distinct=True), pmin=Min("price"),
+                                                       stock=Sum("inventory__quantity"))
                 design = {"part": part, **agg}
                 break
         if not listing.total:
@@ -164,7 +163,7 @@ def suggest(request):
     for num in parsed.numbers:
         part = Part.objects.filter(design_id__iexact=num).first()
         if part:
-            n = part.products.filter(is_active=True).values("color").distinct().count()
+            n = part.products.active().values("color").distinct().count()
             if n:
                 design = {"id": part.design_id, "name": part.display_name, "colors": n,
                           "url": reverse("catalog:part_design", args=[part.design_id])}
@@ -195,9 +194,9 @@ def recently_viewed(request, exclude=None, limit=8):
 
 
 def product_detail(request, slug):
-    product = get_object_or_404(Product.objects.with_related().prefetch_related(
+    product = get_object_or_404(Product.objects.with_related().select_related("owner").prefetch_related(
         Prefetch("reviews", queryset=Review.objects.filter(is_published=True).select_related("user"))), slug=slug)
-    if not product.is_active and not request.user.is_staff:
+    if not product.on_site and not request.user.is_staff:
         raise Http404
     _remember(request, product)
     colors = color_variants(product)
@@ -276,23 +275,23 @@ def part_finder(request):
     q = request.GET.get("q", "").strip()
     color_slug = request.GET.get("color", "")
     cat_slug = request.GET.get("category", "")
-    parts = Part.objects.filter(products__is_active=True, products__kind="part")
     color = Color.objects.filter(slug=color_slug).first() if color_slug else None
     category = Category.objects.filter(slug=cat_slug, kind="part").first() if cat_slug else None
+    on_site = Product.on_site_q("products__")
+    # one filter() for all of it: the part must be on the site in this very colour, and the price is of this colour
+    parts = Part.objects.filter(on_site, products__kind="part", **({"products__color": color} if color else {}))
     if q:
         for tok in q.lower().split():
             parts = parts.filter(Q(design_id__iexact=tok) | Q(name__icontains=tok) | Q(name_uk__icontains=tok) |
                                  Q(alternate_ids__icontains=tok) | Q(elements__element_id=tok) |
                                  Q(bricklink_no__iexact=tok) | Q(lego_no__iexact=tok) |
                                  Q(design_id__istartswith=tok))
-    if color:
-        parts = parts.filter(products__color=color)
     if category:
         parts = parts.filter(category_id__in=category.descendant_ids())
     parts = parts.annotate(
-        n_colors=Count("products__color", distinct=True, filter=Q(products__is_active=True)),
-        pmin=Min("products__price", filter=Q(products__is_active=True)),
-        stock=Sum("products__inventory__quantity", filter=Q(products__is_active=True)),
+        n_colors=Count("products__color", distinct=True, filter=on_site),
+        pmin=Min("products__price", filter=on_site),
+        stock=Sum("products__inventory__quantity", filter=on_site),
     ).select_related("category").distinct().order_by("category__sort_order", "design_id")
     from django.core.paginator import Paginator
 
@@ -309,7 +308,7 @@ def part_finder(request):
         colors_of_part = swatches.get(part.pk, [])
         rows.append({"part": part, "sample": sample, "swatches": colors_of_part[:8],
                      "more_colors": max(0, len(colors_of_part) - 8)})
-    colors = Color.objects.filter(products__kind="part", products__is_active=True).annotate(
+    colors = Color.objects.filter(on_site, products__kind="part").annotate(
         n=Count("products", distinct=True)).order_by("sort_order", "name")
     categories = [{"slug": c.slug, "pk": c.pk, "name": c.name if depth == 1 else f"— {c.name}"}
                   for c, depth, _path in category_tree(Category.objects.filter(kind="part", is_active=True))
@@ -351,7 +350,7 @@ def part_design(request, design_id):
         crumbs += [(a.name, a.get_absolute_url()) for a in part.category.ancestors() if a.slug != "detali"]
         crumbs.append((part.category.name, part.category.get_absolute_url()))
     crumbs.append((f"{part.design_id} {part.display_name}", None))
-    related = Part.objects.filter(category_id=part.category_id, products__is_active=True).exclude(
+    related = Part.objects.filter(Product.on_site_q("products__"), category_id=part.category_id).exclude(
         pk=part.pk).distinct()[:12] if part.category_id else []
     related_rows = []
     for rp in related:
@@ -370,7 +369,7 @@ def part_design(request, design_id):
 
 def colors_index(request):
     colors = Color.objects.filter(is_active=True).annotate(
-        n=Count("products", filter=Q(products__is_active=True, products__kind="part"), distinct=True)
+        n=Count("products", filter=Product.on_site_q("products__") & Q(products__kind="part"), distinct=True)
     ).order_by("sort_order", "name")
     show_all = request.GET.get("all") == "1"
     if not show_all:
@@ -478,7 +477,7 @@ def compare_rows(products):
 @login_required
 @require_POST
 def review_create(request, pk):
-    product = get_object_or_404(Product, pk=pk, is_active=True)
+    product = get_object_or_404(Product.objects.active(), pk=pk)
     existing = Review.objects.filter(product=product, user=request.user).first()
     form = ReviewForm(request.POST, instance=existing)
     if form.is_valid():
@@ -495,7 +494,7 @@ def review_create(request, pk):
 
 @require_POST
 def stock_notify(request, pk):
-    product = get_object_or_404(Product, pk=pk, is_active=True)
+    product = get_object_or_404(Product.objects.active(), pk=pk)
     email = (request.POST.get("email") or (request.user.email if request.user.is_authenticated else "")).strip()
     try:
         validate_email(email)
