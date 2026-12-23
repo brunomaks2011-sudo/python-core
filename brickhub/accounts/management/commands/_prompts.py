@@ -31,6 +31,10 @@ def ask_password(user=None, allow_keep: bool = False) -> str | None:
                                 + ": ")
         if not first and allow_keep:
             return None
+        if first != first.strip() or not (first.isascii() and first.isprintable()):
+            # nothing is shown while typing, so a wrong keyboard layout would only come out at the login page
+            print("  Лише англійські літери, цифри й знаки, без пробілів на краях. Перевірте, чи розкладка EN.")
+            continue
         second = getpass.getpass("Ще раз той самий пароль: ")
         if first != second:
             print("  Паролі не збігаються, спробуйте ще раз.")

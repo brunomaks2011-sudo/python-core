@@ -7,6 +7,7 @@ from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
+from django.urls import reverse
 
 from accounts.models import User
 from catalog.models import Category, Part, Product
@@ -37,6 +38,31 @@ class AccountCommandTests(TestCase):
         user = User.objects.get()
         self.assertEqual(user.email, "boss@example.com")
         self.assertTrue(user.check_password("Old-password-1"))
+
+    def test_change_login_shows_every_admin_and_changes_only_the_chosen_one(self):
+        boss = User.objects.create_superuser("boss@example.com", "Boss-password-1", first_name="Максим")
+        partner = User.objects.create_user("partner@example.com", "Old-partner-1", is_staff=True)
+        User.objects.create_user("buyer@example.com", "Buyer-pass-1")
+        # a wrong number is asked again, nobody is chosen by just pressing Enter
+        out = run("change_login", ["", "3", "2", "me@example.com", "Олег"], ["Lego-partner-7", "Lego-partner-7"])
+        self.assertIn("1. boss@example.com, Максим, власник магазину", out)
+        self.assertIn("2. partner@example.com, адміністратор", out)
+        self.assertNotIn("buyer@example.com", out)
+        self.assertIn("Готово. Вхід: me@example.com з новим паролем", out)
+        self.assertIn("/panel/", out)
+        partner.refresh_from_db()
+        self.assertEqual((partner.email, partner.first_name, partner.is_superuser), ("me@example.com", "Олег", False))
+        r = self.client.post(reverse("accounts:login"), {"email": "me@example.com", "password": "Lego-partner-7"})
+        self.assertRedirects(r, reverse("panel:dashboard"))
+        boss.refresh_from_db()
+        self.assertTrue(boss.check_password("Boss-password-1"))
+
+    def test_a_password_typed_in_another_layout_is_asked_again(self):
+        User.objects.create_superuser("boss@example.com", "Old-password-1")
+        with mock.patch("builtins.print") as said:
+            run("change_login", ["", ""], ["Пароль-магазину-1", " Brick-hub-2026", "Brick-hub-2026", "Brick-hub-2026"])
+        self.assertEqual(sum("розкладка EN" in str(call) for call in said.call_args_list), 2)
+        self.assertTrue(User.objects.get().check_password("Brick-hub-2026"))
 
     def test_add_admin_creates_a_staff_account(self):
         out = run("add_admin", ["partner@example.com", "Олег"], ["Lego-partner-7", "Lego-other-7", "Lego-partner-7",
