@@ -1,5 +1,6 @@
 """The buyer writes the order number to the administrator, who types it in the panel. Only then the goods are put
-aside and the order counts: whoever got a number and changed their mind holds nothing."""
+aside: whoever got a number and changed their mind holds nothing. The order becomes revenue once it is paid."""
+from datetime import timedelta
 from importlib import import_module
 
 from django.apps import apps
@@ -7,11 +8,14 @@ from django.core import mail
 from django.core.cache import cache
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from catalog.models import Inventory, InventoryMovement, Product
 from orders.models import Order, OrderSettings
-from orders.services import ActionError, accept_order, apply_action, change_status, missing_goods
+from orders.services import (
+    ActionError, accept_order, apply_action, change_status, confirm_payment, missing_goods, record_payment,
+)
 from panel.owners import sales_by_owner
 from panel.templatetags.panel_tags import orders_in_work
 
@@ -55,6 +59,21 @@ class OrderCodeTests(TestCase):
         r = shop.post(reverse("orders:checkout"), dict(CHECKOUT, **extra))
         self.assertIn("/zamovlennia/", r["Location"])
         return Order.objects.latest("pk")
+
+    def paid(self, **moved) -> Order:
+        """An order accepted and paid for; ``moved`` puts its dates elsewhere."""
+        order = self.order()
+        accept_order(order)
+        apply_action(order, "pay")
+        Order.objects.filter(pk=order.pk).update(**moved)
+        order.refresh_from_db()
+        return order
+
+    def revenue(self) -> dict:
+        """Orders in every window of the statistics page and the days its chart has a bar on."""
+        page = self.admin.get(reverse("panel:dashboard")).context
+        return {"24h": page["w1"]["n"], "7d": page["w7"]["n"], "30d": page["w30"]["n"],
+                "bars": {d["date"]: d["n"] for d in page["days"] if d["n"]}}
 
     def type(self, code, client=None):
         return (client or self.admin).post(reverse("panel:order_code"), {"code": code}, follow=True)
@@ -161,7 +180,7 @@ class OrderCodeTests(TestCase):
             self.assertContains(r, 'name="code"')
 
     # ----- an order nobody has written about -----------------------------------------------------------------
-    def test_a_new_order_holds_nothing_and_is_not_counted(self):
+    def test_a_new_order_holds_nothing_and_only_a_paid_one_is_revenue(self):
         order = self.order(2, user=self.buyer)
         self.assertEqual((self.stock, orders_in_work(), sales_by_owner()), (2, 0, {}))
         self.assertFalse(InventoryMovement.objects.filter(order=order).exists())
@@ -175,11 +194,102 @@ class OrderCodeTests(TestCase):
         self.assertEqual((people[self.buyer.pk].n_orders, people[self.buyer.pk].spent), (0, None))
 
         accept_order(order)
-        self.assertEqual(orders_in_work(), 1)
-        self.assertEqual(self.admin.get(reverse("panel:dashboard")).context["w30"]["n"], 1)
+        self.assertEqual((orders_in_work(), sales_by_owner()), (1, {}))
+        dashboard = self.admin.get(reverse("panel:dashboard"))
+        self.assertEqual((dashboard.context["w30"]["n"], dashboard.context["w30"]["total"]), (0, 0))
+        self.assertEqual(list(dashboard.context["top"]), [])
+        people = {u.pk: u for u in self.admin.get(reverse("panel:users")).context["page"]}
+        self.assertEqual((people[self.buyer.pk].n_orders, people[self.buyer.pk].spent), (1, None))
+
+        self.admin.post(reverse("panel:order_detail", args=[order.pk]), {"form": "action", "action": "pay"})
+        dashboard = self.admin.get(reverse("panel:dashboard"))
+        for window in ("w1", "w7", "w30"):
+            self.assertEqual((dashboard.context[window]["n"], dashboard.context[window]["total"]), (1, order.total))
+        self.assertEqual([(t["qty"], t["revenue"]) for t in dashboard.context["top"]], [(2, order.subtotal)])
+        self.assertContains(dashboard, "1 оплачене замовлення")
         self.assertEqual(sales_by_owner()[None]["qty"], 2)
         people = {u.pk: u for u in self.admin.get(reverse("panel:users")).context["page"]}
         self.assertEqual((people[self.buyer.pk].n_orders, people[self.buyer.pk].spent), (1, order.total))
+
+    # ----- revenue: paid orders, on the day the money came ------------------------------------------------------
+    def test_revenue_is_counted_on_the_day_the_money_came(self):
+        now = timezone.now()
+        today = timezone.localdate()
+        self.paid(created_at=now - timedelta(days=40))  # an old order paid for today
+        self.assertEqual(self.revenue(), {"24h": 1, "7d": 1, "30d": 1, "bars": {today: 1}})
+        self.assertEqual(sales_by_owner(now - timedelta(days=1))[None]["orders"], 1)
+
+        Inventory.objects.filter(product=self.xwing).update(quantity=10)
+        noon = timezone.localtime(now).replace(hour=12, minute=0) - timedelta(days=10)
+        for hours in (-9, 9):  # one day, two payments: one bar
+            self.paid(paid_at=noon + timedelta(hours=hours))
+        self.paid(paid_at=now - timedelta(days=31))
+        self.assertEqual(self.revenue(), {"24h": 1, "7d": 1, "30d": 3, "bars": {noon.date(): 2, today: 1}})
+        self.assertEqual(sales_by_owner(now - timedelta(days=30))[None]["orders"], 3)
+        self.assertEqual(sales_by_owner()[None]["orders"], 4)
+
+    def test_a_payment_confirmed_by_mistake_can_be_taken_back(self):
+        order = self.paid()
+        detail = reverse("panel:order_detail", args=[order.pk])
+        self.assertContains(self.admin.get(detail), "Підтвердили оплату помилково?")
+        for status, left in ((Order.STATUS_AWAITING_PAYMENT, 1), (Order.STATUS_NEW, 2)):
+            self.admin.post(detail, {"form": "status", "status": status})
+            order.refresh_from_db()
+            self.assertEqual((order.status, order.payment_status, order.paid_at), (status, "pending", None))
+            self.assertEqual((self.stock, self.revenue()["30d"], sales_by_owner()), (left, 0, {}))
+            self.assertNotContains(self.admin.get(detail), "Підтвердили оплату помилково?")
+            accept_order(order)
+            apply_action(order, "pay")
+            self.assertEqual((self.stock, self.revenue()["30d"]), (1, 1))
+            order.refresh_from_db()
+
+    def test_the_payment_and_its_date_stay_while_the_order_moves_on(self):
+        order = self.paid(paid_at=timezone.now() - timedelta(days=3))
+        for action in ("assemble", "ship", "complete"):
+            apply_action(order, action)
+            moved = Order.objects.get(pk=order.pk)
+            self.assertEqual((moved.payment_status, moved.paid_at), ("paid", order.paid_at))
+            self.assertEqual((self.revenue()["24h"], self.revenue()["7d"]), (0, 1))
+
+    def test_a_returned_or_cancelled_order_leaves_the_revenue(self):
+        for status in (Order.STATUS_RETURNED, Order.STATUS_CANCELLED):
+            order = self.paid()
+            self.assertEqual(self.revenue()["30d"], 1)
+            change_status(order, status)
+            self.assertEqual((self.revenue()["30d"], sales_by_owner()), (0, {}))
+
+    def test_money_that_came_first_counts_when_the_order_is_accepted(self):
+        order = self.order()
+        record_payment(order, "Оплату отримано")
+        self.assertEqual(self.revenue()["30d"], 0)
+        accept_order(order)
+        order.refresh_from_db()
+        self.assertEqual((order.payment_status, self.revenue()["30d"]), ("paid", 1))
+
+    def test_an_order_finished_before_the_money_can_still_be_paid(self):
+        order = self.order()
+        accept_order(order)
+        detail = reverse("panel:order_detail", args=[order.pk])
+        page = self.admin.post(detail, {"form": "action", "action": "complete"}, follow=True)
+        self.assertContains(page, "ще не підтверджено</h2>")
+        self.assertContains(page, 'value="pay"')
+        self.assertNotContains(page, "Замовлення закрите")
+        self.assertEqual(self.revenue()["30d"], 0)
+        page = self.admin.post(detail, {"form": "action", "action": "pay"}, follow=True)
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.payment_status), (Order.STATUS_COMPLETED, "paid"))
+        self.assertEqual((self.revenue()["30d"], self.stock), (1, 1))
+        self.assertContains(page, "Замовлення закрите")
+        self.assertNotContains(page, 'value="pay"')
+        # there is nothing to pay for in an order that is cancelled or not accepted yet
+        fresh = self.order()
+        for status in (Order.STATUS_NEW, Order.STATUS_CANCELLED):
+            change_status(fresh, status)
+            with self.assertRaises(ActionError):
+                apply_action(fresh, "pay")
+            with self.assertRaises(ActionError):
+                confirm_payment(Order.objects.get(pk=fresh.pk))
+        self.assertEqual(self.revenue()["30d"], 1)
 
     def test_the_buyer_sees_it_waiting_for_payment_and_then_put_aside(self):
         order = self.order(user=self.buyer, email="buyer@example.com")
@@ -189,7 +299,7 @@ class OrderCodeTests(TestCase):
         for url in pages + [reverse("accounts:orders")]:
             self.assertContains(shop.get(url), '<span class="status s-awaiting_payment">Очікує оплату</span>')
         for url in pages:
-            self.assertContains(shop.get(url), "він відкладе товари для вас")
+            self.assertContains(shop.get(url), "ми відкладемо товари для вас")
             self.assertNotContains(shop.get(url), "Товари відкладено для вас")
         mail.outbox.clear()
         with self.captureOnCommitCallbacks(execute=True):

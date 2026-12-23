@@ -7,10 +7,20 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, models, transaction
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 
 from catalog.models import Product
+
+
+class OrderQuerySet(models.QuerySet):
+    def sales(self, since=None):
+        """The orders every revenue figure counts: accepted and paid for, each on the day its money came
+        (``sold_at``). An order that only waits for payment is not revenue yet."""
+        paid = self.filter(status__in=Order.ACCEPTED_STATUSES, payment_status="paid").annotate(
+            sold_at=Coalesce("paid_at", "created_at"))
+        return paid.filter(sold_at__gte=since) if since is not None else paid
 
 
 class Order(models.Model):
@@ -41,8 +51,8 @@ class Order(models.Model):
     TIMELINE_COD = [STATUS_NEW, STATUS_CONFIRMED, STATUS_ASSEMBLING, STATUS_SHIPPED, STATUS_DELIVERED]
     OPEN_STATUSES = {STATUS_NEW, STATUS_AWAITING_PAYMENT, STATUS_CONFIRMED, STATUS_PAID, STATUS_ASSEMBLING}
     CLOSED_STATUSES = {STATUS_COMPLETED, STATUS_CANCELLED, STATUS_RETURNED}
-    # The administrator has taken the order on: its goods are out of stock and it counts as a sale. A «Нове» order
-    # holds nothing and is not counted anywhere: the buyer may have got the number and changed their mind.
+    # The administrator has taken the order on: its goods are out of stock. A «Нове» order holds nothing: the buyer
+    # may have got the number and changed their mind. Revenue counts accepted orders once they are paid (``sales``).
     ACCEPTED_STATUSES = {STATUS_AWAITING_PAYMENT, STATUS_CONFIRMED, STATUS_PAID, STATUS_ASSEMBLING, STATUS_SHIPPED,
                          STATUS_DELIVERED, STATUS_COMPLETED}
 
@@ -117,6 +127,8 @@ class Order(models.Model):
     paid_at = models.DateTimeField("Оплату підтверджено", null=True, blank=True)
     # one checkout form sends one order: a second press of the button finds the order the first one made
     checkout_token = models.CharField(max_length=40, null=True, blank=True, unique=True, editable=False)
+
+    objects = OrderQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at"]

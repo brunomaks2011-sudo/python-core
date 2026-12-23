@@ -1,8 +1,10 @@
 """Ordering with payment through the administrator in Telegram: from the cart to «Оплачене» in the panel."""
 import re
 from decimal import Decimal
+from importlib import import_module
 from unittest import mock
 
+from django.apps import apps
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
@@ -83,6 +85,23 @@ class TelegramOrderTests(TestCase):
         from django.test import Client
 
         self.assertEqual(Client().get(reverse("orders:success", args=[order.number])).status_code, 404)
+
+    def test_the_username_the_shop_owner_named_is_the_link_after_the_order_number(self):
+        migration = import_module("orders.migrations.0005_admin_telegram")
+        OrderSettings(telegram_username="old_name", pickup_address="Київ, вул. Цеглинкова, 1").save()
+        migration.set_admin_telegram(apps, None)
+        self.assertEqual(OrderSettings.objects.get().pickup_address, "Київ, вул. Цеглинкова, 1")  # the rest stays
+        OrderSettings.objects.all().delete()
+        migration.set_admin_telegram(apps, None)  # nothing was saved in the panel yet
+        cache.clear()
+        self.assertEqual(OrderSettings.get().telegram_url, "https://t.me/bananaksksks")
+        self.client.force_login(self.buyer)
+        order, r = self.place()
+        link = r'<a href="https://t\.me/bananaksksks" target="_blank" rel="noopener">(<b>)?@bananaksksks(</b>)?</a>'
+        for url in (r["Location"], reverse("accounts:order_detail", args=[order.number])):
+            page = self.client.get(url).content.decode()
+            self.assertEqual(len(re.findall(link, page)), 2)  # in the first step and under the button
+            self.assertRegex(page, r'class="btn-tg" href="https://t\.me/bananaksksks"')
 
     def test_without_a_telegram_username_the_page_still_tells_what_next(self):
         OrderSettings(telegram_username="").save()

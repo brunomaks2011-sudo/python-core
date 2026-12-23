@@ -78,10 +78,8 @@ def split_order(order) -> dict:
 
 
 def sales_by_owner(since=None) -> dict:
-    """{owner pk or None: {"amount": Decimal, "qty": int, "orders": int}} over orders that count as sales."""
-    items = OrderItem.objects.filter(order__status__in=Order.ACCEPTED_STATUSES)
-    if since is not None:
-        items = items.filter(order__created_at__gte=since)
+    """{owner pk or None: {"amount": Decimal, "qty": int, "orders": int}} over paid orders (``Order.objects.sales``)."""
+    items = OrderItem.objects.filter(order__in=Order.objects.sales(since))
     rows = list(items.annotate(who=Coalesce("owner_id", "product__owner_id", output_field=IntegerField()))
                 .values("order_id", "who", "kind")
                 .annotate(amount=Sum(F("unit_price") * F("quantity")), qty=Sum("quantity")).order_by())

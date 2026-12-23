@@ -19,7 +19,7 @@
     <a href="?{% if t.key %}tab={{ t.key }}{% endif %}{% if q %}{% if t.key %}&amp;{% endif %}q={{ q|urlencode }}{% endif %}"{% if t.key == tab %} class="is-active" aria-current="page"{% endif %}>{{ t.label }}<span>{{ t.n }}</span></a>
   {% endfor %}
 </nav>
-{% if tab == "new" %}<p class="tab-hint">Покупці отримали номер, але ще не написали вам. Товари за цими замовленнями не відкладено, у статистику вони не потрапляють. Коли покупець напише, введіть його номер угорі.</p>{% endif %}
+{% if tab == "new" %}<p class="tab-hint">Покупці отримали номер, але ще не написали вам. Товари за цими замовленнями не відкладено. Коли покупець напише, введіть його номер угорі.</p>{% endif %}
 <details class="order-dates"{% if date_from or date_to %} open{% endif %}>
   <summary>За датою оформлення{% if date_from or date_to %}: {{ date_from|default:"…" }} — {{ date_to|default:"…" }}{% endif %}</summary>
   <form class="pfilters" method="get">

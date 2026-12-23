@@ -204,6 +204,10 @@ def change_status(order: Order, status: str, note: str = "", by=None, notify: bo
             order.payment_status = "paid"
         if status == Order.STATUS_DELIVERED and order.payment_method == Order.PAYMENT_COD:
             order.payment_status = "paid"
+        waiting = (Order.STATUS_NEW, Order.STATUS_AWAITING_PAYMENT)
+        if status in waiting and previous not in waiting and order.is_paid:
+            # moved back by hand: the payment was confirmed by mistake or returned, it is not revenue any more
+            order.payment_status, order.paid_at = "pending", None
         if order.payment_status == "paid" and not order.paid_at:
             order.paid_at = now
         order.save(update_fields=["status", "payment_status", "status_changed_at", "paid_at", "updated_at"])
@@ -238,6 +242,8 @@ def allowed_actions(order: Order) -> list[str]:
     status = order.status
     if status == Order.STATUS_NEW:  # first the buyer writes and the goods are put aside, then the money
         return ["accept", "cancel"]
+    if status == Order.STATUS_COMPLETED and not order.is_paid:
+        return ["pay"]  # finished first, the money came later: without this it would never become revenue
     if status in Order.CLOSED_STATUSES:
         return []
     actions = []
@@ -281,8 +287,8 @@ def confirm_payment(order: Order, by=None) -> Order:
     """The administrator has the money: the order becomes paid, with the date of the confirmation."""
     if order.is_paid:
         raise ActionError("Оплату цього замовлення вже підтверджено")
-    if order.status in Order.CLOSED_STATUSES:
-        raise ActionError("Замовлення закрите — оплату підтвердити не можна")
+    if not order.is_accepted:
+        raise ActionError("Оплату можна підтвердити лише для прийнятого замовлення")
     note = f"Оплату {order.total} ₴ підтвердив адміністратор"
     if order.status in (Order.STATUS_AWAITING_PAYMENT, Order.STATUS_CONFIRMED):
         return change_status(order, Order.STATUS_PAID, note=note, by=by)

@@ -3,7 +3,7 @@
   <h2 id="tg-title">{% if order.is_accepted %}Про оплату домовтеся з адміністратором у Telegram{% else %}Для завершення оформлення та оплати вашого замовлення необхідно написати адміністратору в Telegram{% endif %}</h2>
   <ol class="tg-steps">
     {% if order.is_accepted %}<li class="is-done"><span><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>Товари відкладено для вас</li>
-    {% else %}<li><span>1</span>Напишіть адміністратору номер замовлення, і він відкладе товари для вас</li>{% endif %}
+    {% else %}<li><span>1</span><div>Напишіть номер замовлення {% if place.telegram %}на <a href="{{ place.telegram_url }}" target="_blank" rel="noopener">@{{ place.telegram }}</a>{% else %}адміністратору{% endif %}, і ми відкладемо товари для вас</div></li>{% endif %}
     <li><span>2</span>Адміністратор підкаже, як оплатити {{ order.total|uah }}</li>
     <li><span>3</span>Після оплати ми зберемо й відправимо замовлення</li>
   </ol>

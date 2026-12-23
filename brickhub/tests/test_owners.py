@@ -8,7 +8,7 @@ from accounts.models import User
 from cart.models import PromoCode
 from catalog.models import Product
 from orders.models import Order, OrderItem
-from orders.services import accept_order, change_status
+from orders.services import accept_order, apply_action, change_status
 from panel.owners import sales_by_owner, split_order
 
 from .factories import base_catalog, part_product, set_product
@@ -34,8 +34,9 @@ class OwnersTests(TestCase):
             self.client.post(reverse("cart:promo"), {"code": promo})
         self.client.post(reverse("orders:checkout"), CHECKOUT)
         order = Order.objects.order_by("-pk").first()
-        self.assertEqual(sales_by_owner(), {})  # not a sale until the administrator accepts it
         accept_order(order)
+        self.assertEqual(sales_by_owner(), {})  # not a sale until the administrator confirms the payment
+        apply_action(order, "pay")
         return order
 
     def test_a_new_listing_belongs_to_who_adds_it(self):

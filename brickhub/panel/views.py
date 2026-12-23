@@ -54,16 +54,14 @@ def _page(request, qs, per=50):
 def dashboard(request):
     now = timezone.now()
     today = timezone.localdate()
-    orders = Order.objects.filter(status__in=Order.ACCEPTED_STATUSES)
 
     def window(days):
-        since = now - timedelta(days=days)
-        agg = orders.filter(created_at__gte=since).aggregate(total=Sum("total"), n=Count("id"))
+        agg = Order.objects.sales(now - timedelta(days=days)).aggregate(total=Sum("total"), n=Count("id"))
         return {"total": agg["total"] or Decimal("0"), "n": agg["n"],
                 "avg": (agg["total"] or 0) / agg["n"] if agg["n"] else Decimal("0")}
 
     start = today - timedelta(days=29)
-    daily_rows = (orders.filter(created_at__date__gte=start).annotate(day=TruncDate("created_at"))
+    daily_rows = (Order.objects.sales().annotate(day=TruncDate("sold_at")).filter(day__gte=start)
                   .values("day").annotate(total=Sum("total"), n=Count("id")))
     by_day = {r["day"]: r for r in daily_rows}
     days = []
@@ -77,8 +75,7 @@ def dashboard(request):
     max_n = max(s["n"] for s in stages) or 1
     for s in stages:
         s["pct"] = round(s["n"] / max_n * 100)
-    top = (OrderItem.objects.filter(order__status__in=Order.ACCEPTED_STATUSES,
-                                    order__created_at__gte=now - timedelta(days=30))
+    top = (OrderItem.objects.filter(order__in=Order.objects.sales(now - timedelta(days=30)))
            .values("sku", "title").annotate(qty=Sum("quantity"), revenue=Sum(F("unit_price") * F("quantity")))
            .order_by("-revenue")[:10])
     low_stock = (Product.objects.active().filter(inventory__quantity__lte=F("inventory__low_stock_threshold"))
@@ -779,9 +776,9 @@ def order_packing(request, pk):
 @staff_required
 def user_list(request):
     User = get_user_model()
-    bought = Q(orders__status__in=Order.ACCEPTED_STATUSES)
-    qs = User.objects.annotate(n_orders=Count("orders", filter=bought),
-                               spent=Sum("orders__total", filter=bought)).order_by("-date_joined")
+    qs = User.objects.annotate(
+        n_orders=Count("orders", filter=Q(orders__status__in=Order.ACCEPTED_STATUSES)),
+        spent=Sum("orders__total", filter=Q(orders__in=Order.objects.sales()))).order_by("-date_joined")
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(email__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q) |

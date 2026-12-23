@@ -5,10 +5,10 @@
 {% block content %}
 {% include "panel/_order_code.html" %}
 <div class="pgrid c4">
-  <div class="stat accent"><span>Виручка за 30 днів</span><b>{{ w30.total|uah }}</b><small>{{ w30.n }} {{ w30.n|plural:"замовлення,замовлення,замовлень" }}</small></div>
-  <div class="stat"><span>За 7 днів</span><b>{{ w7.total|uah }}</b><small>{{ w7.n }} {{ w7.n|plural:"замовлення,замовлення,замовлень" }}</small></div>
-  <div class="stat"><span>Сьогодні (24 год)</span><b>{{ w1.total|uah }}</b><small>{{ w1.n }} {{ w1.n|plural:"замовлення,замовлення,замовлень" }}</small></div>
-  <div class="stat"><span>Середній чек (30 днів)</span><b>{{ w30.avg|uah }}</b><small>без скасованих</small></div>
+  <div class="stat accent"><span>Виручка за 30 днів</span><b>{{ w30.total|uah }}</b><small>{{ w30.n }} {{ w30.n|plural:"оплачене замовлення,оплачені замовлення,оплачених замовлень" }}</small></div>
+  <div class="stat"><span>За 7 днів</span><b>{{ w7.total|uah }}</b><small>{{ w7.n }} {{ w7.n|plural:"оплачене замовлення,оплачені замовлення,оплачених замовлень" }}</small></div>
+  <div class="stat"><span>Сьогодні (24 год)</span><b>{{ w1.total|uah }}</b><small>{{ w1.n }} {{ w1.n|plural:"оплачене замовлення,оплачені замовлення,оплачених замовлень" }}</small></div>
+  <div class="stat"><span>Середній чек (30 днів)</span><b>{{ w30.avg|uah }}</b><small>лише оплачені</small></div>
 </div>
 
 <section class="pcard" style="margin-top:16px">
@@ -34,12 +34,12 @@
       {% endif %}
     </table>
   </div>
-  <p class="muted" style="font-size:13px;margin:10px 0 0">Сума товарів без доставки й без скасованих замовлень; знижку за промокодом поділено між власниками пропорційно до суми їхніх товарів у замовленні. Хто чий товар, видно й змінюється у списку товарів.</p>
+  <p class="muted" style="font-size:13px;margin:10px 0 0">Лише оплачені замовлення, за днем оплати. Сума товарів без доставки; знижку за промокодом поділено між власниками пропорційно до суми їхніх товарів у замовленні. Хто чий товар, видно й змінюється у списку товарів.</p>
 </section>
 
 <div class="pgrid c21" style="margin-top:16px">
   <section class="pcard">
-    <h2>Виручка по днях <span class="muted" style="font-weight:500;font-size:13px">останні 30 днів</span></h2>
+    <h2>Виручка по днях <span class="muted" style="font-weight:500;font-size:13px">за днем оплати, останні 30 днів</span></h2>
     <div class="chart" role="img" aria-label="Виручка по днях за останні 30 днів">
       {% for d in days %}
         <div class="bar{% if not d.total %} is-zero{% endif %}"><i style="height:{% if d.total %}{{ d.pct|floatformat:0 }}{% else %}1{% endif %}%"></i><span class="tip">{{ d.date|date:"j E" }} · {{ d.total|uah }} · {{ d.n }} зам.</span></div>
