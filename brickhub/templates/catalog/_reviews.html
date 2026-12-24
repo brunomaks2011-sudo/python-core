@@ -1,0 +1,45 @@
+{% load shop_tags %}{# Buyers' reviews, the last block of a page: a deck to leaf through, the form and the shop's Telegram. Needs `rv` (catalog/reviews.py, reviews_block). #}
+<section class="rv" id="reviews" aria-labelledby="reviews-title"{% if not rv.product %} data-reveal{% endif %}>
+  <div class="rv-head">
+    <h2 id="reviews-title">{% if rv.product %}Відгуки про товар{% else %}Відгуки покупців{% endif %}</h2>
+    {% if rv.total %}
+      <div class="rv-score">
+        <b>{{ rv.average|floatformat:1 }}</b>
+        <div>{% include "catalog/_stars.html" with rating=rv.average %}<span>{{ rv.total }} {{ rv.total|plural:"відгук,відгуки,відгуків" }}</span></div>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="rv-deck" data-deck>
+    {% if rv.items %}
+      <div class="rv-track{% if rv.items|length == 1 %} is-one{% endif %}" data-deck-track tabindex="0" role="group" aria-label="Відгуки, гортайте вліво та вправо">
+        {% for r in rv.items %}<span class="rv-stop" aria-hidden="true"></span><div class="rv-slide">{% include "catalog/_review_card.html" with about=rv.product %}</div>{% endfor %}
+      </div>
+      {% if rv.items|length > 1 %}
+        <div class="rv-nav" data-deck-nav>
+          <button class="rv-arrow" type="button" data-deck-step="-1" aria-label="Попередній відгук" disabled><svg class="ic"><use href="#i-chev-left"/></svg></button>
+          {% if rv.items|length <= 10 %}
+            <div class="rv-studs">{% for r in rv.items %}<button type="button" data-deck-go="{{ forloop.counter0 }}" aria-label="Відгук {{ forloop.counter }} з {{ rv.items|length }}"{% if forloop.first %} aria-current="true"{% endif %}></button>{% endfor %}</div>
+          {% else %}
+            <span class="rv-count" aria-live="polite"><b data-deck-index>1</b> з {{ rv.items|length }}</span>
+          {% endif %}
+          <button class="rv-arrow" type="button" data-deck-step="1" aria-label="Наступний відгук"><svg class="ic"><use href="#i-chev-right"/></svg></button>
+          {% if rv.total > rv.items|length %}<a class="rv-all" href="{% url 'catalog:reviews' %}">Усі відгуки</a>{% endif %}
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="rv-track is-one"><div class="rv-slide"><div class="rv-card is-empty">
+        <p>{% if rv.product %}Про цей товар ще ніхто не писав{% else %}Відгуків ще немає{% endif %}</p>
+        <span>Купували {% if rv.product %}його{% else %}в нас{% endif %}? Розкажіть, як усе пройшло, і додайте фото.</span>
+      </div></div></div>
+    {% endif %}
+  </div>
+
+  <div class="rv-act">
+    {% include "catalog/_review_button.html" %}
+    {% include "partials/telegram.html" %}
+  </div>
+
+  {% include "catalog/_review_form.html" %}
+</section>
+{% include "catalog/_review_viewer.html" %}

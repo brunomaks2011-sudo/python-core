@@ -1,0 +1,6 @@
+{# «Написати відгук»: opens the form below, or signs the visitor in first. Needs `rv`. #}
+{% if user.is_authenticated %}
+  <a class="btn btn-lg btn-yellow" href="#review-form" data-review-write>{% if rv.mine %}Змінити ваш відгук{% else %}Написати відгук{% endif %}</a>
+{% else %}
+  <a class="btn btn-lg btn-yellow" href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}%23review-form">Написати відгук</a>
+{% endif %}

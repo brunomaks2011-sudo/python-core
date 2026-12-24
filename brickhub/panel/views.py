@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import user_passes_test
 from django.core.paginator import Paginator
-from django.db.models import BooleanField, Count, ExpressionWrapper, F, Q, Sum
+from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, F, OuterRef, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import Http404, HttpResponse, JsonResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -30,6 +30,7 @@ from catalog.media import catalogue_pictures
 from catalog.item_info import element_for, known_part, lego_numbers, new_minifig_info, new_part_info, new_set_info
 from catalog.images import photos_to_process, remove_photo_background, restore_photo_background
 from catalog.notifications import notify_back_in_stock
+from catalog.reviews import reviews_to_check
 from core.utils import plural_uk
 from orders.models import Order, OrderItem, OrderNumber, OrderSettings
 from orders.services import (
@@ -94,7 +95,7 @@ def dashboard(request):
         "new_users": User.objects.filter(date_joined__gte=now - timedelta(days=30)).count(),
         "users_total": User.objects.count(),
         "pending_notifications": StockNotification.objects.filter(notified_at__isnull=True).count(),
-        "pending_reviews": Review.objects.filter(is_published=False).count(),
+        "reviews_to_check": reviews_to_check().count(),
         "section": "dashboard",
     }
     return render(request, "panel/dashboard.html", ctx)
@@ -882,19 +883,33 @@ def user_detail(request, pk):
 # ---------------------------------------------------------------------------
 @staff_required
 def review_list(request):
-    qs = Review.objects.select_related("product", "user")
     if request.method == "POST":
         review = get_object_or_404(Review, pk=request.POST.get("id"))
-        action = request.POST.get("action")
-        if action == "delete":
-            review.delete()
-        else:
-            review.is_published = action == "publish"
-            review.save(update_fields=["is_published"])
-            review.product.refresh_rating()
-        messages.success(request, "Готово")
-        return redirect("panel:reviews")
+        messages.success(request, _review_action(review, request.POST))
+        return redirect(request.get_full_path())
+    # the ones that wait for a look at their photos come first
+    qs = (Review.objects.select_related("product", "user").prefetch_related("photos")
+          .annotate(to_check=Exists(reviews_to_check().filter(pk=OuterRef("pk")))).order_by("-to_check", "-created_at"))
     return render(request, "panel/reviews.html", {"page": _page(request, qs, 40), "section": "reviews"})
+
+
+def _review_action(review, data) -> str:
+    """Do what the pressed button says and return the message about it."""
+    action = data.get("action")
+    if action == "delete":
+        review.delete()
+        return "Відгук видалено"
+    if action == "photos":
+        review.photos.update(is_approved=True)
+        return "Фото тепер видно на сайті"
+    if action == "photo_delete":
+        get_object_or_404(review.photos, pk=data.get("photo")).delete()
+        return "Фото видалено"
+    review.is_published = action == "publish"
+    review.save(update_fields=["is_published"])
+    if review.product_id:
+        review.product.refresh_rating()
+    return "Відгук видно на сайті" if review.is_published else "Відгук приховано"
 
 
 @staff_required

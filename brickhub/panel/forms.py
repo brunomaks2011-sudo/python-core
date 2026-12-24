@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Case, Q, When
 
 from cart.models import PromoCode
-from catalog.images import validate_image_file
+from catalog.forms import MultipleImageField
 from catalog.models import Category, category_tree, Color, Element, LegoSet, Minifigure, Part, Product, Theme
 from orders.models import Order, OrderSettings
 
@@ -344,23 +344,6 @@ class ProductForm(forms.ModelForm):
                     InventoryMovement.objects.create(inventory=inv, change=change, quantity_after=inv.quantity,
                                                      reason="manual", user=getattr(self, "user", None))
         return product
-
-
-class MultipleFileInput(forms.ClearableFileInput):
-    allow_multiple_selected = True
-
-
-class MultipleImageField(forms.FileField):
-    # listing the formats makes iPhones send JPEG instead of HEIC
-    widget = MultipleFileInput(attrs={"accept": "image/jpeg,image/png,image/webp,image/gif"})
-
-    def clean(self, data, initial=None):
-        files = data if isinstance(data, (list, tuple)) else ([data] if data else [])
-        cleaned = []
-        for f in files[:12]:
-            validate_image_file(f)
-            cleaned.append(f)
-        return cleaned
 
 
 class ImagesForm(forms.Form):

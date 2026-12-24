@@ -1,9 +1,12 @@
+from functools import partial
+
 from django.conf import settings
 from django.core.cache import cache
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 
-from .models import Category, Color, Product, Review, Theme
+from .models import Category, Color, Product, Review, ReviewPhoto, Theme
 
 
 @receiver([post_save, post_delete], sender=Category)
@@ -29,3 +32,11 @@ def review_deleted(sender, instance, **kwargs):
     product = Product.objects.filter(pk=instance.product_id).first()
     if product:
         product.refresh_rating()
+
+
+@receiver(post_delete, sender=ReviewPhoto)
+def review_photo_deleted(sender, instance, **kwargs):
+    """The files go with the photo, whatever took it away: its author, the panel, a deleted review, listing or account."""
+    for field in (instance.image, instance.thumbnail):
+        if field:
+            transaction.on_commit(partial(field.storage.delete, field.name))

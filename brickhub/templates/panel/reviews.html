@@ -2,15 +2,44 @@
 {% block title %}Відгуки{% endblock %}
 {% block heading %}Відгуки покупців{% endblock %}
 {% block content %}
-<div class="ptable-wrap"><table class="ptable">
-  <thead><tr><th>Товар</th><th>Автор</th><th>Оцінка</th><th>Відгук</th><th>Статус</th><th></th></tr></thead>
-  <tbody>{% for r in page.object_list %}
-    <tr><td><a class="link" href="{{ r.product.get_absolute_url }}#reviews" target="_blank">{{ r.product.title|truncatechars:40 }}</a></td><td>{{ r.user.email }}</td><td class="stars">{{ r.rating|stars }}</td><td style="max-width:420px">{% if r.title %}<b>{{ r.title }}</b><br>{% endif %}{{ r.text|truncatechars:200 }}</td>
-      <td>{% if r.is_published %}<span class="badge badge-green">Опубліковано</span>{% else %}<span class="badge">Приховано</span>{% endif %}</td>
-      <td><form method="post" class="row" style="flex-wrap:nowrap">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
-        {% if r.is_published %}<button class="btn btn-sm btn-soft" name="action" value="hide">Приховати</button>{% else %}<button class="btn btn-sm btn-soft" name="action" value="publish">Опублікувати</button>{% endif %}
-        <button class="btn btn-sm btn-ghost" name="action" value="delete" aria-label="Видалити"><svg class="ic"><use href="#i-trash"/></svg></button></form></td></tr>
-  {% empty %}<tr><td colspan="6" class="muted" style="padding:28px">Відгуків ще немає.</td></tr>{% endfor %}</tbody>
-</table></div>
+<p class="muted" style="max-width:64ch;margin:0 0 16px">Текст відгуку видно на сайті одразу. Фото покупців чекають, доки ви їх подивитесь і дозволите.</p>
+<div class="rvp-list">
+  {% for r in page.object_list %}
+    {% with photos=r.photos.all waiting=r.waiting_photos name=r.user.first_name|default:"Покупець" %}
+    <article class="pcard rvp" data-review>
+      <div class="rv-body">
+        <div class="rvp-head">{% include "catalog/_stars.html" with rating=r.rating %}
+          {% if r.product %}<a class="link" href="{{ r.product.get_absolute_url }}#reviews" target="_blank" rel="noopener">{{ r.product.title }}</a>{% else %}<a class="link" href="{% url 'catalog:reviews' %}" target="_blank" rel="noopener">Про магазин</a>{% endif %}
+          {% if not r.is_published %}<span class="badge">Приховано</span>{% elif waiting %}<span class="badge badge-yellow">Фото на перевірці</span>{% endif %}
+        </div>
+        {% if r.title %}<h3>{{ r.title }}</h3>{% endif %}
+        <p class="rv-text">{{ r.text|linebreaksbr }}</p>
+        <p class="rvp-who"><b>{{ name }}</b> {{ r.user.email }}, <time datetime="{{ r.created_at|date:'c' }}">{{ r.created_at|date:"j E Y, H:i" }}</time></p>
+      </div>
+      {% if photos %}
+        <div class="rvp-photos">
+          {% for ph in photos %}
+            <div class="rvp-photo"><a href="{{ ph.image.url }}" target="_blank" rel="noopener" data-review-photo><img src="{{ ph.thumbnail.url }}" alt="Фото {{ forloop.counter }}, {{ name }}" loading="lazy"></a>
+              {% if not ph.is_approved %}<span class="rv-wait">чекає</span>{% endif %}
+              <button class="rv-x" type="submit" form="rvp-{{ r.pk }}-photo" name="photo" value="{{ ph.pk }}" aria-label="Видалити фото {{ forloop.counter }}"><svg class="ic"><use href="#i-x"/></svg></button></div>
+          {% endfor %}
+        </div>
+        <form id="rvp-{{ r.pk }}-photo" method="post" data-confirm="Видалити це фото з відгуку?">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}"><input type="hidden" name="action" value="photo_delete"></form>
+      {% endif %}
+      <div class="rvp-actions">
+        <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
+          {% if waiting and r.is_published %}<button class="btn btn-primary" name="action" value="photos"><svg class="ic"><use href="#i-check"/></svg>Показати фото на сайті</button>{% endif %}
+          {% if r.is_published %}<button class="btn" name="action" value="hide">Приховати відгук</button>{% else %}<button class="btn btn-primary" name="action" value="publish">Повернути на сайт</button>{% endif %}
+        </form>
+        <form method="post" data-confirm="Видалити відгук назавжди{% if photos %} разом із фото{% endif %}?">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}"><input type="hidden" name="action" value="delete">
+          <button class="btn btn-ghost" type="submit"><svg class="ic"><use href="#i-trash"/></svg>Видалити</button></form>
+      </div>
+    </article>
+    {% endwith %}
+  {% empty %}
+    <p class="pcard muted">Відгуків ще немає.</p>
+  {% endfor %}
+</div>
 {% include "partials/pagination.html" %}
+{% include "catalog/_review_viewer.html" %}
 {% endblock %}

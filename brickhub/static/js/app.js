@@ -443,6 +443,343 @@
     sync();
   });
 
+  /* ---------- reviews: a deck to leaf through ---------- */
+  // The browser moves the cards (scroll snapping, position: sticky); here they get their depth, the arrows and studs.
+  $$("[data-deck]").forEach((deck) => {
+    const track = deck.querySelector("[data-deck-track]");
+    const slides = track ? $$(".rv-slide", track) : [];
+    if (slides.length < 2) return;
+    const cards = slides.map((s) => s.firstElementChild), stops = $$(".rv-stop", track);
+    const arrows = $$("[data-deck-step]", deck), studs = $$("[data-deck-go]", deck), index = deck.querySelector("[data-deck-index]");
+    let marks = [], width = 0, at = 0, aim = 0, queued = false, rest = null, pull = null, pulled = false;
+    // where every card stands when it is in front; a new width of the page moves them, the card in front stays the same
+    const fit = () => {
+      width = track.clientWidth;
+      marks = stops.map((s) => s.offsetLeft - stops[0].offsetLeft);
+      track.scrollLeft = marks[aim];
+      paint();
+    };
+    const sync = () => {
+      arrows.forEach((b) => { b.disabled = Number(b.dataset.deckStep) < 0 ? aim === 0 : aim === slides.length - 1; });
+      studs.forEach((b, i) => (i === aim ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current")));
+      if (index) index.textContent = String(aim + 1);
+    };
+    const paint = () => {
+      queued = false;
+      if (track.clientWidth !== width) { fit(); return; }
+      const step = marks[1] - marks[0] || 1;
+      if (!calm.matches) cards.forEach((card, i) => {
+        const d = (marks[i] - track.scrollLeft) / step;  // 0 in front, above 0 still to come, below 0 already read
+        const read = Math.min(Math.max(-d, 0), 2), next = Math.min(Math.max(d, 0), 1);
+        // the cards that are not in front stand in the shade; the one read before the last is gone
+        card.style.transform = read ? `translateX(${-14 * read}px) scale(${1 - .07 * read})` : next ? `scale(${1 - .05 * next})` : "";
+        card.style.filter = read || next ? `brightness(${1 - .2 * Math.min(read || next, 1)})` : "";
+        card.style.opacity = read > 1 ? String(2 - read) : "";
+        card.style.visibility = read === 2 ? "hidden" : "";
+      });
+      const now = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / step)));
+      if (now !== at) { at = now; if (!track.classList.contains("is-going")) { aim = at; sync(); } }
+    };
+    const go = (i, how = "smooth") => {
+      aim = Math.min(slides.length - 1, Math.max(0, i));
+      sync();
+      if (Math.abs(track.scrollLeft - marks[aim]) < 1) { settle(); return; }
+      track.classList.add("is-going");
+      track.scrollTo({ left: marks[aim], behavior: calm.matches ? "auto" : how });
+    };
+    const settle = () => {
+      track.classList.remove("is-going", "is-free");
+      aim = at;
+      sync();
+    };
+    track.addEventListener("scroll", () => {
+      if (!queued) { queued = true; requestAnimationFrame(paint); }
+      clearTimeout(rest);
+      if (!pull) rest = setTimeout(settle, 140);
+    }, { passive: true });
+    arrows.forEach((b) => b.addEventListener("click", () => go(aim + Number(b.dataset.deckStep))));
+    studs.forEach((b) => b.addEventListener("click", () => go(Number(b.dataset.deckGo))));
+    track.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      go(aim + (e.key === "ArrowRight" ? 1 : -1));
+    });
+    // a card on the side comes to the front first; its links and photos answer once it is there
+    track.addEventListener("click", (e) => {
+      const i = slides.indexOf(e.target.closest(".rv-slide"));
+      if (pulled || (i >= 0 && i !== at)) { e.preventDefault(); e.stopPropagation(); }
+      if (!pulled && i >= 0 && i !== at) go(i);
+    }, true);
+    track.addEventListener("focusin", (e) => {
+      const i = slides.indexOf(e.target.closest(".rv-slide"));
+      if (i >= 0 && i !== at && e.target.matches(":focus-visible")) go(i);
+    });
+    // a mouse can pull the cards too, the way a finger does
+    track.classList.add("is-deck");
+    track.addEventListener("dragstart", (e) => e.preventDefault());
+    track.addEventListener("pointerdown", (e) => {
+      pulled = false;
+      if (e.pointerType === "mouse" && e.button === 0) pull = { x: e.clientX, from: track.scrollLeft, at, on: false };
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!pull) return;
+      const dx = e.clientX - pull.x;
+      if (!pull.on) {
+        if (Math.abs(dx) < 6) return;
+        pull.on = true;
+        track.classList.add("is-dragging", "is-free");
+        getSelection().removeAllRanges();
+      }
+      track.scrollLeft = pull.from - dx;
+    });
+    const drop = (e) => {
+      if (!pull) return;
+      const { on, x, at: from } = pull, dx = e.clientX - x;
+      pull = null;
+      if (!on) return;
+      pulled = true;  // this was a pull, not a click on what happened to be under the pointer
+      setTimeout(() => { pulled = false; }, 50);
+      track.classList.remove("is-dragging");
+      go(at !== from ? at : Math.abs(dx) > 50 ? from + (dx < 0 ? 1 : -1) : from);
+    };
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", drop);
+    new ResizeObserver(fit).observe(track);
+    fit();
+  });
+  // «Читати повністю» under a text that does not fit its card
+  const cutTexts = () => $$("[data-review-more]").forEach((more) => {
+    more.hidden = !$$("h3, [data-review-text]", more.parentElement).some((el) => el.scrollHeight > el.clientHeight + 2);
+  });
+  if ($("[data-review-more]")) {
+    cutTexts();
+    window.addEventListener("resize", cutTexts);
+    document.fonts && document.fonts.ready.then(cutTexts);
+  }
+
+  /* ---------- reviews: one card large ---------- */
+  const viewer = $("[data-review-viewer]");
+  if (viewer && viewer.showModal) {
+    const stage = viewer.querySelector("[data-viewer-stage]"), photo = viewer.querySelector("[data-viewer-photo]");
+    const count = viewer.querySelector("[data-viewer-count]"), text = viewer.querySelector("[data-viewer-text]");
+    let photos = [], shown = 0;
+    const show = (i) => {
+      shown = (i + photos.length) % photos.length;
+      const { href, small, alt } = photos[shown];
+      // the card's copy is there at once; the large one takes its place when it has arrived
+      const large = new Image();
+      photo.src = small;
+      photo.alt = alt;
+      large.src = href;
+      large.decode().then(() => { if (photo.src === small) photo.src = href; }, () => {});
+      count.textContent = `${shown + 1} / ${photos.length}`;
+    };
+    const step = (by) => {
+      if (photos.length < 2) return;
+      show(shown + by);
+      play(photo, [{ opacity: 0, transform: `translateX(${by * 28}px)` }, { opacity: 1, transform: "none" }],
+           { duration: 260, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    };
+    const openReview = (card, link) => {
+      const links = $$("[data-review-photo]", card);
+      photos = links.map((a) => { const img = a.querySelector("img"); return { href: a.href, small: img.src, alt: img.alt }; });
+      viewer.classList.toggle("is-text", !photos.length);
+      stage.classList.toggle("is-single", photos.length === 1);
+      const body = card.querySelector(".rv-body").cloneNode(true);
+      const more = body.querySelector("[data-review-more]");
+      if (more) more.remove();
+      text.replaceChildren(body);
+      if (photos.length) show(Math.max(0, links.indexOf(link)));
+      viewer.showModal();
+      viewer.scrollTop = text.scrollTop = 0;
+    };
+    document.addEventListener("click", (e) => {
+      const opener = e.target.closest("[data-review-photo], [data-review-more]");
+      if (!opener || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      openReview(opener.closest("[data-review]"), opener);
+    });
+    viewer.addEventListener("click", (e) => {
+      const by = e.target.closest("[data-viewer-step]");
+      if (by) step(Number(by.dataset.viewerStep));
+      // a click on the dimmed page closes the window too
+      else if (e.target === viewer || e.target.closest("[data-viewer-close]")) viewer.close();
+    });
+    viewer.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") step(-1);
+      if (e.key === "ArrowRight") step(1);
+    });
+    let x0 = null, y0 = null;
+    stage.addEventListener("touchstart", (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
+    stage.addEventListener("touchend", (e) => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+      x0 = null;
+    }, { passive: true });
+  }
+
+  /* ---------- reviews: the form ---------- */
+  const review = $("[data-review-form]");
+  if (review) {
+    const openForm = (how) => {
+      review.classList.add("is-open");
+      review.scrollIntoView({ block: "start", behavior: calm.matches ? "auto" : how });
+      const first = review.querySelector("[name=rating]:checked") || review.querySelector("[name=rating]");
+      first.focus({ preventScroll: true });
+    };
+    review.dataset.ready = "";  // from here on the class opens the form, not the address
+    review.noValidate = true;   // the messages below say it in place
+    if (location.hash === "#review-form") openForm("auto");
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("[data-review-write]")) { e.preventDefault(); openForm("smooth"); }
+      if (e.target.closest("[data-review-close]")) {
+        e.preventDefault();
+        review.classList.remove("is-open");
+        $("#reviews").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+      }
+    });
+
+    const complain = (errors) => {
+      let first = null;
+      $$("[data-error]", review).forEach((p) => {
+        const said = errors[p.dataset.error];
+        p.textContent = said || "";
+        p.hidden = !said;
+        if (said && !first) first = p;
+      });
+      if (first) first.parentElement.scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" });
+      return Boolean(first);
+    };
+    // a message goes away as soon as its field is being filled in
+    review.addEventListener("input", (e) => {
+      const said = e.target.closest(".rv-field").querySelector("[data-error]");
+      said.textContent = "";
+      said.hidden = true;
+    });
+
+    // photos: previews to add and take away; big ones are made smaller right here, so they go up fast on a weak connection
+    const box = review.querySelector("[data-review-photos]"), input = box.querySelector("[type=file]"), add = input.closest(".rv-add");
+    const max = Number(box.dataset.max), note = box.querySelector("[data-error]");
+    let chosen = [], busy = Promise.resolve();
+    const kept = () => $$(".is-saved input:not(:checked)", box).length;
+    const refresh = () => {
+      const files = new DataTransfer();
+      chosen.forEach((c) => c.file && files.items.add(c.file));
+      input.files = files.files;
+      add.hidden = kept() + chosen.length >= max;
+    };
+    const tell = (message) => { note.textContent = message; note.hidden = !message; };
+    const smaller = async (file) => {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        if (k === 1 && file.size < 1500000) return file;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.naturalWidth * k);
+        canvas.height = Math.round(img.naturalHeight * k);
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", .88));
+        return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    // the tile takes its place at once; the returned job opens the photo and puts it there
+    const take = (file) => {
+      const tile = document.createElement("div");
+      tile.className = "rv-tile is-new is-wait";
+      const item = { file: null, tile };
+      chosen.push(item);
+      add.before(tile);
+      return () => fill(item, file);
+    };
+    const fill = async (item, file) => {
+      const { tile } = item;
+      try {
+        item.file = await smaller(file);
+      } catch (_) {
+        chosen = chosen.filter((c) => c !== item);
+        tile.remove();
+        tell(`Не вдалося відкрити «${file.name}». Підійдуть фото JPG, PNG або WebP.`);
+        refresh();
+        return;
+      }
+      tile.classList.remove("is-wait");
+      const img = document.createElement("img"), away = document.createElement("button");
+      img.src = URL.createObjectURL(item.file);
+      img.alt = file.name;
+      away.type = "button";
+      away.className = "rv-x";
+      away.setAttribute("aria-label", `Прибрати фото ${file.name}`);
+      away.innerHTML = '<svg class="ic"><use href="#i-x"/></svg>';
+      away.addEventListener("click", () => {
+        chosen = chosen.filter((c) => c !== item);
+        URL.revokeObjectURL(img.src);
+        tile.remove();
+        tell("");
+        refresh();
+      });
+      tile.append(img, away);
+      refresh();
+    };
+    let picks = true;
+    try { new DataTransfer(); } catch (_) { picks = false; }  // Safari before 14.1: its own field sends the photos as they are
+    if (picks) input.addEventListener("change", () => {
+      const files = Array.from(input.files), room = max - kept() - chosen.length;
+      tell(files.length > room ? `До одного відгуку можна додати не більше ${max} фото.` : "");
+      const jobs = files.slice(0, room).map(take);
+      // one by one: five big photos opened together are more than a phone's memory
+      busy = busy.then(async () => { for (const job of jobs) await job(); });
+      refresh();
+    });
+    box.addEventListener("change", (e) => {
+      if (!e.target.closest(".is-saved")) return;
+      const over = kept() + chosen.length > max;
+      if (over) e.target.checked = true;
+      tell(over ? `До одного відгуку можна додати не більше ${max} фото.` : "");
+      refresh();
+    });
+
+    let sending = false;
+    review.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (sending) return;
+      const missing = {};
+      if (!review.querySelector("[name=rating]:checked")) missing.rating = "Поставте оцінку.";
+      if (!review.querySelector("[name=text]").value.trim()) missing.text = "Напишіть хоча б кілька слів.";
+      if (complain(missing)) return;
+      const btn = review.querySelector("[type=submit]");
+      sending = true;
+      btn.classList.add("is-loading");
+      btn.setAttribute("aria-busy", "true");
+      try {
+        await busy;
+        const { ok, data } = await post(review);
+        if (ok && data.ok) {
+          const to = new URL(data.url, location.href);
+          if (to.pathname + to.search === location.pathname + location.search) { location.hash = to.hash; location.reload(); }
+          else location.href = to;
+          return;  // the button keeps waiting until the page is replaced
+        }
+        if (data.login) { location.href = data.login; return; }
+        if (!data.errors || !complain(data.errors)) toast(data.message || "Не вдалося зберегти відгук. Спробуйте ще раз.", "error");
+      } catch (_) {
+        toast("Відгук не надіслано: немає зв'язку. Спробуйте ще раз.", "error");
+      }
+      sending = false;
+      btn.classList.remove("is-loading");
+      btn.removeAttribute("aria-busy");
+    });
+  }
+
   /* ---------- filters & sorting ---------- */
   document.addEventListener("change", (e) => {
     const el = e.target;

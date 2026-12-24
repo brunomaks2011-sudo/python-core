@@ -1,0 +1,45 @@
+{# The form of a review with photos. Closed until asked for; works from the address too (#review-form). Needs `rv`. #}
+{% if user.is_authenticated %}
+<form class="rv-form" id="review-form" method="post" action="{{ rv.action }}" enctype="multipart/form-data" data-review-form>{% csrf_token %}
+  {% if all_reviews %}<input type="hidden" name="all" value="1">{% endif %}
+  <div class="rv-form-head">
+    <h3>{% if rv.mine %}Ваш відгук{% elif rv.product %}Відгук про {{ rv.product.title }}{% else %}Відгук про магазин{% endif %}</h3>
+    <a class="rv-close" href="#reviews" data-review-close aria-label="Закрити форму"><svg class="ic"><use href="#i-x"/></svg></a>
+  </div>
+
+  <fieldset class="rv-field">
+    <legend>Оцінка</legend>
+    <div class="rating-input">
+      {% for v in "54321" %}<input type="radio" id="rate-{{ v }}" name="rating" value="{{ v }}"{% if rv.mine.rating|stringformat:"s" == v %} checked{% endif %} required><label for="rate-{{ v }}" title="{{ v }} з 5"><span class="sr-only">{{ v }} з 5</span></label>{% endfor %}
+    </div>
+    <p class="error" data-error="rating" role="alert" hidden></p>
+  </fieldset>
+
+  <div class="field rv-field">
+    <label for="review-title">Заголовок <span class="req">необов'язково</span></label>
+    <input type="text" id="review-title" name="title" maxlength="120" value="{{ rv.mine.title|default:'' }}" placeholder="Коротко про головне">
+    <p class="error" data-error="title" role="alert" hidden></p>
+  </div>
+  <div class="field rv-field">
+    <label for="review-text">Відгук</label>
+    <textarea id="review-text" name="text" rows="4" maxlength="3000" required placeholder="Що сподобалось, що ні, кому радите">{{ rv.mine.text|default:'' }}</textarea>
+    <p class="error" data-error="text" role="alert" hidden></p>
+  </div>
+
+  <fieldset class="rv-field" data-review-photos data-max="5">
+    <legend>Фото <span class="req">до 5, необов'язково</span></legend>
+    <div class="rv-tiles">
+      {% for ph in rv.mine.photos.all %}
+        <label class="rv-tile is-saved"><img src="{{ ph.thumbnail.url }}" alt="Фото {{ forloop.counter }}" loading="lazy"><input type="checkbox" name="remove_photos" value="{{ ph.pk }}" aria-label="Прибрати фото {{ forloop.counter }}"><span class="rv-x" aria-hidden="true"><svg class="ic"><use href="#i-x"/></svg></span><span class="rv-gone" aria-hidden="true">Приберемо</span></label>
+      {% endfor %}
+      <label class="rv-tile rv-add"><input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp,image/gif"><svg class="ic" aria-hidden="true"><use href="#i-images"/></svg><span>Додати фото</span></label>
+    </div>
+    <p class="error" data-error="photos" role="alert" hidden></p>
+  </fieldset>
+
+  <div class="rv-send">
+    <button class="btn btn-lg btn-primary" type="submit"><span class="btn-label">{% if rv.mine %}Зберегти{% else %}Опублікувати відгук{% endif %}</span></button>
+    <p>Під відгуком буде ваше ім'я: {{ user.first_name|default:"Покупець" }}.{% if not user.is_staff %} Нові фото з'являться після перевірки.{% endif %}</p>
+  </div>
+</form>
+{% endif %}

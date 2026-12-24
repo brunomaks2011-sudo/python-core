@@ -1,0 +1,22 @@
+{% load shop_tags %}{# One review. Needs `r`; `about` is the product whose page this is: its own link is then left out. #}
+{% with photos=r.photos.all waiting=r.waiting_photos name=r.user.first_name|default:"Покупець" %}
+<article class="rv-card {% if photos %}has-photos{% elif r.text|length <= 140 %}is-short{% else %}is-long{% endif %}" data-review>
+  {% if photos %}
+    <div class="rv-photos" data-n="{{ photos|length }}">
+      {% for ph in photos %}<a class="rv-photo" href="{{ ph.image.url }}" target="_blank" rel="noopener" data-review-photo><img src="{{ ph.thumbnail.url }}" alt="Фото {{ forloop.counter }} до відгуку, {{ name }}" loading="lazy" decoding="async"></a>{% endfor %}
+      {% if waiting %}<span class="rv-wait">{% if waiting|length == photos|length %}Фото на перевірці{% else %}На перевірці: {{ waiting|length }}{% endif %}</span>{% endif %}
+    </div>
+  {% endif %}
+  <div class="rv-body">
+    {% include "catalog/_stars.html" with rating=r.rating %}
+    {% if r.title %}<h3>{{ r.title }}</h3>{% endif %}
+    <p class="rv-text" data-review-text>{{ r.text|linebreaksbr }}</p>
+    <button class="rv-more" type="button" data-review-more hidden>Читати повністю</button>
+    <div class="rv-who">
+      <span class="rv-brick" data-c="{{ r.user_id|make_list|last }}" aria-hidden="true">{{ name|slice:":1"|upper }}</span>
+      <div><b>{{ name }}</b><time datetime="{{ r.created_at|date:'c' }}">{{ r.created_at|date:"j E Y" }}</time></div>
+    </div>
+    {% if not about and r.product %}<a class="rv-product" href="{{ r.product.get_absolute_url }}">{% product_img r.product "mini" %}<span>{{ r.product.title }}</span></a>{% endif %}
+  </div>
+</article>
+{% endwith %}

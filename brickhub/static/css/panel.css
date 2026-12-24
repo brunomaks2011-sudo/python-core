@@ -232,6 +232,24 @@
 .other-status summary { cursor: pointer; list-style: none; }
 .other-status summary::-webkit-details-marker { display: none; }
 .how-list { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 10px; font-size: 14px; }
+
+/* ---------- reviews ---------- */
+.rvp-list { display: grid; gap: 12px; max-width: 980px; }
+.rvp-list > .pcard { margin: 0; }
+.rvp .rv-body { display: block; padding: 0; }
+.rvp .rv-body h3 { margin-top: 12px; font-size: 17px; }
+.rvp .rv-text { display: block; margin-top: 8px; font-size: 15px; }
+.rvp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+.rvp-who { margin: 10px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.rvp-who b { color: var(--ink); }
+.rvp-photos { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.rvp-photo { position: relative; width: 128px; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.rvp-photo a, .rvp-photo img { display: block; width: 100%; height: 100%; }
+.rvp-photo img { object-fit: cover; }
+.rvp-photo .rv-wait { left: 6px; bottom: 6px; padding: 3px 8px; }
+.rvp-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-top: 16px; }
+.rvp-actions form { display: flex; flex-wrap: wrap; gap: 10px; }
+
 @media (max-width: 860px) {
   .orders-list .col-del::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 12px; background: linear-gradient(90deg, transparent, var(--row-bg, #fff)); }
   .row-del { width: 44px; height: 44px; }

@@ -11,7 +11,7 @@ class StaticSitemap(Sitemap):
 
     def items(self):
         return ["core:home", "catalog:index", "catalog:part_finder", "catalog:colors", "core:delivery",
-                "core:about", "core:contacts", "core:returns", "core:guide"]
+                "core:about", "catalog:reviews", "core:contacts", "core:returns", "core:guide"]
 
     def location(self, item):
         return reverse(item)

@@ -12,6 +12,7 @@ from django.views.decorators.cache import cache_page
 from django.core.cache import cache
 
 from catalog.models import Category, Color, LegoSet, Part, Product, Theme, category_tree
+from catalog.reviews import reviews_block
 from catalog.structure import SERIES
 from catalog.views import recently_viewed
 
@@ -77,7 +78,7 @@ def home(request):
         "hero": hero, "popular": popular, "new": new, "bestsellers": bestsellers, "rare": rare,
         "minifigs": minifigs, "series": series, "part_categories": part_categories,
         "finder_categories": finder_categories,
-        "recent": recently_viewed(request), "seo": seo, "stats": stats,
+        "recent": recently_viewed(request), "seo": seo, "stats": stats, "reviews": reviews_block(request),
     })
 
 
@@ -128,8 +129,8 @@ def error_500(request):
 
 @require_safe
 def media_file(request, path):
-    """An uploaded product photo or series logo, for servers that do not serve /media/ themselves."""
-    if posixpath.normpath(path) != path or not path.startswith(("products/", "themes/")):
+    """An uploaded product photo, series logo or buyer's photo, for servers that do not serve /media/ themselves."""
+    if posixpath.normpath(path) != path or not path.startswith(("products/", "themes/", "reviews/")):
         raise Http404  # no "..", "//" or anything outside the photo and logo folders
     response = serve(request, path, document_root=settings.MEDIA_ROOT)
     # every upload gets a new file name, so browsers may keep photos for a long time

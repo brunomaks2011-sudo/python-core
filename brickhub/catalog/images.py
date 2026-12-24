@@ -22,6 +22,10 @@ logger = logging.getLogger("brickhub")
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 MAX_SIDE = 1600
 THUMB_SIDE = 600
+# a buyer's photo in a review card: crisp on a phone's dense screen
+REVIEW_THUMB_SIDE = 900
+# phones shoot up to 50 megapixels; opening anything much bigger takes more memory than a small hosting has
+MAX_REVIEW_PIXELS = 64_000_000
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF", "MPO"}
 
 
@@ -36,6 +40,8 @@ def validate_image_file(f) -> None:
             img.verify()
     except (UnidentifiedImageError, OSError, SyntaxError):
         raise ValidationError("Це не схоже на зображення (підтримуються JPG, PNG, WEBP).")
+    except Image.DecompressionBombError:
+        raise ValidationError("Зображення завелике.")
     finally:
         try:
             f.seek(pos)
@@ -45,14 +51,14 @@ def validate_image_file(f) -> None:
         raise ValidationError("Непідтримуваний формат зображення.")
 
 
-def _encode(img: Image.Image, fmt: str = "WEBP", quality: int = 84) -> bytes:
+def _encode(img: Image.Image, fmt: str = "WEBP", quality: int = 84, **options) -> bytes:
     buf = io.BytesIO()
     if img.mode not in ("RGB", "RGBA"):
         img = img.convert("RGBA" if "A" in img.getbands() or "transparency" in img.info else "RGB")
     if fmt == "JPEG":
         img.convert("RGB").save(buf, "JPEG", quality=quality, optimize=True, progressive=True)
     else:
-        img.save(buf, fmt, quality=quality, method=4)
+        img.save(buf, fmt, quality=quality, method=4, **options)
     return buf.getvalue()
 
 
@@ -101,6 +107,38 @@ def _try_remove(photo, img: Image.Image) -> Image.Image:
         return img
     photo.background, photo.background_note = result.status, result.note[:160]
     return result.image if result.image is not None else img
+
+
+def review_photo(f) -> tuple[ContentFile, ContentFile]:
+    """A buyer's photo the way the shop keeps it, and its smaller copy for the card; both are WebP.
+
+    Turned the right way up, at most 1600 px, without the camera's notes: a phone writes down where the photo was
+    taken. The background stays, unlike in product photos. Raises ValidationError for a file that is not a photo."""
+    validate_image_file(f)
+    try:
+        f.seek(0)
+        with Image.open(f) as src:
+            if src.width * src.height > MAX_REVIEW_PIXELS:
+                raise ValidationError("Фото завелике: зменште його або зробіть знімок екрана.")
+            profile = src.info.get("icc_profile") if src.mode in ("RGB", "RGBA") else None
+            shrink = MAX_SIDE / max(src.size)
+            if shrink < 1:  # a big JPEG can be opened at a fraction of its size straight away
+                src.draft("RGB", (max(1, int(src.width * shrink)), max(1, int(src.height * shrink))))
+            img = ImageOps.exif_transpose(src)
+            img.load()
+        colours = {"icc_profile": profile} if profile else {}
+        copies = []
+        for side, quality in ((MAX_SIDE, 84), (REVIEW_THUMB_SIDE, 80)):
+            if max(img.size) > side:
+                img = img.copy()
+                img.thumbnail((side, side), Image.Resampling.LANCZOS)
+            copies.append(ContentFile(_encode(img, quality=quality, **colours)))
+    except ValidationError:
+        raise
+    except Exception:  # cut short on the way, or an exotic kind of picture
+        logger.warning("Cannot open a review photo %r", getattr(f, "name", ""), exc_info=True)
+        raise ValidationError("Не вдалося відкрити фото. Спробуйте інше або зробіть знімок екрана.")
+    return copies[0], copies[1]
 
 
 def process_upload(photo) -> bool:

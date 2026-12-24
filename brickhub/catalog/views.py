@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.core.validators import validate_email
-from django.db.models import Count, Exists, F, Min, OuterRef, Prefetch, Q, Sum, TextField
+from django.db import IntegrityError
+from django.db.models import Count, Exists, F, Min, OuterRef, Q, Sum, TextField
 from django.db.models.functions import Cast
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_cache_control
+from django.utils.http import urlencode
 from django.views.decorators.http import require_GET, require_POST
 
 from cart import services as cart_services
@@ -17,6 +19,7 @@ from core.seo import breadcrumbs_jsonld, product_jsonld
 
 from .filters import COLLECTIONS, SORT_OPTIONS, PER_PAGE_OPTIONS, build_listing
 from .forms import ReviewForm
+from .reviews import own_review, rating_summary, reviews_block, save_review, shown_reviews, with_products
 from .bricklink import catalog_url
 from .media import bricklink_picture, has_photo, image_urls
 from .models import (
@@ -27,6 +30,7 @@ from .search import catalog_matches, search_products
 from .variants import color_variants, condition_variants
 
 RECENT_KEY = "recent"
+REVIEWS_PER_PAGE = 24
 
 
 def _listing_context(listing, **extra):
@@ -194,8 +198,7 @@ def recently_viewed(request, exclude=None, limit=8):
 
 
 def product_detail(request, slug):
-    product = get_object_or_404(Product.objects.with_related().select_related("owner").prefetch_related(
-        Prefetch("reviews", queryset=Review.objects.filter(is_published=True).select_related("user"))), slug=slug)
+    product = get_object_or_404(Product.objects.with_related().select_related("owner"), slug=slug)
     if not product.on_site and not request.user.is_staff:
         raise Http404
     _remember(request, product)
@@ -219,10 +222,6 @@ def product_detail(request, slug):
             Product.objects.active().filter(kind="minifig", condition="new")
             .annotate(appears=Cast("minifigure__appears_in", TextField()))
             .filter(appears__contains=f'"{product.lego_set.number}"').with_related()[:8])
-    reviews = list(product.reviews.all())
-    my_review = None
-    if request.user.is_authenticated:
-        my_review = next((r for r in reviews if r.user_id == request.user.id), None)
     element_id = product.element_id
     crumbs = [("Каталог", reverse("catalog:index"))]
     if product.category_id:
@@ -248,7 +247,7 @@ def product_detail(request, slug):
     return render(request, "catalog/product.html", {
         "product": product, "color_variants": colors, "condition_variants": conditions,
         "similar": similar, "recent": recently_viewed(request, product.pk),
-        "reviews": reviews, "my_review": my_review, "review_form": ReviewForm(instance=my_review),
+        "reviews": reviews_block(request, product),
         "element_id": element_id, "crumbs": crumbs, "seo": seo, "contains_figs": contains_figs,
         "bricklink_url": catalog_url(product),
         "is_favorite": product.pk in cart_services.favorite_ids(request),
@@ -293,8 +292,6 @@ def part_finder(request):
         pmin=Min("products__price", filter=on_site),
         stock=Sum("products__inventory__quantity", filter=on_site),
     ).select_related("category").distinct().order_by("category__sort_order", "design_id")
-    from django.core.paginator import Paginator
-
     page = Paginator(parts, 36).get_page(request.GET.get("page"))
     page_parts = list(page.object_list)
     swatches = {}
@@ -474,22 +471,58 @@ def compare_rows(products):
     return rows
 
 
-@login_required
+def reviews_index(request):
+    """Every review of the shop and of its goods."""
+    reviews = shown_reviews(request.user)
+    total, average = rating_summary(reviews)
+    page = Paginator(reviews, REVIEWS_PER_PAGE).get_page(request.GET.get("page"))
+    page.object_list = with_products(page.object_list)
+    return render(request, "catalog/reviews.html", {
+        "page": page, "total": total, "average": average, "reviews": own_review(request),
+        "crumbs": [("Відгуки покупців", None)],
+        "seo": _seo_list("Відгуки покупців", "Відгуки покупців про магазин і товари LEGO, з фото.", request, page)})
+
+
 @require_POST
 def review_create(request, pk):
     product = get_object_or_404(Product.objects.active(), pk=pk)
-    existing = Review.objects.filter(product=product, user=request.user).first()
-    form = ReviewForm(request.POST, instance=existing)
-    if form.is_valid():
-        review = form.save(commit=False)
-        review.product = product
-        review.user = request.user
-        review.save()
-        product.refresh_rating()
-        messages.success(request, "Дякуємо за відгук!")
+    return _take_review(request, product.get_absolute_url(), product)
+
+
+@require_POST
+def shop_review_create(request):
+    return _take_review(request, reverse("catalog:reviews") if "all" in request.POST else reverse("core:home"))
+
+
+def _take_review(request, page, product=None):
+    """Save the visitor's review (of the shop itself, when there is no ``product``) and go back to its ``page``."""
+    if not request.user.is_authenticated:  # signed out while writing
+        login = f"{reverse('accounts:login')}?{urlencode({'next': page + '#review-form'})}"
+        if _wants_json(request):
+            return JsonResponse({"ok": False, "login": login, "message": "Увійдіть, щоб опублікувати відгук."},
+                                status=401)
+        return redirect(login)
+    mine = Review.objects.filter(user=request.user, product=product).first()
+    form = ReviewForm(request.POST, request.FILES, instance=mine)
+    if not form.is_valid():
+        errors = {name: " ".join(texts) for name, texts in form.errors.items()}
+        if _wants_json(request):
+            return JsonResponse({"ok": False, "errors": errors}, status=400)
+        messages.error(request, " ".join(errors.values()))
+        return redirect(page + "#review-form")
+    try:
+        review = save_review(form, request.user, product)
+    except IntegrityError:  # the same review sent twice at once: the other copy is already saved
+        review = get_object_or_404(Review, user=request.user, product=product)
+    if not review.is_published:
+        messages.info(request, "Відгук збережено, але адміністратор приховав його з сайту.")
+    elif review.photos.filter(is_approved=False).exists():
+        messages.success(request, "Дякуємо за відгук! Фото з'являться на сайті після перевірки.")
     else:
-        messages.error(request, "Перевірте оцінку та текст відгуку.")
-    return redirect(product.get_absolute_url() + "#reviews")
+        messages.success(request, "Дякуємо за відгук!")
+    if _wants_json(request):
+        return JsonResponse({"ok": True, "url": page + "#reviews"})
+    return redirect(page + "#reviews")
 
 
 @require_POST

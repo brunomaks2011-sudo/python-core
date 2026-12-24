@@ -1,0 +1,12 @@
+{# One window for all the cards of a page: the photos large and the whole text beside them, filled in by app.js. #}
+<dialog class="rv-viewer" data-review-viewer aria-label="Відгук">
+  <button class="rv-viewer-close" type="button" data-viewer-close aria-label="Закрити"><svg class="ic"><use href="#i-x"/></svg></button>
+  <div class="rv-stage" data-viewer-stage>
+    <img alt="" data-viewer-photo>
+    <button class="rv-arrow prev" type="button" data-viewer-step="-1" aria-label="Попереднє фото"><svg class="ic"><use href="#i-chev-left"/></svg></button>
+    <button class="rv-arrow next" type="button" data-viewer-step="1" aria-label="Наступне фото"><svg class="ic"><use href="#i-chev-right"/></svg></button>
+    <span class="rv-viewer-count" aria-live="polite" data-viewer-count></span>
+  </div>
+  <div class="rv-viewer-text" data-viewer-text></div>
+</dialog>
+<noscript><style>.rv-text { display: block; }</style></noscript>

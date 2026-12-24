@@ -234,35 +234,6 @@
     </section>
   </div>
 
-  <section class="panel-card" id="reviews" style="margin-top:20px">
-    <div class="section-head" style="margin-bottom:8px"><h2 style="margin:0">Відгуки покупців</h2></div>
-    {% if p.reviews_count %}
-      <div class="rating-summary"><span class="big">{{ p.rating_avg|floatformat:1 }}</span><div><div class="stars" style="font-size:20px">{{ p.rating_avg|stars }}</div><span class="muted">{{ p.reviews_count }} {{ p.reviews_count|plural:"відгук,відгуки,відгуків" }}</span></div></div>
-    {% else %}
-      <p class="muted">Відгуків ще немає — станьте першим, хто поділиться враженнями.</p>
-    {% endif %}
-    {% for r in reviews %}
-      <article class="review">
-        <div class="review-head"><b>{{ r.user.first_name|default:"Покупець" }}</b><span class="stars">{{ r.rating|stars }}</span><time datetime="{{ r.created_at|date:'c' }}">{{ r.created_at|date:"j E Y" }}</time></div>
-        {% if r.title %}<b style="display:block;margin-bottom:4px">{{ r.title }}</b>{% endif %}
-        <div class="prose">{{ r.text|linebreaksbr }}</div>
-      </article>
-    {% endfor %}
-    {% if user.is_authenticated %}
-      <form method="post" action="{% url 'catalog:review_create' p.pk %}" class="stack" style="margin-top:18px;max-width:640px">{% csrf_token %}
-        <b>{% if my_review %}Змінити ваш відгук{% else %}Написати відгук{% endif %}</b>
-        <div class="rating-input" role="radiogroup" aria-label="Оцінка">
-          {% for v in "54321" %}<input type="radio" id="r{{ v }}" name="rating" value="{{ v }}" {% if my_review and my_review.rating|stringformat:"s" == v %}checked{% endif %} required><label for="r{{ v }}" title="{{ v }}">★</label>{% endfor %}
-        </div>
-        <div class="field"><input type="text" name="title" maxlength="120" placeholder="Заголовок (необов'язково)" value="{{ my_review.title|default:'' }}"></div>
-        <div class="field"><textarea name="text" rows="4" maxlength="3000" required placeholder="Що сподобалось, що ні, кому радите">{{ my_review.text|default:'' }}</textarea></div>
-        <div><button class="btn btn-dark" type="submit">Опублікувати відгук</button></div>
-      </form>
-    {% else %}
-      <p style="margin-top:12px"><a class="link" href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}%23reviews">Увійдіть</a>, щоб залишити відгук.</p>
-    {% endif %}
-  </section>
-
   {% if similar %}
   <section class="section" aria-labelledby="similar-title">
     <div class="section-head"><h2 id="similar-title">{% if p.kind == "part" %}Схожі деталі{% else %}Схожі товари{% endif %}</h2></div>
@@ -275,6 +246,8 @@
     {% include "catalog/_rail.html" with items=recent %}
   </section>
   {% endif %}
+
+  {% include "catalog/_reviews.html" with rv=reviews %}
 </div>
 {% endwith %}
 {% endblock %}

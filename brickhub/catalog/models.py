@@ -10,6 +10,7 @@ Two layers, as on BrickLink:
 from __future__ import annotations
 
 import re
+import uuid
 from pathlib import Path
 
 from decimal import Decimal
@@ -906,7 +907,9 @@ class InventoryMovement(models.Model):
 
 
 class Review(models.Model):
-    product = models.ForeignKey(Product, related_name="reviews", on_delete=models.CASCADE)
+    # empty: the review is about the shop itself
+    product = models.ForeignKey(Product, related_name="reviews", null=True, blank=True, on_delete=models.CASCADE,
+                                verbose_name="Товар")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="reviews", on_delete=models.CASCADE)
     rating = models.PositiveSmallIntegerField("Оцінка", validators=[MinValueValidator(1), MaxValueValidator(5)])
     title = models.CharField("Заголовок", max_length=120, blank=True)
@@ -918,10 +921,42 @@ class Review(models.Model):
         ordering = ["-created_at"]
         verbose_name = "відгук"
         verbose_name_plural = "відгуки"
-        constraints = [models.UniqueConstraint(fields=["product", "user"], name="one_review_per_user")]
+        constraints = [
+            models.UniqueConstraint(fields=["product", "user"], name="one_review_per_user"),
+            # an empty product does not count as equal to another empty one, so the shop needs a rule of its own
+            models.UniqueConstraint(fields=["user"], condition=Q(product__isnull=True), name="one_shop_review_per_user"),
+        ]
 
     def __str__(self):
-        return f"{self.product.title}: {self.rating}★"
+        return f"{self.product.title if self.product_id else 'Про магазин'}: {self.rating}★"
+
+    @property
+    def waiting_photos(self) -> list[ReviewPhoto]:
+        """Photos visitors do not see yet: an administrator has not looked at them."""
+        return [ph for ph in self.photos.all() if not ph.is_approved]
+
+
+def review_photo_path(instance, filename):
+    # a random name: a photo that waits for the check must not be found by guessing its address
+    return f"reviews/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.webp"
+
+
+class ReviewPhoto(models.Model):
+    """A buyer's photo in a review. Anyone may register and add one, so visitors see it once an administrator has."""
+
+    review = models.ForeignKey(Review, related_name="photos", on_delete=models.CASCADE)
+    image = models.ImageField("Фото", upload_to=review_photo_path)
+    thumbnail = models.ImageField("Зменшене фото", upload_to=review_photo_path)
+    is_approved = models.BooleanField("Показувати на сайті", default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "фото у відгуку"
+        verbose_name_plural = "фото у відгуках"
+
+    def __str__(self):
+        return f"Фото {self.pk} до відгуку {self.review_id}"
 
 
 class Favorite(models.Model):

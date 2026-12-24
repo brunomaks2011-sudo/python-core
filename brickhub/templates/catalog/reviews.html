@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load shop_tags %}
+{% block content %}
+<div class="container rv-page" id="reviews">
+  <header class="page-head rv-page-head">
+    <div>
+      <h1>Відгуки покупців</h1>
+      {% if total %}<div class="rv-score"><b>{{ average|floatformat:1 }}</b><div>{% include "catalog/_stars.html" with rating=average %}<span>{{ total }} {{ total|plural:"відгук,відгуки,відгуків" }}</span></div></div>
+      {% else %}<p class="muted">Відгуків ще немає. Купували в нас? Розкажіть, як усе пройшло, і додайте фото.</p>{% endif %}
+    </div>
+    {% include "catalog/_review_button.html" with rv=reviews %}
+  </header>
+  {% include "catalog/_review_form.html" with rv=reviews all_reviews=True %}
+  {% if page.object_list %}<div class="rv-list">{% for r in page.object_list %}{% include "catalog/_review_card.html" %}{% endfor %}</div>{% endif %}
+  {% include "partials/pagination.html" %}
+</div>
+{% include "catalog/_review_viewer.html" %}
+{% endblock %}

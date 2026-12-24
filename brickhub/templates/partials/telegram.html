@@ -1,0 +1,2 @@
+{# The shop's Telegram as a button. The username is set in the panel («Замовлення» → «Telegram і самовивіз»); without one there is nothing to show. #}
+{% if place.telegram %}<a class="tg-chip" href="{{ place.telegram_url }}" target="_blank" rel="noopener"><span class="tg-ico"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></span><span><small>Зв'язатися з магазином</small><b>@{{ place.telegram }}</b></span></a>{% endif %}

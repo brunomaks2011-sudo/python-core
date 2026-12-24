@@ -23,7 +23,7 @@
       <a href="{% url 'panel:products' %}" class="{% if section == 'products' %}is-active{% endif %}"><svg class="ic"><use href="#i-layers"/></svg>Товари і склад</a>
       <a href="{% url 'panel:import' %}" class="{% if section == 'import' %}is-active{% endif %}"><svg class="ic"><use href="#i-upload"/></svg>Імпорт CSV / Excel</a>
       <a href="{% url 'panel:notifications' %}" class="{% if section == 'notifications' %}is-active{% endif %}"><svg class="ic"><use href="#i-bell"/></svg>Очікують надходження</a>
-      <a href="{% url 'panel:reviews' %}" class="{% if section == 'reviews' %}is-active{% endif %}"><svg class="ic"><use href="#i-star"/></svg>Відгуки</a>
+      {% reviews_waiting as n_reviews %}<a href="{% url 'panel:reviews' %}" class="{% if section == 'reviews' %}is-active{% endif %}"><svg class="ic"><use href="#i-star"/></svg>Відгуки{% if n_reviews %}<span class="nav-count" title="Відгуки з фото, які чекають на перевірку">{{ n_reviews }}</span>{% endif %}</a>
       <span class="pl-group">Довідники</span>
       <a href="{% url 'panel:crud_list' 'categories' %}" class="{% if section == 'categories' %}is-active{% endif %}"><svg class="ic"><use href="#i-grid4"/></svg>Категорії</a>
       <a href="{% url 'panel:crud_list' 'themes' %}" class="{% if section == 'themes' %}is-active{% endif %}"><svg class="ic"><use href="#i-spark"/></svg>Серії LEGO</a>

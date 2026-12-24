@@ -61,7 +61,7 @@
       <dt>Замовлення в роботі</dt><dd>{% orders_in_work %}</dd>
       <dt>Користувачів</dt><dd>{{ users_total }} <span class="muted">(+{{ new_users }} за 30 днів)</span></dd>
       <dt>Чекають надходження</dt><dd><a class="link" href="{% url 'panel:notifications' %}">{{ pending_notifications }} підписок</a></dd>
-      <dt>Відгуки на модерації</dt><dd><a class="link" href="{% url 'panel:reviews' %}">{{ pending_reviews }}</a></dd>
+      <dt>Відгуки з фото на перевірку</dt><dd><a class="link" href="{% url 'panel:reviews' %}">{{ reviews_to_check }}</a></dd>
     </dl>
   </section>
 </div>

@@ -3,6 +3,7 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
 from catalog.media import catalogue_pictures
+from catalog.reviews import reviews_to_check
 from panel.owners import owner_people
 
 register = template.Library()
@@ -56,3 +57,9 @@ def orders_in_work():
     from orders.models import Order
 
     return Order.objects.filter(status__in=Order.OPEN_STATUSES & Order.ACCEPTED_STATUSES).count()
+
+
+@register.simple_tag
+def reviews_waiting():
+    """Reviews with buyers' photos to look at: the badge next to «Відгуки»."""
+    return reviews_to_check().count()
