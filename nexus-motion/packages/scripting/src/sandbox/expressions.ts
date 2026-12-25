@@ -51,6 +51,7 @@ import {
   type PropValue,
   type ValueType,
 } from '@nexus/core';
+import { loadsCode } from './imports';
 import { findSound, layerSound, type FoundSound } from './sound';
 
 export const exprKey = (layerId: string, path: string): string => `${layerId}|${path}`;
@@ -209,8 +210,6 @@ export function setExpressionIntrinsics(fn: FunctionConstructor, ev: (code: stri
   compileCache.clear();
 }
 
-const DYNAMIC_IMPORT = /\bimport\s*\(/;
-
 /** Name compiled code in stack traces, with the number of lines that come before the user's. */
 const named = (code: string, before: number) => `${code}\n//# sourceURL=nexus-expression-${before}.js`;
 const PLACE = /nexus-expression-(\d)\.js:(\d+)/;
@@ -220,7 +219,7 @@ export function compileExpression(code: string): Compiled {
   const hit = compileCache.get(code);
   if (hit) return hit;
   let out: Compiled;
-  if (DYNAMIC_IMPORT.test(code)) out = { error: 'import() is not available in expressions' };
+  if (loadsCode(code)) out = { error: 'import() is not available in expressions' };
   else {
     try {
       // fast path: a single expression

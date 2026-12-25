@@ -13,7 +13,7 @@ NEXUS MOTION runs code: your own, code from an AI model, code in a project someb
 
 Scene scripts, macros, modules, expressions, plugins and everything an AI model writes run in a Web Worker of their own.
 
-- **What the sandbox lacks.** There is no page, no window and no Node. Before any script starts, the ways out are removed: `fetch`, `WebSocket`, `XMLHttpRequest`, `importScripts`, `import()`, storage, workers, channels, `navigator`, and more ([lockdown.ts](../packages/scripting/src/sandbox/lockdown.ts)).
+- **What the sandbox lacks.** There is no page, no window and no Node. Before any script starts, everything goes that is not on a [short list](../packages/scripting/src/sandbox/lockdown.ts): the language itself, and helpers that only calculate. So there is no `fetch`, no `WebSocket`, no `importScripts`, no storage, no workers, and nothing that browsers will add in the future. `import()` is refused, also when it is hidden in a text.
 - **A second fence.** The worker has a policy of its own that allows no connection to anywhere. A script that finds a way around the first fence still cannot send anything.
 - **What it gets.** A copy of the project, without the AI history, the style guide, the render queue and the previews of files.
 - **What comes back.** Data, not code. It is checked and repaired before it touches the project. A scene script can add layers and settings to its composition. A macro can change compositions. Neither can change files, other scripts, settings or AI data.

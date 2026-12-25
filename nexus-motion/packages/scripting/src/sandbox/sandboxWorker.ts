@@ -138,8 +138,8 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
   }
 }
 
-addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
-  const msg = ev.data;
+intrinsics.listen((data) => {
+  const msg = data as WorkerRequest | null;
   if (!msg || typeof msg !== 'object' || typeof msg.id !== 'number') return;
   const t0 = performance.now();
   handle(msg).then(

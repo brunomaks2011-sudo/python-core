@@ -9,6 +9,7 @@
  */
 import { transform } from 'sucrase';
 import type { Script } from '@nexus/core';
+import { loadsCode } from './imports';
 
 export interface ScriptDiagnostic {
   message: string;
@@ -32,7 +33,6 @@ export function setCompileIntrinsics(fn: FunctionConstructor, asyncFn: FunctionC
 
 /** A script's name the way it appears in stack traces. */
 export const safeName = (name: string) => name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'script';
-const DYNAMIC_IMPORT = /\bimport\s*\(/;
 
 export function transpile(code: string, language: Script['language'] = 'javascript', name = 'script'): string {
   try {
@@ -59,7 +59,7 @@ export function compileBody(js: string, params: string[], name: string, opts: { 
   // sucrase rewrites real dynamic imports to require(); anything left is an attempt to
   // smuggle one through a string
   const stripped = js.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
-  if (DYNAMIC_IMPORT.test(stripped)) throw Object.assign(new Error('import() is not available in scripts'), { diagnostic: { message: 'import() is not available in scripts', script: name } });
+  if (loadsCode(stripped)) throw Object.assign(new Error('import() is not available in scripts'), { diagnostic: { message: 'import() is not available in scripts', script: name } });
   const Ctor = opts.async ? AsyncCtor : FunctionCtor;
   try {
     return new Ctor(...params, `${js}\n//# sourceURL=nexus-script/${safeName(name)}.js`) as CompiledFn;
