@@ -46,6 +46,8 @@ app.setPath('userData', env.NEXUS_DATA_DIR ? resolve(env.NEXUS_DATA_DIR) : join(
 if (!app.commandLine.hasSwitch('no-sandbox')) app.enableSandbox();
 app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('disable-component-update');
+// after the graphics driver has crashed a few times, Chromium would refuse to draw until the next start
+app.disableDomainBlockingFor3DAPIs();
 // for virtual machines without a graphics card
 if (env.NEXUS_SOFTWARE_GL) for (const [k, v] of [['use-gl', 'angle'], ['use-angle', 'swiftshader'], ['enable-unsafe-swiftshader', '']]) app.commandLine.appendSwitch(k, v);
 

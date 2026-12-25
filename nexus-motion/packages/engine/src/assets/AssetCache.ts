@@ -243,9 +243,18 @@ export class AssetCache {
     return this.track(p);
   }
 
-  evict(id: string): void {
+  /** Load all pictures again when they are needed. */
+  dropPictures(): void {
+    for (const id of [...this.textures.keys()]) this.dropPicture(id);
+  }
+
+  private dropPicture(id: string): void {
     for (const e of this.textures.get(id)?.values() ?? []) e.value?.destroy(true);
     this.textures.delete(id);
+  }
+
+  evict(id: string): void {
+    this.dropPicture(id);
     this.buffers.delete(id);
     this.audio.delete(id);
     this.fonts.delete(id);
@@ -253,6 +262,6 @@ export class AssetCache {
   }
 
   destroy(): void {
-    for (const id of [...this.textures.keys()]) this.evict(id);
+    this.dropPictures();
   }
 }

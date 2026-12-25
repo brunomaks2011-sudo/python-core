@@ -33,6 +33,7 @@ class EngineHost {
   private fpsCounter = { frames: 0, since: performance.now() };
   private viewQuality = 1;
   private lastProject: Project | null = null;
+  private patience: ReturnType<typeof setTimeout> | undefined;
   error: string | null = null;
 
   constructor() {
@@ -49,6 +50,8 @@ class EngineHost {
       this.expressions.setPlugins(s.active);
       this.invalidate();
     });
+    // the canvases of the panels lose their pictures together with the graphics driver
+    window.addEventListener('contextrestored', () => useUI.setState((s) => ({ canvasTick: s.canvasTick + 1 })), true);
   }
 
   /** Create the WebGL engine (once). */
@@ -57,6 +60,7 @@ class EngineHost {
       resolveAssetUrl: (asset) => platform.assetUrl(asset),
       onInvalidate: () => this.invalidate(),
       onDiagnostics: (d) => useUI.setState({ engineDiagnostics: Object.fromEntries(d) }),
+      onContext: (lost) => this.graphicsChanged(lost),
     }).then(
       (engine) => {
         this.engine = engine;
@@ -72,6 +76,21 @@ class EngineHost {
       },
     );
     return this.ready;
+  }
+
+  /** The graphics driver was restarted. Usually it is back after a second, and the engine draws again by itself. */
+  private graphicsChanged(lost: boolean): void {
+    clearTimeout(this.patience);
+    if (lost) {
+      useUI.setState({ graphics: 'waiting' });
+      this.patience = setTimeout(() => {
+        useUI.setState({ graphics: 'gone' });
+        ui.log('error', 'The graphics driver stopped and did not start again. Save the project, then restart NEXUS MOTION.', 'engine');
+      }, 20000);
+    } else {
+      useUI.setState({ graphics: 'ok' });
+      ui.log('warn', 'The graphics driver was restarted. Everything was drawn again.', 'engine');
+    }
   }
 
   get canvas(): HTMLCanvasElement | null {

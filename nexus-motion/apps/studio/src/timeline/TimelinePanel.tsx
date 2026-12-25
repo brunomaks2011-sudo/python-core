@@ -78,6 +78,7 @@ function Timeline({ comp }: { comp: Composition }) {
   const [drop, setDrop] = useState<LayerDrop | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [, setPeaksTick] = useState(0);
+  useUI((s) => s.canvasTick);
 
   const rows = useMemo(
     () => buildRows(comp, { expanded: tl.expanded, groups: tl.groups, hideShy: tl.hideShy, animatedOnly: tl.animatedOnly, filter }),

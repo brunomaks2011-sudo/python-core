@@ -190,6 +190,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
   const selection = useEditor((s) => s.selection);
   const time = useEditor((s) => s.times[comp.id] ?? 0);
   const engineError = useState<string | null>(null);
+  const graphics = useUI((s) => s.graphics);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [spaceHand, setSpaceHand] = useState(false);
@@ -718,6 +719,11 @@ function ViewerStage({ comp }: { comp: Composition }) {
         />
       ) : null}
       {engineError[0] ? <div className="callout err" style={{ position: 'absolute', left: 12, top: 12, right: 12 }}>GPU renderer unavailable: {engineError[0]}</div> : null}
+      {graphics !== 'ok' ? (
+        <div className={`callout ${graphics === 'gone' ? 'err' : 'warn'}`} data-testid="graphics-lost" style={{ position: 'absolute', left: 12, top: 12, right: 12 }}>
+          {graphics === 'gone' ? 'The graphics driver stopped and did not start again. Save the project, then restart NEXUS MOTION.' : 'The graphics driver is starting again…'}
+        </div>
+      ) : null}
       {dropping ? <div className="drop-hint">Drop to add to composition</div> : null}
       <ViewerInfo comp={comp} zoom={zoom} />
     </div>

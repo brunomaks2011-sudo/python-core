@@ -239,6 +239,18 @@ export class App {
     await cdp.detach();
   }
 
+  /** End the process that draws for all pages of this browser, as a crash of the graphics driver does. */
+  async crashGraphics() {
+    const cdp = await this.page.context().browser().newBrowserCDPSession();
+    await cdp.send('Browser.crashGpuProcess').catch(() => {});
+  }
+
+  /** The graphics driver was restarted `n` times, and everything was drawn again. */
+  async graphicsBack(n = 1) {
+    await this.waitFor((s, k) => s.engine.engine.restarts >= k && s.uiState().graphics === 'ok', n, 'the graphics driver');
+    await this.settle();
+  }
+
   /** Text of the toasts on screen. */
   toasts() {
     return this.page.locator('.toast').allInnerTexts();

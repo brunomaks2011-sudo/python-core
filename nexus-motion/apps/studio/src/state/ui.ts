@@ -64,6 +64,10 @@ export interface UIState {
   exprTick: number;
   /** Engine diagnostics (missing media, shader errors) keyed by engine key. */
   engineDiagnostics: Record<string, string>;
+  /** The graphics driver was restarted: nothing can be drawn for a moment, or it did not come back. */
+  graphics: 'ok' | 'waiting' | 'gone';
+  /** Grows when canvases have lost their picture and must be drawn again. */
+  canvasTick: number;
   paletteOpen: boolean;
   /** A place in the code that the editor should show next. */
   reveal: { tab: string; line: number; column: number } | null;
@@ -80,6 +84,8 @@ export const useUI = create<UIState>(() => ({
   exprErrors: {},
   exprTick: 0,
   engineDiagnostics: {},
+  graphics: 'ok',
+  canvasTick: 0,
   paletteOpen: false,
   reveal: null,
   status: 'Ready',

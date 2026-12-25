@@ -37,7 +37,10 @@ export async function buildStudio() {
   await build({ root: studio, configFile: path.join(studio, 'vite.config.ts'), logLevel: 'warn' });
 }
 
-/** Run every test of a folder whose "spec › name" contains --filter, some at a time. */
+/**
+ * Run every test of a folder whose "spec › name" contains --filter, some at a time.
+ * The tests of a spec with `alone` get a browser of their own, because they harm it.
+ */
 export async function runSpecs({ folder, workers, timeout = 60_000, create }) {
   const queue = [];
   for (const file of readdirSync(path.join(here, folder)).sort()) {
@@ -45,7 +48,7 @@ export async function runSpecs({ folder, workers, timeout = 60_000, create }) {
     const spec = (await import(pathToFileURL(path.join(here, folder, file)).href)).default;
     for (const [name, fn] of Object.entries(spec.tests)) {
       const title = `${spec.name} › ${name}`;
-      if (!args.filter || title.toLowerCase().includes(String(args.filter).toLowerCase())) queue.push({ title, fn });
+      if (!args.filter || title.toLowerCase().includes(String(args.filter).toLowerCase())) queue.push({ title, fn, alone: !!spec.alone });
     }
   }
   const shots = args.shots ? path.join(here, 'output') : null;
@@ -60,7 +63,7 @@ export async function runSpecs({ folder, workers, timeout = 60_000, create }) {
       let app;
       let timer;
       try {
-        app = await create({ shots });
+        app = await create({ shots, alone: job.alone });
         await Promise.race([
           (async () => {
             await app.open();

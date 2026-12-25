@@ -9,6 +9,7 @@ import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPas
 import type { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import type { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { FontData } from 'three/addons/loaders/FontLoader.js';
+import { ContextWatch } from '../gl/context';
 import { OutlineFonts } from './OutlineFonts';
 
 export type ThreeModule = typeof THREE_NS;
@@ -85,6 +86,7 @@ export class ThreeHost {
   private bokeh: BokehPass | null = null;
   private finish: OutputPass | null = null;
   private envCache = new Map<string, THREE_NS.Texture>();
+  private readonly context: ContextWatch;
 
   private constructor(
     readonly T: ThreeModule,
@@ -94,6 +96,26 @@ export class ThreeHost {
     this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+    this.context = new ContextWatch(this.renderer.getContext(), (lost) => {
+      if (lost) return;
+      this.envCache.clear();
+      this.composer = null;
+    });
+  }
+
+  /** The graphics driver has stopped: nothing can be drawn. */
+  get lost(): boolean {
+    return this.context.lost;
+  }
+
+  /** Changes when everything has to be drawn again. */
+  get restarts(): number {
+    return this.context.restarts;
+  }
+
+  /** Resolves when it is possible to draw. */
+  back(): Promise<void> {
+    return this.context.back();
   }
 
   static async load(): Promise<ThreeHost> {
@@ -232,6 +254,7 @@ export class ThreeHost {
   }
 
   dispose(): void {
+    this.context.destroy();
     this.composer?.dispose();
     for (const t of this.envCache.values()) t.dispose();
     this.renderer.dispose();

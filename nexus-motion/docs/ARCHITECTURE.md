@@ -57,6 +57,8 @@ Composition ──► CompositionEvaluator ──► CompRenderer ──► canv
 
 All of it is a function of time. Particles, noise and random numbers are calculated from seeds, not simulated frame by frame. So any frame can be drawn directly, and an export shows what the viewer showed.
 
+It also makes the graphics driver replaceable. When it crashes or is updated, everything on the graphics card is gone, and the browser hands out an empty context a moment later. [`context.ts`](../packages/engine/src/gl/context.ts) notices, the engine throws its nodes away and draws the frame from the project again. An export waits and repeats the frame it was at.
+
 The viewer draws when something changed or while it plays, at most once per screen refresh. If a composition is too heavy for real time, playback skips frames and the sound stays in sync. Exports ask for exact frames: the engine waits until pictures are loaded, videos show the right frame and expressions are calculated.
 
 Sound is a function of time as well. After an import, the [listener](../packages/engine/src/audio/listen.ts) goes through a file once, in small pieces, and finds its beats and its loudness. The result stays with the file in the project, so scripts, expressions and the timeline can ask what is heard at any time without playing anything. Runs and exports that need it wait until it is there.

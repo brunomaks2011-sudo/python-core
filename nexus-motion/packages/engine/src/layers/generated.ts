@@ -128,6 +128,11 @@ export class ShaderContent implements LayerContent {
 const SPRITE_SIZE = 64;
 const spriteCache = new Map<string, Texture>();
 
+/** Draw them again when they are needed. Another engine may still show the old ones, so they are not destroyed. */
+export function forgetParticleTextures(): void {
+  spriteCache.clear();
+}
+
 function particleTexture(shape: string): Texture {
   const hit = spriteCache.get(shape);
   if (hit) return hit;

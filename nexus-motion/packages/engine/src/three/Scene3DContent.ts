@@ -68,6 +68,8 @@ export class Scene3DContent implements LayerContent {
   private preset = '';
   /** Everything that the picture on the canvas was made from. */
   private drawn = '';
+  /** Of the graphics driver, when the objects were made. */
+  private restarts = 0;
   private models = new Map<string, Promise<{ scene: THREE_NS.Object3D; animations: THREE_NS.AnimationClip[] }>>();
 
   constructor() {
@@ -80,13 +82,17 @@ export class Scene3DContent implements LayerContent {
 
   update(frame: ContentFrame): void {
     this.resize(frame);
-    if (!host) {
-      const p = getThreeHost().then(() => frame.services.invalidate());
-      frame.services.waitFor(p);
+    if (!host || host.lost) {
+      const ready = host ? host.back() : getThreeHost();
+      frame.services.waitFor(ready.then(() => frame.services.invalidate()));
       return;
     }
     const H = host;
     const T = H.T;
+    if (this.restarts !== H.restarts) {
+      this.restarts = H.restarts;
+      this.forget();
+    }
     if (!this.scene) {
       this.scene = new T.Scene();
       this.camera = new T.PerspectiveCamera(45, 16 / 9, 0.05, 2000);
@@ -422,6 +428,15 @@ export class Scene3DContent implements LayerContent {
       default:
         return new T.Mesh();
     }
+  }
+
+  /** Make everything again: pictures on the objects may be gone. */
+  private forget(): void {
+    for (const [id, e] of this.entries) this.remove(id, e);
+    this.dropPresetLights();
+    this.preset = '';
+    this.drawn = '';
+    this.models.clear();
   }
 
   private dropPresetLights(): void {

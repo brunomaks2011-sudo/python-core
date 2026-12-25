@@ -23,19 +23,22 @@ async function serveBuild() {
 }
 
 const server = args.url ? { url: args.url, close() {} } : await serveBuild();
-const browser = await playwright().chromium.launch({
-  headless: !args.headed,
-  args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
-});
+const launch = () =>
+  playwright().chromium.launch({
+    headless: !args.headed,
+    args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
+  });
+const browser = await launch();
 
 const ok = await runSpecs({
   folder: 'specs',
   workers: 3,
-  async create({ shots }) {
-    const context = await browser.newContext({ viewport: { width: 1600, height: 960 }, acceptDownloads: true });
+  async create({ shots, alone }) {
+    const own = alone ? await launch() : null;
+    const context = await (own ?? browser).newContext({ viewport: { width: 1600, height: 960 }, acceptDownloads: true });
     context.setDefaultTimeout(8000);
     const app = new App(await context.newPage(), { url: server.url, shots });
-    app.close = () => context.close();
+    app.close = () => (own ?? context).close();
     return app;
   },
 });

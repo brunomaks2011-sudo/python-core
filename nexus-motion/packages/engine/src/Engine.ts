@@ -4,12 +4,14 @@
  */
 // shaders without generated code: the page's policy forbids eval()
 import 'pixi.js/unsafe-eval';
-import { autoDetectRenderer, Container, type Renderer, type WebGLRenderer } from 'pixi.js';
+import { autoDetectRenderer, CanvasPool, Container, type Renderer, type WebGLRenderer } from 'pixi.js';
 import { findComposition, type ExpressionResolver, type Layer, type Project, type Vec2 } from '@nexus/core';
 import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
 import { CompRenderer, type LayerGeometry } from './compose/CompRenderer';
 import { EFFECT_IMPLS } from './effects/builtin';
+import { ContextWatch } from './gl/context';
 import { gpuDone } from './gl/wait';
+import { forgetParticleTextures } from './layers/generated';
 import type { EngineServices } from './layers/types';
 
 export interface EngineOptions {
@@ -20,6 +22,8 @@ export interface EngineOptions {
   /** Called when something changed asynchronously (asset loaded, video frame ready). */
   onInvalidate?: () => void;
   onDiagnostics?: (diagnostics: ReadonlyMap<string, string>) => void;
+  /** The graphics driver has stopped (true) or is back (false). Everything is drawn again by itself. */
+  onContext?: (lost: boolean) => void;
   /** Keep the drawing buffer (needed to read frames back for export). */
   preserveDrawingBuffer?: boolean;
   /** Share an existing asset cache (exports reuse the viewer's decoded media). */
@@ -62,9 +66,11 @@ export class Engine {
   private services: EngineServices;
   private wrapper = new Container();
   private invalidateQueued = false;
+  private readonly context: ContextWatch;
 
   private constructor(renderer: Renderer, private readonly opts: EngineOptions) {
     this.renderer = renderer;
+    this.context = new ContextWatch((renderer as WebGLRenderer).gl, (lost) => this.contextChanged(lost));
     this.assets = opts.assets ?? new AssetCache(opts.resolveAssetUrl, () => this.invalidate());
     const self = this;
     this.services = {
@@ -98,12 +104,40 @@ export class Engine {
       resolution: 1,
       autoDensity: false,
       hello: false,
-    });
-    return new Engine(renderer, opts);
+    }).catch(() => null);
+    // browsers also refuse it for a while after the graphics driver has crashed several times
+    if ((renderer as WebGLRenderer | null)?.context?.webGLVersion !== 2) {
+      renderer?.destroy();
+      throw new Error('WebGL 2 is not available. Restart the app or the browser, and check that hardware acceleration is turned on.');
+    }
+    return new Engine(renderer!, opts);
   }
 
   get canvas(): HTMLCanvasElement {
     return this.renderer.canvas as HTMLCanvasElement;
+  }
+
+  /** The graphics driver has stopped. Frames that are rendered meanwhile stay empty, exact ones wait. */
+  get lost(): boolean {
+    return this.context.lost;
+  }
+
+  /** How often the graphics driver was restarted while this engine was at work. */
+  get restarts(): number {
+    return this.context.restarts;
+  }
+
+  private contextChanged(lost: boolean) {
+    if (!lost) {
+      // layers draw on textures and canvases, which are empty now; new ones draw everything again
+      for (const cr of this.comps.values()) cr.destroy();
+      this.comps.clear();
+      this.assets.dropPictures();
+      forgetParticleTextures();
+      CanvasPool.clear();
+    }
+    this.opts.onContext?.(lost);
+    if (!lost) this.invalidate();
   }
 
   setProject(project: Project): void {
@@ -173,6 +207,7 @@ export class Engine {
 
   /** Render one frame synchronously into the engine canvas. */
   render(compId: string, time: number, o: RenderOptions = {}): RenderStats {
+    if (this.lost) return { width: 0, height: 0, ms: 0 };
     const t0 = performance.now();
     const p = this.prepare(compId, time, o);
     // Pixi blends its back buffer over the canvas, so transparent frames would pile up
@@ -192,6 +227,7 @@ export class Engine {
   async renderExact(compId: string, time: number, o: RenderOptions = {}): Promise<RenderStats> {
     this.exporting = true;
     try {
+      await this.context.back();
       // An expression resolver may answer asynchronously (sandbox worker): it then
       // exposes pending()/flush(), and the frame is prepared again once values arrive.
       const expr = o.expressions as (ExpressionResolver & { pending?: () => boolean; flush?: () => Promise<void> }) | undefined;
@@ -209,7 +245,8 @@ export class Engine {
         clearTimeout(timer);
         if (late) break;
       }
-      return { ...this.render(compId, time, o), incomplete: late };
+      const stats = this.render(compId, time, o);
+      return this.lost ? await this.renderExact(compId, time, o) : { ...stats, incomplete: late };
     } finally {
       this.exporting = false;
     }
@@ -245,6 +282,7 @@ export class Engine {
   }
 
   destroy(): void {
+    this.context.destroy();
     for (const cr of this.comps.values()) cr.destroy();
     this.comps.clear();
     if (!this.opts.assets) this.assets.destroy();

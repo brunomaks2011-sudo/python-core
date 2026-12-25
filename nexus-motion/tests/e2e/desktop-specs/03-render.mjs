@@ -71,6 +71,36 @@ export default {
       assert.ok(mp4.indexOf('moov') < mp4.indexOf('mdat'), 'moov before mdat');
     },
 
+    'goes on when the graphics driver crashes, more than once': async (app) => {
+      app.allowErrors(/context lost|WebGL|GPU/i);
+      await movingBox(app, { duration: 2 });
+      const picture = await app.sample([[60, 90], [200, 90]]);
+      const crash = () =>
+        app.main(({ app: a }) => {
+          const gpu = a.getAppMetrics().find((p) => p.type === 'GPU');
+          process.kill(gpu.pid, 'SIGKILL');
+        });
+      await crash();
+      await app.graphicsBack(1);
+      assert.deepEqual(await app.sample([[60, 90], [200, 90]]), picture);
+      await app.answer(app.file('through.mp4'));
+      const render = queue(app, [{ format: 'mp4', name: 'through.mp4', ...(hasFfmpeg ? { encoder: 'ffmpeg' } : {}) }]);
+      await app.waitFor((s) => Object.values(s.render.state().jobs).some((j) => j.status === 'rendering' && j.progress?.frame >= 10), null, 'the render');
+      await crash();
+      const [job] = await render;
+      assert.equal(job.error ?? job.status, 'done');
+      await app.graphicsBack(2);
+      assert.deepEqual(await app.sample([[60, 90], [200, 90]]), picture);
+      if (!hasFfmpeg) return;
+      const file = app.file('through.mp4');
+      assert.equal(probe(file).video.frames, 60);
+      for (let i = 0; i < 60; i += 4) {
+        const color = frameOf(file, i, { width: W, height: H }).at(Math.round(60 + (i / 30) * 200) % W, 90);
+        // it leaves the frame after 1.4 s
+        if (i <= 38) assert.ok(isRed(color), `the box in frame ${i} (${color})`);
+      }
+    },
+
     'writes video while it is encoded, and leaves nothing behind when it is stopped': async (app) => {
       await movingBox(app, { duration: 40 });
       const out = app.file('renders');

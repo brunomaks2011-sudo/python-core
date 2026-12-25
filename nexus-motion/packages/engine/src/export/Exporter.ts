@@ -333,15 +333,13 @@ export class Exporter {
         if (signal?.aborted) throw new ExportAbortedError();
         if (hooks.prepareExpressions && i % EXPRESSION_BATCH === 0) expressions = await hooks.prepareExpressions(plan.times.slice(i, i + EXPRESSION_BATCH));
         const time = plan.times[i];
-        const { incomplete } = await engine.renderExact(settings.compId, time, {
-          quality: plan.scale,
-          size: [plan.width, plan.height],
-          transparent,
-          motionBlur: settings.motionBlur ?? true,
-          expressions,
-        });
+        const options = { quality: plan.scale, size: [plan.width, plan.height] as [number, number], transparent, motionBlur: settings.motionBlur ?? true, expressions };
+        let incomplete: boolean | undefined;
+        do {
+          ({ incomplete } = await engine.renderExact(settings.compId, time, options));
+          await engine.settled();
+        } while (engine.lost); // the graphics driver was restarted meanwhile: draw it again
         if (incomplete) warnings.push(`Media did not finish loading for the frame at ${time.toFixed(2)} s`);
-        await engine.settled();
         await sink.frame(i, time);
         const now = performance.now();
         if (now - lastYield > 24) {
@@ -358,6 +356,8 @@ export class Exporter {
     } catch (e) {
       await sink?.abort().catch(() => {});
       if (signal?.aborted) throw new ExportAbortedError();
+      // encoders that run on the graphics card do not come back
+      if (engine.restarts) throw new Error(`The graphics driver was restarted while this was rendered. Render it again. (${(e as Error).message})`, { cause: e });
       throw e;
     } finally {
       audio.destroy();

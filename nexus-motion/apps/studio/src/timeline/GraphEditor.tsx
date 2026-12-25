@@ -25,6 +25,7 @@ import {
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
+import { useUI } from '../state/ui';
 import { openMenu } from '../components/Menu';
 import { C } from './draw';
 import { rulerStep, timeToX, xToTime, type Row, type TimeScale } from './model';
@@ -108,6 +109,7 @@ export function GraphEditor({ comp, rows, scale, width, height, time }: { comp: 
    */
   const frozen = useRef<{ view: Range; ranges: Map<string, Range[]> } | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useUI((s) => s.canvasTick);
   const hits = useRef<{ keys: KeyHit[]; handles: HandleHit[] }>({ keys: [], handles: [] });
 
   /* ---------------------------------------------------------- which curves */

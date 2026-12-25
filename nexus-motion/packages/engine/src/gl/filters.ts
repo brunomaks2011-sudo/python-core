@@ -135,7 +135,7 @@ export interface GlslDiagnostic {
  * lines that precede user code so reported lines match the editor.
  */
 export function validateFragment(source: string, lineOffset = 0): GlslDiagnostic[] {
-  if (validator === undefined) {
+  if (validator === undefined || validator?.isContextLost()) {
     try {
       const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
       validator = (canvas.getContext('webgl2') as WebGL2RenderingContext | null) ?? null;
@@ -150,7 +150,10 @@ export function validateFragment(source: string, lineOffset = 0): GlslDiagnostic
   gl.shaderSource(fs, full);
   gl.compileShader(fs);
   const out: GlslDiagnostic[] = [];
-  if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+  const compiled = gl.getShaderParameter(fs, gl.COMPILE_STATUS);
+  // the graphics driver has just stopped, which says nothing about the shader
+  if (gl.isContextLost()) return [];
+  if (!compiled) {
     const log = gl.getShaderInfoLog(fs) ?? 'Unknown GLSL error';
     for (const raw of log.split('\n')) {
       const m = raw.match(/ERROR:\s*\d+:(\d+):\s*(.*)/);

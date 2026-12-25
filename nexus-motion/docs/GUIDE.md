@@ -96,7 +96,7 @@ Drop files on the window, or use **File ▸ Import Files** (Ctrl+I).
 | Fonts | TTF, OTF, WOFF, WOFF2 |
 | Code | JS and TypeScript: a script, or a plugin if it is one |
 
-A file dropped into the viewer or the timeline becomes a layer at once. From the Project panel, drag it there or double-click it.
+A file dropped into the viewer or the timeline becomes a layer at once, anywhere else it goes into the project. From the Project panel, drag it there or double-click it.
 
 - **Folders** hold compositions, scripts and files alike. Drag items onto a folder, or select several (Ctrl or Shift) and use the right-click menu.
 - **Replace** (right-click) exchanges a file. All layers that use it keep their animation.
@@ -303,3 +303,4 @@ To install another one, drop its file on the window. To write one, see the [Plug
 | "Missing media" | Put the file back, or next to the project, and open the project again. Or replace it in the Project panel |
 | MP4 cannot be encoded | Browsers on Linux often lack the codec. Choose WebM, or use the desktop app with FFmpeg |
 | The picture stays black | The app needs WebGL 2. Check that the browser may use the graphics chip |
+| "The graphics driver is starting again" | Nothing is lost: the picture returns after a second, and a render goes on where it was. When it happens often, update the driver |
