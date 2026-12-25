@@ -551,7 +551,7 @@ function Timeline({ comp }: { comp: Composition }) {
         <div className="tl-left-head">
           <div className="search" style={{ maxWidth: 130 }}>
             <Search />
-            <input className="input" placeholder="Filter layers" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ height: 22 }} />
+            <input className="input" placeholder="Filter" title="Only layers with this in their name" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ height: 22 }} />
           </div>
           <button className={`icon-btn${tl.animatedOnly ? ' on' : ''}`} title="Show only animated properties (U)" onClick={() => run('view.animatedOnly')}>
             <AnimIcon />

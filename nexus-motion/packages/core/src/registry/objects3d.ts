@@ -12,7 +12,7 @@ const XFORM: PropertyDescriptor[] = [
 ];
 
 const MATERIAL: PropertyDescriptor[] = [
-  P.enum('material', 'Material', 'standard', [['standard', 'PBR Standard'], ['physical', 'PBR Glass/Clearcoat'], ['toon', 'Toon'], ['normal', 'Normals'], ['basic', 'Unlit']], { group: 'Material' }),
+  P.enum('material', 'Material', 'standard', [['standard', 'Standard'], ['physical', 'Glass, Clearcoat'], ['toon', 'Toon'], ['normal', 'Normals'], ['basic', 'Unlit']], { group: 'Material' }),
   P.color('color', 'Color', '#00E5FF', { group: 'Material' }),
   P.num('metalness', 'Metalness', 0.2, { min: 0, max: 1, step: 0.01, group: 'Material' }),
   P.num('roughness', 'Roughness', 0.35, { min: 0, max: 1, step: 0.01, group: 'Material' }),

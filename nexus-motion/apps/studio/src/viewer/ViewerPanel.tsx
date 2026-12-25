@@ -124,13 +124,15 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
         options={project.compositions.map((c) => ({ value: c.id, label: c.name }))}
         onChange={(id) => editor.openComp(id)}
         style={{ maxWidth: 150 }}
+        title="Composition"
       />
       <span className="grow" />
       <Select
         value={zoomLabel}
         options={[{ value: 'fit', label: 'Fit' }, ...ZOOMS.map((z) => ({ value: String(z), label: `${Math.round(z * 100)}%` })), ...(v.zoom !== 'fit' && !ZOOMS.includes(v.zoom) ? [{ value: String(v.zoom), label: `${Math.round(v.zoom * 100)}%` }] : [])]}
         onChange={(z) => editor.viewer({ zoom: z === 'fit' ? 'fit' : Number(z), pan: [0, 0] })}
-        style={{ width: 72 }}
+        style={{ width: 64 }}
+        title="Zoom"
       />
       <Select
         value={String(v.resolution)}
@@ -142,7 +144,8 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
           { value: '0.25', label: 'Quarter' },
         ]}
         onChange={(r) => editor.viewer({ resolution: (r === 'auto' ? 'auto' : Number(r)) as Resolution })}
-        style={{ width: 74 }}
+        style={{ width: 70 }}
+        title="Resolution of the preview"
       />
     </div>
   );

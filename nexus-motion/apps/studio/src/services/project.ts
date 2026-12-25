@@ -5,7 +5,7 @@
 import { createProject, createScript, DEFAULT_SCENE_SCRIPT, type Project } from '@nexus/core';
 import { platform, type OpenedProject } from '../platform';
 import { doc, useDoc } from '../state/doc';
-import { EMPTY_SELECTION, useEditor } from '../state/editor';
+import { EMPTY_SELECTION, editor, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { engineHost } from './engineHost';
 import { plugins } from './plugins';
@@ -15,10 +15,22 @@ import { readShowreel } from './showreel';
 
 const RECOVERY_INTERVAL_MS = 20_000;
 
-async function thumbnail(): Promise<string | undefined> {
+/** The whole picture has one color. */
+function isEmpty(picture: HTMLCanvasElement): boolean {
+  const small = Object.assign(document.createElement('canvas'), { width: 32, height: 18 });
+  const ctx = small.getContext('2d')!;
+  ctx.drawImage(picture, 0, 0, small.width, small.height);
+  const { data } = ctx.getImageData(0, 0, small.width, small.height);
+  return data.every((v, i) => Math.abs(v - data[i % 4]) < 8);
+}
+
+/** What the list of recent projects shows: the frame in the viewer, or one from the middle while that is empty. */
+function thumbnail(): string | undefined {
   try {
-    const c = engineHost.engine?.snapshot(240);
-    return c?.toDataURL('image/jpeg', 0.7);
+    const now = engineHost.quickFrame(240);
+    const [from, to] = editor.comp()?.workArea ?? [0, 0];
+    const picture = now && isEmpty(now) ? engineHost.quickFrame(240, (from + to) / 2) : now;
+    return picture?.toDataURL('image/jpeg', 0.7);
   } catch {
     return undefined;
   }
@@ -99,7 +111,11 @@ export const projectService = {
     }
     doc.load(project);
     resetEditor(project);
-    if (opts.example) await scripts.runScene(project.scripts[0].id);
+    if (opts.example) {
+      await scripts.runScene(project.scripts[0].id);
+      // at the start nothing has come in yet
+      editor.setTime(2.5);
+    }
     // the example run is part of the initial state, not an undo step
     useDoc.setState((s) => ({ past: [], future: [], savedVersion: s.version }));
     await platform.clearRecovery();
@@ -164,7 +180,7 @@ export const projectService = {
     const project = packed({ ...s.project, name: name ?? s.project.name });
     const versionAtSave = s.version;
     try {
-      const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), name, thumbnail: await thumbnail() });
+      const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), name, thumbnail: thumbnail() });
       if (!res) return false;
       // edits made while saving keep the document dirty
       const cur = useDoc.getState();

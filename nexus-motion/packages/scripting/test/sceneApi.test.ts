@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAsset, createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
 import { runScript } from '../src/sandbox/compile';
+import { checkExpression } from '../src/sandbox/expressions';
 import { createSceneApi } from '../src/sandbox/sceneApi';
 
 async function run(code: string, project = createProject(), scriptId = 'scr_test') {
@@ -43,16 +44,18 @@ describe('scene API', () => {
   });
 
   it('runs the default scene script', async () => {
-    const { out, comp } = await run(DEFAULT_SCENE_SCRIPT);
-    expect(out.layers).toHaveLength(13);
+    const { out, logs, comp } = await run(DEFAULT_SCENE_SCRIPT);
+    expect(logs).toEqual([]);
     expect(out.comp.background).toBe('#0b0d12');
-    const title = out.layers.find((l) => l.name === 'Title')!;
+    // later-created layers are on top; the dots are in the group
+    expect(out.layers.filter((l) => !l.groupId).map((l) => l.name)).toEqual(['Ring', 'Title']);
+    const [ring, title] = out.layers.filter((l) => !l.groupId);
     expect(title.effects[0].type).toBe('glow');
     expect(title.transform.opacity.keyframes?.map((k) => k.value)).toEqual([0, 1]);
-    const dot = out.layers.find((l) => l.name === 'Dot 3')!;
-    expect(dot.transform.rotation.expression).toBe('time * 90');
-    // later-created layers are on top
-    expect(out.layers[0].name).toBe('Dot 12');
+    expect(ring.transform.rotation.expression).toBe('time * 12');
+    const dots = out.layers.filter((l) => l.groupId === ring.id);
+    expect(dots).toHaveLength(36);
+    expect(checkExpression(dots[2].transform.scale.expression!)).toBeNull();
     expect(comp.layers).toHaveLength(0);
   });
 

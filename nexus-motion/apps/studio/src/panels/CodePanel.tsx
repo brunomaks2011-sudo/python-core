@@ -9,7 +9,7 @@
  *  - GLSL properties and expressions take effect as you type.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Code2, Download, FileCode2, Play, Plus, Puzzle, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Code2, Download, FileCode2, Play, Plus, Puzzle, Radio, Sparkles, Square, Wand2, X } from 'lucide-react';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor as ed, useEditor } from '../state/editor';
@@ -172,14 +172,13 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
           <button className={`btn small${info.script.live ? ' primary' : ''}`} onClick={() => A.updateScript(info.id, { live: !info.script.live }, { label: info.script.live ? 'Disable live run' : 'Enable live run' })} title="Re-run on every edit">
             <Radio size={12} /> Live
           </button>
-          <span className="faint" style={{ fontSize: 11 }}>
-            Target
-          </span>
+          <ArrowRight size={12} className="faint wide-only" />
           <Select
             value={info.script.compositionId ?? ''}
             options={[{ value: '', label: '— choose —' }, ...project.compositions.map((c) => ({ value: c.id, label: c.name }))]}
             onChange={(v) => A.updateScript(info.id, { compositionId: v || null }, { label: 'Script target' })}
             style={{ maxWidth: 160 }}
+            title="The composition this script builds"
           />
         </>
       ) : null}
@@ -230,7 +229,7 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
       ) : null}
       {info.kind === 'prop' ? <Hint text="Live — the shader recompiles as you type. Tag uniforms with // @param to expose them as animatable properties." /> : null}
       {info.kind === 'script' ? (
-        <Select value={info.script.language} options={[{ value: 'javascript', label: 'JavaScript' }, { value: 'typescript', label: 'TypeScript' }]} onChange={(v) => A.updateScript(info.id, { language: v }, { label: 'Script language' })} style={{ width: 104 }} />
+        <Select value={info.script.language} options={[{ value: 'javascript', label: 'JS' }, { value: 'typescript', label: 'TS' }]} onChange={(v) => A.updateScript(info.id, { language: v }, { label: 'Script language' })} style={{ flex: 'none', width: 50 }} title="Language: JavaScript or TypeScript" />
       ) : null}
       <span className="grow" />
       <button
@@ -246,7 +245,7 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
         }}
         data-testid="code-ai"
       >
-        <Sparkles size={12} /> AI
+        <Sparkles size={12} /> <span className="wide-only">AI</span>
       </button>
       <button className={`icon-btn${showHelp ? ' on' : ''}`} title="API reference" onClick={() => setShowHelp(!showHelp)}>
         <BookOpen />

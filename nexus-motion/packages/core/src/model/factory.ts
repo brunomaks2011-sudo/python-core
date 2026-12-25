@@ -211,33 +211,43 @@ export function createAsset(init: Partial<Asset> & Pick<Asset, 'name' | 'kind' |
   return { id: uid('asset'), createdAt: nowIso(), origin: 'import', folder: null, tags: [], ...init };
 }
 
-export const DEFAULT_SCENE_SCRIPT = `// Scene script: runs in a sandbox and generates layers for this composition.
-// Edit and watch the viewer update live. Ctrl+Enter re-runs. F1 opens the guide.
+export const DEFAULT_SCENE_SCRIPT = `// This scene is made of code. Change something and watch the viewer: it runs again as you type.
+// Ctrl+Enter runs it by hand. F1 opens the guide.
 
+const [cx, cy] = scene.center;
+const u = Math.min(scene.width, scene.height) / 1080; // fits every format
 scene.background("#0B0D12");
 
 const title = scene.create("text", {
   name: "Title",
   text: "NEXUS MOTION",
-  x: 960, y: 540,
-  fontSize: 120,
-  fill: "#FFFFFF",
+  x: cx,
+  y: cy,
+  fontSize: 96 * u,
+  color: "#FFFFFF",
 });
 title.effect("glow", { color: "#00E5FF", outerStrength: 2 });
+animate(title, { from: { opacity: 0, scale: 0.8 }, opacity: 1, scale: 1, duration: 1.2, easing: "easeOutBack" });
 
-animate(title, { from: { opacity: 0, scale: 0.8, y: 600 }, opacity: 1, scale: 1, y: 540, duration: 1.2, easing: "easeOutBack" });
+// a group of dots that turns as a whole
+const ring = scene.create("group", { name: "Ring", collapsed: true });
+ring.expression("rotation", "time * 12");
 
-for (let i = 0; i < 12; i++) {
+const dots = range(36).map((i) => {
+  const angle = (i / 36) * Math.PI * 2;
   const dot = scene.create("circle", {
     name: "Dot " + (i + 1),
-    x: 960 + Math.cos(i / 12 * Math.PI * 2) * 360,
-    y: 540 + Math.sin(i / 12 * Math.PI * 2) * 360,
-    radius: 14,
-    color: i % 2 ? "#7C4DFF" : "#00E5FF",
+    group: ring,
+    x: cx + Math.cos(angle) * 440 * u,
+    y: cy + Math.sin(angle) * 440 * u,
+    radius: 13 * u,
+    color: mixColor("#00E5FF", "#7C4DFF", Math.abs(i / 18 - 1)),
   });
-  animate(dot, { from: { scale: 0 }, scale: 1, duration: 0.6, delay: 0.4 + i * 0.06, easing: "spring" });
-  dot.expression("rotation", "time * 90");
-}
+  // "value" is what the keyframes say; on top of it, waves run around the ring
+  dot.expression("scale", "mul(value, 1 + 0.6 * Math.sin(time * 3 - " + angle * 3 + "))");
+  return dot;
+});
+animate(dots, { from: { scale: 0 }, scale: 1, duration: 0.9, delay: 0.2, stagger: 0.03, easing: "spring" });
 `;
 
 export function createProject(init: { name?: string; width?: number; height?: number; fps?: number; duration?: number; withExample?: boolean } = {}): Project {

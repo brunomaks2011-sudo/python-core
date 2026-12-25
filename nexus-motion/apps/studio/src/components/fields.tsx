@@ -252,9 +252,9 @@ export function Toggle({ value, onChange, title }: { value: boolean; onChange: (
   return <button type="button" className={`toggle${value ? ' on' : ''}`} title={title} onClick={() => onChange(!value)} aria-pressed={value} />;
 }
 
-export function Select<T extends string>({ value, options, onChange, className = 'select', style }: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void; className?: string; style?: React.CSSProperties }) {
+export function Select<T extends string>({ value, options, onChange, className = 'select', style, title }: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void; className?: string; style?: React.CSSProperties; title?: string }) {
   return (
-    <select className={className} value={value} onChange={(e) => onChange(e.target.value as T)} style={style} onKeyDown={(e) => e.stopPropagation()}>
+    <select className={className} value={value} onChange={(e) => onChange(e.target.value as T)} style={style} title={title} aria-label={title} onKeyDown={(e) => e.stopPropagation()}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -308,8 +308,15 @@ export function useOpen(id?: string, defaultOpen = true): [boolean, (open: boole
   ];
 }
 
-export function Section({ title, children, defaultOpen = true, actions, id }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string }) {
+/** `lists`: how many things the section shows, and whose. It opens when one is added, so that people see what came. */
+export function Section({ title, children, defaultOpen = true, actions, id, lists }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string; lists?: { of: string; count: number } }) {
   const [open, setOpen] = useOpen(id, defaultOpen);
+  const before = useRef(lists);
+  useEffect(() => {
+    const was = before.current;
+    before.current = lists;
+    if (lists && was?.of === lists.of && lists.count > was.count) setOpen(true);
+  }, [lists?.of, lists?.count]);
   return (
     <div className="section">
       <div className={`section-head${open ? '' : ' closed'}`} onClick={() => setOpen(!open)}>

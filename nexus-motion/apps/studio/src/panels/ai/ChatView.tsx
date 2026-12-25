@@ -26,10 +26,10 @@ export function ChatView({ mode }: { mode: ChatMode }) {
   const t = useChat((s) => s.threads[mode]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  // follow the answer while it is written, unless someone scrolled up to read
+  // follow the answer while it is written, unless someone scrolled up to read; an introduction is read from its start
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) el.scrollTop = t.entries.length ? el.scrollHeight : 0;
   }, [t.entries]);
   useEffect(() => {
     stick.current = true;

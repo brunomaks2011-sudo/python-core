@@ -511,6 +511,13 @@
   font-size: 11px;
   cursor: pointer;
 }
+.segments.wide {
+  flex-wrap: wrap;
+}
+.segments.wide button {
+  flex: 1 0 auto;
+  padding: 0 7px;
+}
 .segments button:hover {
   color: var(--text);
 }

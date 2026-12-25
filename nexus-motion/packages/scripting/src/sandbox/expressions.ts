@@ -153,6 +153,9 @@ function toExprValue(type: ValueType, v: PropValue): unknown {
   return v;
 }
 
+/** Arithmetic with a list gives NaN, which says nothing to the one who wrote `value * 2`. */
+const LIST_HINT = 'value is a list of numbers here: write mul(value, 2) instead of value * 2, or value[0] for one of them';
+
 /** Expression result → stored property value. */
 export function fromExprValue(type: ValueType, v: unknown): PropValue {
   v = unwrap(v);
@@ -161,34 +164,35 @@ export function fromExprValue(type: ValueType, v: unknown): PropValue {
     case 'angle':
     case 'percent': {
       const n = Array.isArray(v) ? Number(unwrap(v[0])) : Number(v);
-      if (!Number.isFinite(n)) throw new ExpressionError(`Expression result is not a finite number (${String(v)})`);
+      if (!Number.isFinite(n)) throw new ExpressionError(`The result is not a number: ${String(v)}`);
       return n;
     }
     case 'vec2':
     case 'vec3': {
       const dims = type === 'vec2' ? 2 : 3;
       const arr = Array.isArray(v) ? v.map((x) => Number(unwrap(x))) : typeof v === 'number' ? Array(dims).fill(v) : null;
-      if (!arr || arr.length < 2) throw new ExpressionError(`Expression must return an array of ${dims} numbers`);
+      if (!arr || arr.length < 2) throw new ExpressionError(`The result must be a list of ${dims} numbers, such as ${dims === 2 ? '[100, 50]' : '[100, 50, 0]'}`);
+      if (Number.isNaN(v)) throw new ExpressionError(`The result is not a number. ${LIST_HINT}`);
       const out = arr.slice(0, dims);
       while (out.length < dims) out.push(0);
-      if (!out.every(Number.isFinite)) throw new ExpressionError('Expression result contains NaN or Infinity');
+      if (!out.every(Number.isFinite)) throw new ExpressionError(`The result has something in it that is not a number: [${out.join(', ')}]`);
       return out;
     }
     case 'color': {
       if (typeof v === 'string' && isColorString(v)) return normalizeColor(v);
       if (Array.isArray(v) && v.length >= 3) {
         const c = v.map((x) => Number(unwrap(x)));
-        if (!c.every(Number.isFinite)) throw new ExpressionError('Color result contains NaN');
+        if (!c.every(Number.isFinite)) throw new ExpressionError(`The color has something in it that is not a number: [${c.join(', ')}]`);
         const k = (n: number) => Math.max(0, Math.min(1, n));
         return formatColor([k(c[0]), k(c[1]), k(c[2]), c.length > 3 ? k(c[3]) : 1]);
       }
-      throw new ExpressionError('Color expressions must return [r, g, b, a] in 0..1 or "#RRGGBB"');
+      throw new ExpressionError(Number.isNaN(v) ? `The result is not a color. ${LIST_HINT}` : 'The result must be a color: "#RRGGBB", or [r, g, b, a] with numbers from 0 to 1');
     }
     case 'boolean':
       return !!v;
     case 'path':
       if (isPathValue(v)) return JSON.parse(JSON.stringify(v));
-      throw new ExpressionError('Path expressions must return a path value');
+      throw new ExpressionError('The result must be a path, such as value or valueAtTime(0)');
     default:
       if (v === null || v === undefined) return '';
       return typeof v === 'object' ? JSON.stringify(v) : String(v);

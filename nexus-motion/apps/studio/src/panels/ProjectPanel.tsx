@@ -127,7 +127,7 @@ export function ProjectPanel() {
         <span className="sep" />
         <div className="search grow">
           <Search />
-          <input className="input" placeholder="Search project" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+          <input className="input" placeholder="Search" title="Search the project" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
         </div>
       </div>
       <div

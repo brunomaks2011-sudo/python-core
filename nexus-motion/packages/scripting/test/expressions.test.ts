@@ -143,6 +143,26 @@ describe('expression engine', () => {
     expect(engine.evaluateComp(comp.id, 1)).toEqual(first);
   });
 
+  it('says what to do when a result is of the wrong kind', () => {
+    const problem = (path: string, code: string) => {
+      let layer!: Layer;
+      const { comp, engine } = setup((p, add) => {
+        layer = add(createLayer('text', p.compositions[0], { name: 'A' }));
+        getProp(layer, path)!.expression = code;
+      });
+      return engine.evaluateComp(comp.id, 0).errors[exprKey(layer.id, path)];
+    };
+    // the most common one: numbers and lists look the same in the app
+    expect(problem('transform.scale', 'value * 2')).toMatch(/mul\(value, 2\)/);
+    expect(problem('props.fill', 'value * 0.5')).toMatch(/mul\(value, 2\)/);
+    expect(problem('transform.scale', 'mul(value, 2)')).toBeUndefined();
+    expect(problem('transform.position', '[value[0] + 1, valeu[1]]')).toMatch(/valeu/);
+    expect(problem('transform.position', '[1 / 0, 5]')).toMatch(/\[Infinity, 5\]/);
+    expect(problem('transform.position', '"left"')).toMatch(/list of 2 numbers/);
+    expect(problem('transform.rotation', 'undefined')).toBe('The result is not a number: undefined');
+    expect(problem('props.fill', '"redd"')).toMatch(/#RRGGBB/);
+  });
+
   it('does not number the lines of a single one', () => {
     const { comp, engine } = setup((p, add) => {
       add(createLayer('null', p.compositions[0])).transform.rotation.expression = 'nope + 1';

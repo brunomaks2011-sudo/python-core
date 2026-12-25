@@ -467,6 +467,9 @@ textarea.input:focus {
   flex: 1;
   min-width: 0;
 }
+.grow > .input {
+  width: 100%;
+}
 .ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -498,9 +501,25 @@ textarea.input:focus {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  container: toolbar / inline-size;
 }
 .panel-toolbar::-webkit-scrollbar {
   display: none;
+}
+/* on a small screen, the space goes to the buttons */
+@container toolbar (max-width: 560px) {
+  .icon-btn {
+    margin: 0 -2px;
+  }
+  .panel-toolbar .sep {
+    margin: 0;
+  }
+}
+@container toolbar (max-width: 390px) {
+  .btn.small .wide-only,
+  .wide-only {
+    display: none;
+  }
 }
 .panel-toolbar > * {
   flex-shrink: 0;
@@ -568,6 +587,15 @@ textarea.input:focus {
   align-items: center;
   gap: 4px;
   min-height: 24px;
+}
+.card .prop-row {
+  grid-template-columns: 16px minmax(70px, 42%) 1fr 18px;
+}
+.card .prop-row .value .input {
+  padding: 0 5px;
+}
+.card .prop-row .value .swatch {
+  width: 26px;
 }
 .prop-row .label {
   color: var(--text-dim);
@@ -932,6 +960,28 @@ button.list-item {
 .dockview-theme-nexus .dv-tab {
   padding: 0 12px;
   letter-spacing: 0.01em;
+}
+/* the button to close a panel lies over the end of its name, so that it needs no room of its own */
+.dockview-theme-nexus .dv-tab .dv-default-tab .dv-default-tab-content {
+  margin-right: 0;
+}
+.dockview-theme-nexus .dv-tab .dv-default-tab .dv-default-tab-action {
+  position: absolute;
+  right: -11px;
+  top: 5px;
+  bottom: 5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-3);
+  box-shadow: -8px 0 8px var(--bg-1);
+  opacity: 0;
+}
+.dockview-theme-nexus .dv-tab:hover .dv-default-tab .dv-default-tab-action {
+  opacity: 1;
+}
+/* a click on a tab in the back brings it to the front, wherever it is clicked */
+.dockview-theme-nexus .dv-tab.dv-inactive-tab .dv-default-tab .dv-default-tab-action {
+  display: none;
 }
 .dockview-theme-nexus .dv-active-group .dv-tab.dv-active-tab {
   box-shadow: inset 0 2px 0 var(--accent);
@@ -1346,9 +1396,10 @@ button.list-item {
   grid-template-columns: 130px minmax(0, 1fr);
 }
 /* Dropdowns in the code toolbar give way first when the panel is narrow. */
-[data-panel='code'] .panel-toolbar .select {
+[data-panel='code'] .panel-toolbar .select,
+[data-panel='viewer'] .panel-toolbar .select {
   flex: 0 1 auto;
-  min-width: 58px;
+  min-width: 54px;
 }
 .badge.ok {
   color: var(--ok);

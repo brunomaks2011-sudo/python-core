@@ -140,9 +140,9 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
             {layerCanSound(layer) ? <SwitchBtn on={!!layer.muted} label="Mute" onClick={() => A.setLayerFields(ids, { muted: !layer.muted }, 'Toggle mute')} /> : null}
           </div>
           <label>Label</label>
-          <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
+          <div className="row" style={{ gap: 3 }}>
             {Object.entries(LABEL_COLORS).map(([name, c]) => (
-              <button key={c} className="swatch" title={name} style={{ background: c, width: 16, height: 16, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
+              <button key={c} className="swatch" title={name} style={{ background: c, flex: '0 1 16px', minWidth: 0, height: 14, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
             ))}
           </div>
         </div>
@@ -326,6 +326,7 @@ function EffectsSection({ layer }: { layer: Layer }) {
     <Section
       id="insp.effects"
       title={`Effects${layer.effects.length ? ` (${layer.effects.length})` : ''}`}
+      lists={{ of: layer.id, count: layer.effects.length }}
       actions={
         <button
           className="icon-btn sm"
@@ -423,6 +424,7 @@ function MasksSection({ layer }: { layer: Layer }) {
       id="insp.masks"
       title={`Masks${layer.masks.length ? ` (${layer.masks.length})` : ''}`}
       defaultOpen={layer.masks.length > 0}
+      lists={{ of: layer.id, count: layer.masks.length }}
       actions={
         <button
           className="icon-btn sm"
@@ -487,6 +489,7 @@ function ObjectsSection({ layer }: { layer: Layer }) {
     <Section
       id="insp.objects"
       title={`3D Objects (${objects.length})`}
+      lists={{ of: layer.id, count: objects.length }}
       actions={
         <button
           className="icon-btn sm"
@@ -607,7 +610,7 @@ function CompInspector({ comp }: { comp: Composition }) {
           <label>Transparent</label>
           <Toggle value={!!comp.transparent} onChange={(v) => set({ transparent: v })} title="Render with an alpha channel (background shown only in the viewer)" />
         </div>
-        <div className="row" style={{ gap: 4, padding: '4px 10px 8px' }}>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 5, padding: '8px 10px 10px' }}>
           <button className="btn small" onClick={() => ui.open({ id: 'comp-settings', compId: comp.id })}>
             More settings…
           </button>
@@ -631,7 +634,7 @@ function CompInspector({ comp }: { comp: Composition }) {
           <NumberField value={comp.motionBlur.samples} min={2} max={64} step={1} decimals={0} onEdit={(v, phase) => phase === 'set' && set({ motionBlur: { ...comp.motionBlur, samples: Math.round(v) } })} />
         </div>
       </Section>
-      <Section id="insp.markers" title={`Markers (${comp.markers.length})`} defaultOpen={comp.markers.length > 0} actions={<button className="icon-btn sm" title="Add marker at playhead (M)" onClick={(e) => (e.stopPropagation(), A.addMarker())}><Plus /></button>}>
+      <Section id="insp.markers" title={`Markers (${comp.markers.length})`} defaultOpen={comp.markers.length > 0} lists={{ of: comp.id, count: comp.markers.length }} actions={<button className="icon-btn sm" title="Add marker at playhead (M)" onClick={(e) => (e.stopPropagation(), A.addMarker())}><Plus /></button>}>
         {comp.markers.map((m) => (
           <div key={m.id} className="row" style={{ gap: 4, padding: '2px 10px' }}>
             <button className="btn small ghost mono" onClick={() => editor.setTime(m.time)} title="Go to marker">

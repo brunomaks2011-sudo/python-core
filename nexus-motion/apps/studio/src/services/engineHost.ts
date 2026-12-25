@@ -254,6 +254,19 @@ class EngineHost {
     return compId && this.engine ? this.engine.hitTest(compId, point) : null;
   }
 
+  /** A frame as the viewer would show it, at once: what is still loading is not waited for. */
+  quickFrame(maxWidth = 0, time = editor.time()): HTMLCanvasElement | null {
+    const engine = this.engine;
+    const comp = editor.comp();
+    if (!engine || !comp) return null;
+    this.syncProject();
+    // a canvas of WebGL is only readable until the browser has shown it, so it is drawn again
+    engine.render(comp.id, time, { quality: this.viewQuality, expressions: this.expressions.resolver, motionBlur: comp.motionBlur.enabled });
+    const shot = engine.snapshot(maxWidth);
+    if (time !== editor.time()) this.invalidate();
+    return shot;
+  }
+
   /** Exact render of the current frame (media loaded, expressions evaluated). */
   async exactFrame(maxWidth = 0): Promise<HTMLCanvasElement | null> {
     const engine = this.engine;
