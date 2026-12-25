@@ -6,6 +6,7 @@ import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { ui } from '../state/ui';
 import { installPluginFiles, isCodeFile, openWithTool, toolFileTypes } from './pluginTools';
+import { projectService } from './project';
 
 const ACCEPTED = 'image/*,video/*,audio/*,.glb,.gltf,.ttf,.otf,.woff,.woff2,.nexus,.js,.mjs,.ts';
 
@@ -131,7 +132,6 @@ async function openCode(file: File): Promise<boolean> {
 export async function importFiles(files: File[], opts: { folder?: string | null } = {}): Promise<string[]> {
   const projectFile = files.find((f) => /\.nexus$/i.test(f.name));
   if (projectFile) {
-    const { projectService } = await import('./project');
     await projectService.openFile(projectFile);
     return [];
   }

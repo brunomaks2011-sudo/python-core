@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { png, read } from '../media.mjs';
 
 /** A project with an imported image in the middle of the frame. */
@@ -48,6 +51,51 @@ async function save(app, name) {
 export default {
   name: 'project',
   tests: {
+    'files can be dropped anywhere in the window': async (app) => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'nexus-drop-'));
+      try {
+        const file = path.join(dir, 'spot.png');
+        writeFileSync(file, png(20, 20, [255, 128, 0]));
+        const state = () => app.studio((s) => [s.project().assets.length, s.editor.comp().layers.length]);
+        const middleOf = async (sel) => {
+          const b = await app.page.locator(sel).first().boundingBox();
+          return [b.x + b.width / 2, b.y + b.height / 2];
+        };
+        const drop = async (sel, assets) => {
+          await app.dropFrom({ files: [file] }, await middleOf(sel));
+          await app.waitFor((s, n) => s.project().assets.length === n, assets, `the file on ${sel}`);
+          await app.settle();
+          return (await state())[1];
+        };
+        const layers = (await state())[1];
+        // over panels and next to them it is imported, over the picture and the timeline it becomes a layer too
+        assert.equal(await drop('[data-panel=inspector]', 1), layers);
+        assert.equal(await drop('[data-testid=code-editor]', 2), layers);
+        assert.equal(await drop('header', 3), layers);
+        assert.equal(await drop('[data-panel=project] .panel-body', 4), layers);
+        await app.time(1);
+        assert.equal(await drop('.tl-left', 5), layers + 1);
+        assert.equal(await app.studio((s) => s.editor.comp().layers.find((l) => l.type === 'image').inPoint), 1, 'at the playhead');
+        assert.equal(await drop('[data-testid=viewer]', 6), layers + 2);
+
+        // a question comes first, and links are not for the studio
+        await app.studio((s) => s.ui.open({ id: 'settings' }));
+        await app.dropFrom({ files: [file] }, [10, 400]);
+        await app.page.keyboard.press('Escape');
+        await app.dropFrom({ link: 'https://example.com/' }, await middleOf('header'));
+        await app.page.waitForTimeout(300);
+        assert.equal((await state())[0], 6);
+        assert.ok(app.page.url().startsWith(app.url), 'the page is still the studio');
+
+        // the welcome screen steps aside
+        await app.studio((s) => s.ui.open({ id: 'welcome' }));
+        await app.dropFrom({ files: [file] }, [800, 480]);
+        await app.waitFor((s) => s.project().assets.length === 7 && !s.uiState().dialogs.length, null, 'the file on the welcome screen');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+
     'saves a project with its media and reopens it after a restart': async (app) => {
       await withImage(app);
       await save(app, 'Orange film');

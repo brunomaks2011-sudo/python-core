@@ -10,6 +10,7 @@ import type { PluginPreset } from '@nexus/scripting';
 import * as A from '../state/actions';
 import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
+import { dragEffect } from '../services/drags';
 import { usePlugins } from '../services/plugins';
 import { allTools, startTool, toolLabel } from '../services/pluginTools';
 import { ANIMATION_PRESETS, applyPreset } from '../services/presets';
@@ -105,8 +106,7 @@ export function EffectsPanel() {
                     style={{ paddingLeft: 28 }}
                     draggable
                     onDragStart={(ev) => {
-                      ev.dataTransfer.setData('application/x-nexus-effect', e.type);
-                      ev.dataTransfer.effectAllowed = 'copy';
+                      dragEffect(ev, e.type);
                     }}
                     onDoubleClick={() => applyEffect(e.type, e.name)}
                     title={`${e.description ?? e.name}\nDouble-click to apply to the selected layers, or drag onto a layer.`}

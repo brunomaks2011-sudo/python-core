@@ -9,6 +9,7 @@ import { platform } from '../../platform';
 import { openMenu } from '../../components/Menu';
 import { Select } from '../../components/fields';
 import { tabInfo, tabProblem } from '../../services/codeTabs';
+import { dragKind, dropped, take } from '../../services/drags';
 import { retry, send, stop, detach } from '../../services/ai/chat';
 import { fileHeader } from '../../services/ai/codeAssist';
 import { isReady, modelInfo, savePrefs, useChoice, useConnect } from '../../services/ai/connect';
@@ -238,12 +239,13 @@ function Composer({ t }: { t: Thread }) {
   return (
     <div
       className="composer"
-      onDragOver={(e) => vision && e.dataTransfer.types.includes('Files') && e.preventDefault()}
+      onDragOver={(e) => {
+        if (vision && dragKind(e) === 'files') take(e);
+      }}
       onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return;
-        e.preventDefault();
-        e.stopPropagation();
-        files(e.dataTransfer.files);
+        if (!vision || dragKind(e) !== 'files') return;
+        take(e);
+        files(dropped(e).files);
       }}
     >
       <Options t={t} />

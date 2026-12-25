@@ -16,6 +16,7 @@ import { editor as ed, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { setOptions } from '../services/ai/threads';
+import { run } from '../services/commands';
 import { expressionKey, shaderProblems, showLine, tabCode, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
 import { openDocs } from '../services/docs';
 import { engineHost } from '../services/engineHost';
@@ -358,10 +359,12 @@ function EditorHost({ info }: { info: TabInfo }) {
         renderLineHighlight: 'all',
         padding: { top: 8 },
         fixedOverflowWidgets: true,
+        // files are for the project, see fileDrops.ts
+        dropIntoEditor: { enabled: false },
         model: null,
       });
       e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.Enter, () => window.dispatchEvent(new CustomEvent('nexus:run-tab', { detail: infoRef.current.id })));
-      e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => void import('../services/commands').then(({ run }) => run('file.save')));
+      e.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => run('file.save'));
       e.onDidLayoutChange((l) => e.updateOptions({ minimap: { enabled: l.width >= MINIMAP_MIN_WIDTH } }));
       editorRef.current = e;
       setLoaded(true);

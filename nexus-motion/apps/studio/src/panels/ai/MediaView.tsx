@@ -10,6 +10,7 @@ import { Select, Toggle } from '../../components/fields';
 import { ui } from '../../state/ui';
 import { attachBlob } from '../../services/ai/images';
 import { isReady, modelInfo, useChoice, useConnect } from '../../services/ai/connect';
+import { showTab } from '../../services/ai/hub';
 import { PRESETS, SIZES, VIDEO, generate, improvePrompt, patchForm, pickImage, placeAsset, presetInfo, removeTask, retryTask, stopTask, taskOf, useMedia, type MediaForm, type MediaTask } from '../../services/ai/media';
 import type { Attachment } from '../../services/ai/threads';
 import { attachMenu } from './ChatView';
@@ -308,5 +309,5 @@ function Result({ asset, t, canPlace }: { asset: Asset; t: MediaTask; canPlace: 
   );
 }
 
-const showVideo = () => void import('../../services/ai/hub').then((h) => h.showTab('video'));
+const showVideo = () => showTab('video');
 

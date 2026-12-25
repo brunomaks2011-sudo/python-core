@@ -228,6 +228,17 @@ export class App {
     return [b.x + b.width / 2, row.y + row.height * part];
   }
 
+  /**
+   * Drop files from the disk, or a link, like from another program. What the app does not
+   * take, the browser does: it leaves the page.
+   */
+  async dropFrom({ files = [], link }, [x, y]) {
+    const cdp = await this.page.context().newCDPSession(this.page);
+    const data = { items: link ? [{ mimeType: 'text/uri-list', data: link }] : [], files, dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x, y, data });
+    await cdp.detach();
+  }
+
   /** Text of the toasts on screen. */
   toasts() {
     return this.page.locator('.toast').allInnerTexts();

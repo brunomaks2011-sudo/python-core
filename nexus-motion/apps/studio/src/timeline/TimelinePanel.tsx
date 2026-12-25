@@ -24,7 +24,7 @@ import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
 import { run } from '../services/commands';
 import { importFiles } from '../services/assets';
-import { droppedItems } from '../services/projectItems';
+import { dragKind, dropped, take } from '../services/drags';
 import { openMenu, cmd, SEP } from '../components/Menu';
 import { newLayerMenu } from '../components/pluginMenus';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
@@ -490,22 +490,21 @@ function Timeline({ comp }: { comp: Composition }) {
   };
 
   const onDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
+    if (dragKind(e)) take(e);
   };
 
   const onDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
+    if (!dragKind(e)) return;
+    take(e);
     const host = trackHost.current!;
     const [x, y] = localXY(e, host);
-    const t = Math.max(0, Math.round(xToTime(scale, x) * comp.fps) / comp.fps);
+    // next to the tracks: at the playhead
+    const t = e.currentTarget === host ? Math.max(0, Math.round(xToTime(scale, x) * comp.fps) / comp.fps) : editor.time();
     const row = rowAt(y);
     const index = row ? comp.layers.findIndex((l) => l.id === row.layer.id) : 0;
-    const items = droppedItems(e);
-    const files = [...e.dataTransfer.files];
-    const effectType = e.dataTransfer.getData('application/x-nexus-effect');
-    if (effectType) {
-      if (row) A.addEffect(effectType, [row.layer.id]);
+    const { items, effect, files } = dropped(e);
+    if (effect) {
+      if (row) A.addEffect(effect, [row.layer.id]);
       return;
     }
     const ids = items.length ? items : files.length ? await importFiles(files) : [];
@@ -600,7 +599,7 @@ function Timeline({ comp }: { comp: Composition }) {
             data-testid="ruler"
           />
         </div>
-        <div className="tl-left" onWheel={onWheel}>
+        <div className="tl-left" onWheel={onWheel} onDragOver={onDragOver} onDrop={onDrop}>
           {visible.map((row, i) => (
             <LeftRow key={row.key} row={row} top={(first + i) * ROW_H - scrollY} comp={comp} selected={selLayers.has(row.layer.id)} renaming={renaming === row.key} setRenaming={setRenaming} onReorderStart={startReorder} />
           ))}

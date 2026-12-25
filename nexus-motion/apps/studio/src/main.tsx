@@ -9,6 +9,7 @@ import './styles/ai.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { installKeyboard } from './services/commands';
+import { installFileDrops } from './services/drags';
 import { engineHost } from './services/engineHost';
 import { registerBundledFonts } from './services/fonts';
 import { initConnections } from './services/ai/connect';
@@ -25,6 +26,7 @@ async function boot() {
   registerBundledFonts();
   exposeDevHandle();
   installKeyboard();
+  installFileDrops();
   createRoot(document.getElementById('root')!).render(<App />);
   engineHost.init().catch((err) => ui.toast('The GPU renderer could not start', 'error', { detail: `${(err as Error)?.message ?? err}. NEXUS MOTION needs WebGL2.`, ms: 15000 }));
   scripts.prewarm();

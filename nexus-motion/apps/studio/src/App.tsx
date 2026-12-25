@@ -8,6 +8,7 @@ import { CircleAlert, Cpu, Save } from 'lucide-react';
 import { useDoc } from './state/doc';
 import { editor, useEditor } from './state/editor';
 import { useUI } from './state/ui';
+import { run } from './services/commands';
 import { GUIDES } from './services/docPages';
 import { openDocs } from './services/docs';
 import { layout, PANEL_TITLES } from './services/layout';
@@ -294,7 +295,7 @@ function TitleBar() {
         {dirty ? <span className="faint"> — edited</span> : null}
       </span>
       <span className="spacer" />
-      <button className="icon-btn" title="Save (Ctrl/Cmd+S)" onClick={() => void import('./services/commands').then(({ run }) => run('file.save'))}>
+      <button className="icon-btn" title="Save (Ctrl/Cmd+S)" onClick={() => run('file.save')}>
         <Save />
       </button>
     </header>

@@ -1,28 +1,11 @@
-/** What people do with the items of the Project panel: drag, sort, delete and tidy up. */
-import type { DragEvent } from 'react';
+/** What people do with the items of the Project panel: sort, delete and tidy up. */
 import { layersUsing, projectItems, usedAssetIds } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 
-const TYPE = 'application/x-nexus-items';
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
-
-/* ------------------------------------------------------------------ dragging */
-
-export function dragItems(e: DragEvent, ids: string[]): void {
-  e.dataTransfer.setData(TYPE, JSON.stringify(ids));
-  e.dataTransfer.effectAllowed = 'copyMove';
-}
-
-/** The contents of a drag are only readable when it is dropped; its kind is known before. */
-export const carriesItems = (e: DragEvent): boolean => e.dataTransfer.types.includes(TYPE);
-
-export function droppedItems(e: DragEvent): string[] {
-  const data = e.dataTransfer.getData(TYPE);
-  return data ? (JSON.parse(data) as string[]) : [];
-}
 
 /* ------------------------------------------------------------------ deleting */
 

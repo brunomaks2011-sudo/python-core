@@ -46,7 +46,7 @@ import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
 import { nudge, run } from '../services/commands';
 import { importFiles } from '../services/assets';
-import { droppedItems } from '../services/projectItems';
+import { dragKind, dropped, take } from '../services/drags';
 import { Select } from '../components/fields';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { anchorMoved, dragState, evaluator, movedPosition, rotatedValue, round, scaledValue, type LayerDragState } from './transforms';
@@ -639,15 +639,14 @@ function ViewerStage({ comp }: { comp: Composition }) {
   };
 
   const onDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
+    if (!dragKind(e)) return;
+    take(e);
     setDropping(false);
-    const items = droppedItems(e);
-    const files = [...e.dataTransfer.files];
-    const effectType = e.dataTransfer.getData('application/x-nexus-effect');
+    const { items, effect, files } = dropped(e);
     const pt = compPoint(e);
-    if (effectType) {
+    if (effect) {
       const hit = engineHost.hitTest(pt) ?? selection.layers[0];
-      if (hit) A.addEffect(effectType, [hit]);
+      if (hit) A.addEffect(effect, [hit]);
       else ui.toast('Drop effects onto a layer', 'info');
       return;
     }
@@ -685,8 +684,8 @@ function ViewerStage({ comp }: { comp: Composition }) {
       onWheel={onWheel}
       onKeyDown={onKeyDown}
       onDragOver={(e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'copy';
+        if (!dragKind(e)) return;
+        take(e);
         setDropping(true);
       }}
       onDragLeave={() => setDropping(false)}

@@ -12,10 +12,11 @@ import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { pickImage } from '../services/ai/media';
-import { importFiles, pickAndImport, replaceMedia } from '../services/assets';
+import { pickAndImport, replaceMedia } from '../services/assets';
+import { dragItems, dragKind, dropped, importDropped, take } from '../services/drags';
 import { layout } from '../services/layout';
 import { installPlugin, newPlugin } from '../services/pluginTools';
-import { carriesItems, deleteItems, dragItems, droppedItems, newFolder, removeUnusedFiles } from '../services/projectItems';
+import { deleteItems, newFolder, removeUnusedFiles } from '../services/projectItems';
 import { scripts } from '../services/scripts';
 import { platform } from '../platform';
 import { openMenu, SEP, type MenuItem } from '../components/Menu';
@@ -55,27 +56,22 @@ function useDrop(folder: string | null) {
     over,
     on: {
       onDragOver: (e: React.DragEvent) => {
-        const kind = carriesItems(e) ? 'items' : e.dataTransfer.types.includes('Files') ? 'files' : null;
-        if (!kind) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = kind === 'items' ? 'move' : 'copy';
+        const kind = dragKind(e);
+        if (!kind || kind === 'effect') return;
+        take(e, kind === 'items' ? 'move' : 'copy');
         setOver(kind);
       },
       onDragLeave: () => setOver(null),
       onDrop: async (e: React.DragEvent) => {
         setOver(null);
-        const items = droppedItems(e);
-        const files = [...e.dataTransfer.files];
+        const { items, files } = dropped(e);
         if (!items.length && !files.length) return;
-        e.preventDefault();
-        e.stopPropagation();
+        take(e);
         if (items.length) {
           A.moveItems(items, folder);
           return;
         }
-        const ids = await importFiles(files, { folder });
-        if (ids.length) ui.toast(`Imported ${ids.length} file${ids.length > 1 ? 's' : ''}`, 'success');
+        await importDropped(files, folder);
       },
     },
   };
