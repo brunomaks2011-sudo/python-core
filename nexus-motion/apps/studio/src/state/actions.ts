@@ -70,6 +70,7 @@ import {
   type Marker,
   type MaskMode,
   type MatteMode,
+  type Object3D,
   type Object3DKind,
   type PathValue,
   type Project,
@@ -331,15 +332,15 @@ export function duplicateLayers(ids = useEditor.getState().selection.layers): vo
   doc.apply('Duplicate', (p) => {
     const c = compOf(p);
     if (!c) return;
-    const free = freeNames(c);
+    const free = freeNames(c.layers);
     created.push(...coreDuplicateLayers(c, ids, (l) => free(l.name)).map((l) => l.id));
   });
   editor.selectLayers(created);
 }
 
 /** Gives out names with the next free number: a copy of "Box" is "Box 2", the next one "Box 3". */
-function freeNames(comp: Composition): (name: string, first?: number) => string {
-  const taken = new Set(comp.layers.map((l) => l.name));
+function freeNames(named: ReadonlyArray<{ name: string }>): (name: string, first?: number) => string {
+  const taken = new Set(named.map((l) => l.name));
   const next = new Map<string, number>();
   return (name, first = 2) => {
     const base = name.replace(/\s+\d+$/, '');
@@ -452,7 +453,7 @@ export function groupLayers(ids = useEditor.getState().selection.layers): string
   let id: string | null = null;
   doc.apply('Group layers', (p) => {
     const c = compOf(p);
-    if (c) id = coreGroupLayers(c, ids, { name: freeNames(c)('Group', 1), pivot }, editor.time(), live())?.id ?? null;
+    if (c) id = coreGroupLayers(c, ids, { name: freeNames(c.layers)('Group', 1), pivot }, editor.time(), live())?.id ?? null;
   });
   if (!id) return null;
   editor.selectLayers([id]);
@@ -909,10 +910,7 @@ export function duplicateEffect(layerId: string, effectId: string): void {
     eachLayer(p, [layerId], (l) => {
       const i = l.effects.findIndex((e) => e.id === effectId);
       if (i < 0) return;
-      const copy: Effect = JSON.parse(JSON.stringify(l.effects[i]));
-      copy.id = uid('fx');
-      for (const prm of Object.values(copy.params)) prm.keyframes?.forEach((k) => (k.id = uid('kf')));
-      l.effects.splice(i + 1, 0, copy);
+      l.effects.splice(i + 1, 0, twin(l.effects[i], 'fx'));
       markScriptOverride(l, 'layer.effects');
     }),
   );
@@ -978,15 +976,42 @@ export function removeMask(layerId: string, maskId: string): void {
   );
 }
 
+export function duplicateMask(layerId: string, maskId: string): void {
+  let copy = '';
+  doc.apply('Duplicate mask', (p) =>
+    eachLayer(p, [layerId], (l) => {
+      const i = l.masks.findIndex((m) => m.id === maskId);
+      if (i < 0) return;
+      const mask = twin(l.masks[i], 'mask');
+      copy = mask.id;
+      mask.name = freeNames(l.masks)(mask.name);
+      l.masks.splice(i + 1, 0, mask);
+      markScriptOverride(l, 'layer.masks');
+    }),
+  );
+  if (copy) editor.select({ mask: { layerId, maskId: copy } });
+}
+
+/** A copy with ids of its own, for the thing itself and for its keyframes. */
+function twin<T extends { id: string }>(of: T, kind: string): T {
+  const copy: T = JSON.parse(JSON.stringify(of), (key, value) => {
+    if (key === 'keyframes' && Array.isArray(value)) for (const k of value) k.id = uid('kf');
+    return value;
+  });
+  copy.id = uid(kind);
+  return copy;
+}
+
 /* ================================================================== 3D objects */
 
 export function addObject3D(layerId: string, kind: Object3DKind): string | null {
-  const o = createObject3D(kind, {}, OBJECT3D_LABELS[kind]);
+  const o = createObject3D(kind);
   let ok = false;
   doc.apply(`Add ${OBJECT3D_LABELS[kind]}`, (p) =>
     eachLayer(p, [layerId], (l) => {
       if (l.type !== 'scene3d') return;
-      l.objects = [...(l.objects ?? []), o];
+      const others = l.objects ?? [];
+      l.objects = [...others, others.some((x) => x.name === o.name) ? { ...o, name: freeNames(others)(o.name) } : o];
       ok = true;
       markScriptOverride(l, 'layer.objects');
     }),
@@ -1004,6 +1029,34 @@ export function updateObject3D(layerId: string, objectId: string, patch: { name?
       markScriptOverride(l, 'layer.objects');
     }),
   );
+}
+
+/** Copy an object with everything that follows it. The copy is at the same place. */
+export function duplicateObject3D(layerId: string, objectId: string): void {
+  const ids = new Map<string, string>();
+  doc.apply('Duplicate 3D object', (p) =>
+    eachLayer(p, [layerId], (l) => {
+      const objects = l.objects ?? [];
+      const copies: Object3D[] = [];
+      const name = freeNames(objects);
+      const add = (id: string) => {
+        const o = objects.find((x) => x.id === id);
+        if (!o || ids.has(id)) return;
+        const copy = twin(o, 'obj');
+        copy.name = name(o.name);
+        ids.set(id, copy.id);
+        copy.parentId = (o.parentId && ids.get(o.parentId)) || o.parentId;
+        copies.push(copy);
+        for (const child of objects) if (child.parentId === id) add(child.id);
+      };
+      add(objectId);
+      if (!copies.length) return;
+      l.objects = [...objects, ...copies];
+      markScriptOverride(l, 'layer.objects');
+    }),
+  );
+  const copy = ids.get(objectId);
+  if (copy) editor.select({ object: { layerId, objectId: copy } });
 }
 
 export function removeObject3D(layerId: string, objectId: string): void {

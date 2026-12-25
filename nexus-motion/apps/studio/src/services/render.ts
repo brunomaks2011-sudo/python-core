@@ -15,6 +15,7 @@ import { engineHost } from './engineHost';
 import { plugins, usePlugins } from './plugins';
 import { sounds } from './sounds';
 import { createSandboxWorker } from './workers';
+import { counted } from './format';
 
 export type JobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled';
 
@@ -248,7 +249,7 @@ async function run(id: string): Promise<boolean> {
     });
     platform.setProgress?.(null, `Render finished: ${job.name}`);
     for (const w of result.warnings) ui.log('warn', w, 'render');
-    ui.log('info', `Rendered ${job.name}: ${result.frames} frames ${result.width}×${result.height} @ ${result.fps} fps${result.videoCodec ? ` (${result.videoCodec})` : ''}`, 'render');
+    ui.log('info', `Rendered ${job.name}: ${counted(result.frames, 'frame')} ${result.width}×${result.height} @ ${result.fps} fps${result.videoCodec ? ` (${result.videoCodec})` : ''}`, 'render');
     ui.toast(`Render finished: ${job.name}`, 'success', {
       detail: savedTo ?? undefined,
       action: platform.reveal && savedTo ? { label: 'Show', run: () => void platform.reveal!(savedTo!) } : undefined,

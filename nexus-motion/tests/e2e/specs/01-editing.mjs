@@ -5,14 +5,63 @@ export default {
   name: 'editing',
   tests: {
     'opens with a rendered starter scene and all panels': async (app) => {
+      assert.ok((await app.coverage()) > 0.01, 'there is something to see at once');
       await app.time(2);
-      assert.ok((await app.coverage()) > 0.01, 'the starter scene draws something');
+      assert.ok((await app.coverage()) > 0.01, 'and later');
       const panels = await app.page.locator('[data-panel]').evaluateAll((els) => els.map((e) => e.dataset.panel));
       for (const p of ['project', 'viewer', 'code', 'inspector', 'timeline']) assert.ok(panels.includes(p), `panel ${p}`);
       // the dock must fit the window exactly
       const right = await app.page.locator('[data-panel=inspector]').evaluate((e) => e.getBoundingClientRect().right);
       assert.ok(right <= 1600 && right > 1580, `inspector ends at ${right}`);
       await app.shot('01-starter');
+    },
+
+    'everything fits into the window of a small laptop': async (app) => {
+      await app.studio(async (s) => {
+        s.projects.newProject({ width: 1920, height: 1080, skipConfirm: true });
+        const id = s.actions.newScript('scene', { name: 'Rows', live: false, code: `
+const card = scene.create("rect", { name: "Card", radius: 20 });
+card.effect("glow");
+card.keys("position", [[0, [200, 560]], [1, [1700.7, 1304.8]]]);
+card.keys("scale", [[0, 0.4], [1, 1.255]]);
+const room = scene.create("scene3d", { name: "Room" });
+room.object("box", { name: "Box" }).keys("position", [[0, [0, 0, 0]], [1, [-1110.25, 120.75, -1010.5]]]);` });
+        if (!(await s.scripts.runScene(id))) throw new Error(JSON.stringify(s.uiState().scripts[id]));
+        s.editor.setTime(1);
+      });
+      for (const [width, height] of [[1366, 768], [1280, 720]]) {
+        await app.page.setViewportSize({ width, height });
+        await app.settle(12);
+        await app.studio((s) => s.run('window.reset'));
+        await app.settle(12);
+        for (const name of ['Card', 'Room']) {
+          const layer = await app.select(name);
+          if (layer.objects) await app.studio((s, l) => s.editor.select({ object: { layerId: l.id, objectId: l.objects[0].id } }), layer);
+          await app.settle();
+          const cut = await app.page.evaluate(() => {
+            const of = (el) => `${el.closest('[data-panel]')?.dataset.panel ?? 'dock'} ${el.dataset.prop ?? el.className}`;
+            const bars = [...document.querySelectorAll('.panel-toolbar, .transport, .tl-left-head, .panel-body .row, .dv-tabs-container')].filter((el) => el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || (!el.closest('.panel-body') && el.clientHeight > 40)));
+            const rows = [...document.querySelectorAll('[data-panel=inspector] .prop-row')].filter((el) => {
+              const value = el.querySelector('.value');
+              const right = value.getBoundingClientRect().right;
+              return right > el.closest('.section').getBoundingClientRect().right || [...value.children].some((c) => c.getBoundingClientRect().right > right + 0.5);
+            });
+            return [...bars, ...rows].map(of).concat([...document.querySelectorAll('.dv-tabs-overflow-dropdown-default')].map((el) => `hidden tabs ${el.textContent}`));
+          });
+          assert.deepEqual(cut, [], `${name} at ${width} × ${height}`);
+        }
+        await app.shot(`01-window-${width}`);
+      }
+      // a panel that somebody makes very narrow keeps its buttons, in more rows
+      await app.page.setViewportSize({ width: 960, height: 640 });
+      await app.settle(12);
+      await app.studio((s) => s.run('window.reset'));
+      await app.settle(12);
+      const lost = await app.page.locator('[data-panel=viewer] button, [data-panel=viewer] select').evaluateAll((els) => {
+        const panel = els[0].closest('[data-panel]').getBoundingClientRect();
+        return els.filter((el) => el.getBoundingClientRect().right > panel.right || el.getBoundingClientRect().bottom > panel.bottom).map((el) => el.title);
+      });
+      assert.deepEqual(lost, [], 'no button is out of reach');
     },
 
     'draws, moves, undoes and redoes a rectangle': async (app) => {

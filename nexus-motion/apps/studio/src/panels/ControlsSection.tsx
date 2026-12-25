@@ -35,7 +35,9 @@ export function ControlsSection({ script }: { script: Script }) {
           {c.group && c.group !== all[i - 1]?.group ? <div className="list-group">{c.group}</div> : null}
           <div className="prop-row" title={c.description} data-control={c.key}>
             <span />
-            <span className="label">{c.label}</span>
+            <span className="label">
+              <span className="ellipsis">{c.label}</span>
+            </span>
             <span className="value">
               <ValueEditor d={c} value={c.value ?? c.default} onEdit={(v, phase) => scripts.editControl(script.id, c, v, phase)} />
             </span>

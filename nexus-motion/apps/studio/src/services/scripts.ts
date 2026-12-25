@@ -11,6 +11,7 @@ import { editor, useEditor } from '../state/editor';
 import { ui, type ConsoleLevel } from '../state/ui';
 import { plugins } from './plugins';
 import { runtime } from './runtime';
+import { counted } from './format';
 
 const LIVE_DELAY_MS = 350;
 
@@ -163,7 +164,7 @@ class ScriptService {
     doc.apply(opts.live ? 'Edit script' : `Run ${script.name}`, (p) => void (stats = applyRun(p, scriptId, out)), { joins: opts.joins });
     this.succeeded(script, out, res.durationMs);
     if (!opts.live) {
-      ui.log('info', `${script.name}: ${out.layers.length} layers (${stats.added} added, ${stats.updated} updated, ${stats.removed} removed) in ${Math.round(res.durationMs)} ms`, script.name, { scriptId });
+      ui.log('info', `${script.name}: ${counted(out.layers.length, 'layer')} (${stats.added} added, ${stats.updated} updated, ${stats.removed} removed) in ${Math.round(res.durationMs)} ms`, script.name, { scriptId });
       if (useEditor.getState().compId !== script.compositionId && script.compositionId) editor.openComp(script.compositionId);
     }
     return true;
@@ -330,7 +331,7 @@ class ScriptService {
       const i = p.compositions.findIndex((c) => c.id === compId);
       if (i >= 0) p.compositions[i] = { ...next, id: compId, folder: comp.folder ?? null } as Composition;
     });
-    ui.log('info', `Applied code to ${comp.name}: ${next.layers.length} layers`, `${comp.name} (code)`);
+    ui.log('info', `Applied code to ${comp.name}: ${counted(next.layers.length, 'layer')}`, `${comp.name} (code)`);
     return true;
   }
 

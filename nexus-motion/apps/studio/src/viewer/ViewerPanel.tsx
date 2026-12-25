@@ -1,7 +1,7 @@
 /**
  * Viewer: the GPU-rendered composition with interactive overlays — selection, move /
  * scale / rotate / anchor gizmos, motion paths, mask & path vertex editing, shape, pen and
- * text tools, 3D camera orbit, hand/zoom navigation, grid and safe areas.
+ * text tools, objects and camera of 3D layers, hand/zoom navigation, grid and safe areas.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -31,9 +31,11 @@ import {
   evaluateProp,
   isAnimated,
   rectPath,
+  roundTo as round,
   starPath,
   type Composition,
   type Layer,
+  type Mat2D,
   type PathValue,
   type PathVertex,
   type Vec2,
@@ -49,10 +51,14 @@ import { importFiles } from '../services/assets';
 import { dragKind, dropped, take } from '../services/drags';
 import { Select } from '../components/fields';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
-import { anchorMoved, dragState, evaluator, movedPosition, rotatedValue, round, scaledValue, type LayerDragState } from './transforms';
+import { FloorGrid, SceneOverlay } from './SceneOverlay';
+import { panned, pixelAt, pull, type Handle, type HandleDrag } from './handles';
+import { anchorMoved, dragState, evaluator, movedPosition, rotatedValue, scaledValue, type LayerDragState } from './transforms';
 
 type Drag =
-  | { kind: 'move'; start: Vec2; states: LayerDragState[] }
+  /** `object`: what a click without moving selects. */
+  | { kind: 'move'; start: Vec2; states: LayerDragState[]; moved?: boolean; object?: { layerId: string; objectId: string } }
+  | { kind: 'object'; start: Vec2; layerId: string; objectId: string; handle: Handle; toLayer: Mat2D; pull: HandleDrag; moved?: boolean }
   | { kind: 'scale'; start: Vec2; state: LayerDragState; axis: 'x' | 'y' | 'xy' }
   | { kind: 'rotate'; start: Vec2; states: LayerDragState[] }
   | { kind: 'anchor'; start: Vec2; state: LayerDragState; anchor: Vec2; snaps: Vec2[] }
@@ -61,6 +67,7 @@ type Drag =
   | { kind: 'marquee'; start: Vec2; cur: Vec2; additive: boolean }
   | { kind: 'shape'; start: Vec2; cur: Vec2; tool: 'rect' | 'ellipse' | 'star' }
   | { kind: 'orbit'; startClient: Vec2; layerId: string; camPos: Vec3; target: Vec3 }
+  | { kind: 'pan-camera'; layerId: string; toLayer: Mat2D; at: (point: Vec2) => [Vec3, Vec3] | null }
   | { kind: 'pen-handle'; index: number };
 
 const TOOLS: Array<{ id: Tool; icon: typeof Hand; label: string; key: string }> = [
@@ -74,8 +81,11 @@ const TOOLS: Array<{ id: Tool; icon: typeof Hand; label: string; key: string }> 
   { id: 'star', icon: Star, label: 'Star', key: 'Q' },
   { id: 'pen', icon: PenTool, label: 'Pen (click: corner, drag: curve, Enter: finish)', key: 'G' },
   { id: 'text', icon: TypeIcon, label: 'Text', key: 'T' },
-  { id: 'orbit', icon: Orbit, label: 'Orbit 3D camera (selected 3D layer)', key: 'O' },
+  { id: 'orbit', icon: Orbit, label: '3D camera (drag: turn, Shift+drag: move, wheel: distance)', key: 'O' },
 ];
+
+/** Pixels of the screen that the pointer may move in a click. */
+const CLICK = 3;
 
 const ZOOMS = [0.1, 0.25, 0.333, 0.5, 0.75, 1, 1.5, 2, 3, 4, 8];
 
@@ -99,7 +109,7 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
   const project = useDoc((s) => s.project);
   const zoomLabel = v.zoom === 'fit' ? 'fit' : String(v.zoom);
   return (
-    <div className="panel-toolbar">
+    <div className="panel-toolbar wraps">
       {TOOLS.map((t) => (
         <button key={t.id} className={`icon-btn${tool === t.id ? ' on' : ''}`} title={`${t.label} (${t.key})`} onClick={() => editor.setTool(t.id)} data-tool={t.id}>
           <t.icon />
@@ -131,7 +141,7 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
         value={zoomLabel}
         options={[{ value: 'fit', label: 'Fit' }, ...ZOOMS.map((z) => ({ value: String(z), label: `${Math.round(z * 100)}%` })), ...(v.zoom !== 'fit' && !ZOOMS.includes(v.zoom) ? [{ value: String(v.zoom), label: `${Math.round(v.zoom * 100)}%` }] : [])]}
         onChange={(z) => editor.viewer({ zoom: z === 'fit' ? 'fit' : Number(z), pan: [0, 0] })}
-        style={{ width: 64 }}
+        style={{ maxWidth: 64 }}
         title="Zoom"
       />
       <Select
@@ -144,7 +154,7 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
           { value: '0.25', label: 'Quarter' },
         ]}
         onChange={(r) => editor.viewer({ resolution: (r === 'auto' ? 'auto' : Number(r)) as Resolution })}
-        style={{ width: 70 }}
+        style={{ maxWidth: 70 }}
         title="Resolution of the preview"
       />
     </div>
@@ -332,6 +342,40 @@ function ViewerStage({ comp }: { comp: Composition }) {
     A.previewProps([d.state.id], () => anchorMoved(d.state, [target[0] - d.anchor[0], target[1] - d.anchor[1]]), t);
   }
 
+  /** The 3D layer whose objects are being worked on, not the layer as a whole. */
+  const inScene = selectedLayers.length === 1 && selection.object?.layerId === selectedLayers[0].id && selectedLayers[0].objects?.some((o) => o.id === selection.object!.objectId) ? selectedLayers[0] : null;
+
+  function pickObject(layerId: string, pt: Vec2) {
+    const g = engineHost.geometry(layerId);
+    return (g && engineHost.scene3d(layerId)?.pick(Mat.apply(Mat.invert(g.matrix), pt))) ?? null;
+  }
+
+  /** Select an object of a 3D layer and take hold of it. `grabbed`: the point of the scene under the pointer. */
+  function takeObject(layer: Layer, objectId: string, handle: Handle, pt: Vec2, grabbed?: Vec3) {
+    if (selectedLayers.length !== 1 || selectedLayers[0].id !== layer.id) editor.selectLayers([layer.id]);
+    editor.select({ object: { layerId: layer.id, objectId } });
+    const g = engineHost.geometry(layer.id);
+    const scene = engineHost.scene3d(layer.id);
+    const place = scene?.place(objectId);
+    const object = evaluator(comp).objects(layer, editor.time()).find((o) => o.id === objectId);
+    if (!g || !scene || !place || !object || layer.locked) return;
+    const toLayer = Mat.invert(g.matrix);
+    const pulled = pull(handle, scene.view, place, object.props, Mat.apply(toLayer, pt), pixelAt(scene.view, place, g.matrix, zoom), grabbed);
+    if (!pulled) return;
+    doc.begin(pulled.label);
+    setDragBoth({ kind: 'object', start: pt, layerId: layer.id, objectId, handle, toLayer, pull: pulled });
+  }
+
+  /** A press inside of a scene takes one of its objects, or goes back to the whole layer. */
+  function pressScene(scene: Layer, hit: string | null, pt: Vec2, turn: boolean): boolean {
+    if (hit !== scene.id) return false;
+    const picked = pickObject(scene.id, pt);
+    if (!picked) return false;
+    if (turn) editor.select({ object: { layerId: scene.id, objectId: picked.id } });
+    else takeObject(scene, picked.id, { move: 'free' }, pt, picked.at);
+    return true;
+  }
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 1 || (e.button === 0 && effectiveTool === 'hand')) {
       host.current!.setPointerCapture(e.pointerId);
@@ -349,7 +393,10 @@ function ViewerStage({ comp }: { comp: Composition }) {
       const [kind, layerId, ...rest] = handle.split(':');
       const st = dragState(comp, layerId, t);
       if (!st) return;
-      if (kind === 'scale') {
+      if (kind === 'object') {
+        const [objectId, move, axis] = rest;
+        takeObject(st.layer, objectId, (axis === undefined ? { move } : { move, axis: Number(axis) }) as Handle, pt);
+      } else if (kind === 'scale') {
         doc.begin('Scale');
         setDragBoth({ kind: 'scale', start: pt, state: st, axis: rest[0] as 'x' | 'y' | 'xy' });
       } else if (kind === 'rotate') {
@@ -414,10 +461,19 @@ function ViewerStage({ comp }: { comp: Composition }) {
           ui.toast('Select a 3D Scene layer to orbit its camera', 'info');
           return;
         }
-        const ev = evaluator(comp);
-        const props = ev.props(l, t);
+        const props = evaluator(comp).props(l, t);
+        const [camPos, target] = [props.cameraPosition as Vec3, props.cameraTarget as Vec3];
+        const g = engineHost.geometry(l.id);
+        const view = engineHost.scene3d(l.id)?.view;
+        if (e.shiftKey) {
+          if (!g || !view) return;
+          const toLayer = Mat.invert(g.matrix);
+          doc.begin('Move camera');
+          setDragBoth({ kind: 'pan-camera', layerId: l.id, toLayer, at: panned(view, camPos, target, Mat.apply(toLayer, pt)) });
+          return;
+        }
         doc.begin('Orbit camera');
-        setDragBoth({ kind: 'orbit', startClient: [e.clientX, e.clientY], layerId: l.id, camPos: props.cameraPosition as Vec3, target: props.cameraTarget as Vec3 });
+        setDragBoth({ kind: 'orbit', startClient: [e.clientX, e.clientY], layerId: l.id, camPos, target });
         return;
       }
       case 'anchor': {
@@ -436,6 +492,12 @@ function ViewerStage({ comp }: { comp: Composition }) {
         return;
       }
       case 'rotate': {
+        if (inScene) {
+          // the rings turn the object; elsewhere a press selects
+          const hit = engineHost.hitTest(pt);
+          if (!pressScene(inScene, hit, pt, true)) editor.wholeLayers();
+          return;
+        }
         const ids = selection.layers.length ? selection.layers : [];
         const states = ids.map((id) => dragState(comp, id, t)).filter((s): s is LayerDragState => !!s && !s.layer.locked);
         if (!states.length) return;
@@ -450,15 +512,21 @@ function ViewerStage({ comp }: { comp: Composition }) {
             editor.selectLayers([hit], 'toggle');
             return;
           }
+          if (inScene && pressScene(inScene, hit, pt, false)) return;
+          const object = pickObject(hit, pt)?.id;
           if (!selection.layers.includes(hit)) editor.selectLayers([hit]);
+          editor.wholeLayers();
           const ids = selection.layers.includes(hit) ? selection.layers : [hit];
           const states = ids.map((id) => dragState(comp, id, t)).filter((s): s is LayerDragState => !!s && !s.layer.locked);
           if (!states.length) return;
           doc.begin(states.length > 1 ? 'Move layers' : `Move ${states[0].layer.name}`);
-          setDragBoth({ kind: 'move', start: pt, states });
+          setDragBoth({ kind: 'move', start: pt, states, object: object ? { layerId: hit, objectId: object } : undefined });
         } else {
           setDragBoth({ kind: 'marquee', start: pt, cur: pt, additive: e.shiftKey });
-          if (!e.shiftKey) editor.selectLayers([]);
+          if (!e.shiftKey) {
+            editor.selectLayers([]);
+            editor.wholeLayers();
+          }
         }
       }
     }
@@ -475,6 +543,8 @@ function ViewerStage({ comp }: { comp: Composition }) {
         break;
       case 'move': {
         let delta: Vec2 = [pt[0] - d.start[0], pt[1] - d.start[1]];
+        if (!d.moved && Math.hypot(delta[0], delta[1]) * zoom < CLICK) break;
+        d.moved = true;
         if (e.shiftKey) delta = Math.abs(delta[0]) > Math.abs(delta[1]) ? [delta[0], 0] : [0, delta[1]];
         const byId = new Map(d.states.map((s) => [s.id, s]));
         A.previewProps(d.states.map((s) => s.id), (l) => movedPosition(byId.get(l.id)!, delta), t);
@@ -493,6 +563,18 @@ function ViewerStage({ comp }: { comp: Composition }) {
       case 'anchor':
         previewAnchor(d, pt, t, e.ctrlKey || e.metaKey);
         break;
+      case 'object': {
+        if (!d.moved && Math.hypot(pt[0] - d.start[0], pt[1] - d.start[1]) * zoom < CLICK) break;
+        d.moved = true;
+        const value = d.pull.at(Mat.apply(d.toLayer, pt), e.shiftKey);
+        if (value) A.previewProps([d.layerId], () => [[`objects.${d.objectId}.${d.pull.prop}`, value]], t);
+        break;
+      }
+      case 'pan-camera': {
+        const moved = d.at(Mat.apply(d.toLayer, pt));
+        if (moved) A.previewProps([d.layerId], () => [['props.cameraPosition', moved[0]], ['props.cameraTarget', moved[1]]], t);
+        break;
+      }
       case 'vertex': {
         const dl = Mat.applyVector(d.state.inverse, [pt[0] - d.start[0], pt[1] - d.start[1]]);
         const next: PathValue = JSON.parse(JSON.stringify(d.base));
@@ -549,11 +631,16 @@ function ViewerStage({ comp }: { comp: Composition }) {
     if (!d) return;
     switch (d.kind) {
       case 'move':
+        doc.commit();
+        if (d.object && !d.moved && d.states.length === 1) editor.select({ object: d.object });
+        break;
       case 'scale':
       case 'rotate':
       case 'anchor':
       case 'vertex':
+      case 'object':
       case 'orbit':
+      case 'pan-camera':
         doc.commit();
         break;
       case 'marquee': {
@@ -639,7 +726,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
     if (map[e.key] && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       nudge(map[e.key][0], map[e.key][1]);
-    }
+    } else if (e.key === 'Escape' && inScene && !pen) editor.select({ object: null });
   };
 
   const onDrop = async (e: React.DragEvent) => {
@@ -700,7 +787,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
         className={`viewer-stage${v.checker || comp.transparent ? ' checker' : ''}`}
         style={{ left, top, width: comp.width * zoom, height: comp.height * zoom, background: v.checker || comp.transparent ? undefined : comp.background, boxShadow: '0 0 0 1px rgba(255,255,255,0.06), 0 12px 50px rgba(0,0,0,0.5)' }}
       />
-      <Overlay comp={comp} time={time} toScreen={toScreen} zoom={zoom} left={left} top={top} drag={drag} pen={pen} selectedLayers={selectedLayers} tool={effectiveTool} />
+      <Overlay comp={comp} time={time} toScreen={toScreen} zoom={zoom} left={left} top={top} drag={drag} pen={pen} selectedLayers={selectedLayers} inScene={!!inScene} tool={effectiveTool} />
       {textEdit ? (
         <textarea
           autoFocus
@@ -749,16 +836,18 @@ function ViewerInfo({ comp, zoom }: { comp: Composition; zoom: number }) {
 
 /* ------------------------------------------------------------------ overlay */
 
-function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLayers, tool }: { comp: Composition; time: number; toScreen: (p: Vec2) => Vec2; zoom: number; left: number; top: number; drag: Drag | null; pen: PathVertex[] | null; selectedLayers: Layer[]; tool: Tool }) {
+function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLayers, inScene, tool }: { comp: Composition; time: number; toScreen: (p: Vec2) => Vec2; zoom: number; left: number; top: number; drag: Drag | null; pen: PathVertex[] | null; selectedLayers: Layer[]; inScene: boolean; tool: Tool }) {
   const v = useEditor((s) => s.viewer);
   const selMask = useEditor((s) => s.selection.mask);
+  const selObject = useEditor((s) => s.selection.object);
   const w = comp.width * zoom;
   const h = comp.height * zoom;
   const pts = (q: Vec2[]) => q.map((p) => toScreen(p).join(',')).join(' ');
   const showHandles = tool === 'select' || tool === 'rotate';
   const els: React.ReactNode[] = [];
+  const space = selectedLayers.length === 1 && selectedLayers[0].type === 'scene3d' ? engineHost.scene3d(selectedLayers[0].id) : null;
 
-  if (v.grid) {
+  if (v.grid && !space) {
     const step = comp.width >= 1280 ? 100 : 50;
     const lines: React.ReactNode[] = [];
     for (let x = step; x < comp.width; x += step) lines.push(<line key={`gx${x}`} x1={left + x * zoom} y1={top} x2={left + x * zoom} y2={top + h} />);
@@ -788,8 +877,9 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
     }
     if (!g) continue;
     const quad = g.quad as Vec2[];
-    els.push(<polygon key={`q${layer.id}`} points={pts(quad)} fill="none" stroke={layer.locked ? '#8d96a8' : '#00e5ff'} strokeWidth={1.2} />);
-    if (showHandles && !layer.locked && selectedLayers.length === 1) {
+    if (space && v.grid) els.push(<FloorGrid key="floor" scene={space} matrix={g.matrix} toScreen={toScreen} clip={pts(quad)} />);
+    els.push(<polygon key={`q${layer.id}`} points={pts(quad)} fill="none" stroke={layer.locked ? '#8d96a8' : '#00e5ff'} strokeWidth={1.2} strokeOpacity={inScene ? 0.35 : 1} />);
+    if (showHandles && !layer.locked && selectedLayers.length === 1 && !inScene) {
       const sq = quad.map(toScreen);
       const mid = (a: Vec2, b: Vec2): Vec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       const handles: Array<{ p: Vec2; axis: 'x' | 'y' | 'xy' }> = [
@@ -828,6 +918,11 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
           ))}
         </g>,
       );
+    }
+    if (space && showHandles) {
+      const selected = inScene ? selObject!.objectId : null;
+      els.push(<SceneOverlay key={`s${layer.id}`} layer={layer} scene={space} matrix={g.matrix} toScreen={toScreen} zoom={zoom} selected={selected} tool={tool} held={drag?.kind === 'object' ? drag.handle : null} />);
+      if (inScene) continue;
     }
     // anchor point: only a mark unless the anchor tool is active, so dragging a layer by its center moves it
     const a = toScreen(g.anchor as Vec2);

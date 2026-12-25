@@ -1,7 +1,8 @@
 import type { Container, Renderer } from 'pixi.js';
-import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue, StillValues } from '@nexus/core';
+import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue, StillValues, Vec2 } from '@nexus/core';
 import type { AssetCache } from '../assets/AssetCache';
 import type { EffectImpl } from '../effects/builtin';
+import type { SceneTools } from '../three/SceneView';
 
 export interface Rect {
   x: number;
@@ -70,5 +71,9 @@ export interface LayerContent {
    * can be made transparent instead of a picture of the whole, which takes much less time.
    */
   readonly flat?: boolean;
+  /** Content that can be empty in large parts tells whether something is drawn at a point of the layer. */
+  covers?(point: Vec2): boolean;
+  /** 3D scenes: where their objects are in the picture. */
+  scene3d?(): SceneTools | null;
   destroy(): void;
 }

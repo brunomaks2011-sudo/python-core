@@ -1125,6 +1125,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Enable / Disable Time Remapping | `Ctrl+Alt+T` |
 | Separate Position Dimensions |  |
 | New Mask (Rectangle) | `Ctrl+Shift+N` |
+| Aim 3D Camera at Selected Object |  |
 | Detach from Script (bake) |  |
 
 ### Layer ▸ Arrange commands
@@ -1174,7 +1175,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Rectangle Tool | `Q` |
 | Pen Tool | `G` |
 | Text Tool | `T` |
-| 3D Orbit Camera Tool | `O` |
+| 3D Camera Tool | `O` |
 
 ### View commands
 

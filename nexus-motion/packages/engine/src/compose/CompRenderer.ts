@@ -22,6 +22,7 @@ import { TextContent } from '../layers/text';
 import type { ContentFrame, EngineServices, LayerContent, Rect } from '../layers/types';
 import { VideoContent } from '../layers/video';
 import { Scene3DContent } from '../three/Scene3DContent';
+import type { SceneTools } from '../three/SceneView';
 import { MaskRaster } from './MaskRaster';
 import { StackFilter } from './StackFilter';
 
@@ -597,14 +598,22 @@ export class CompRenderer implements NestedComp {
     return this.nodes.get(layerId)?.geometry ?? null;
   }
 
-  /** Topmost rendered layer under a composition-space point. */
+  /** The topmost layer at a composition-space point. Layers that are empty there come after those that can be seen. */
   hitTest(point: Vec2, layers: Layer[]): string | null {
-    for (const l of layers) {
+    const covers = (l: Layer): boolean => {
+      const { content, geometry } = this.nodes.get(l.id)!;
+      return l.type !== 'adjustment' && (content.covers?.(Mat.apply(Mat.invert(geometry!.matrix), point)) ?? true);
+    };
+    const there = layers.filter((l) => {
       const g = this.nodes.get(l.id)?.geometry;
-      if (!g || l.locked || !l.visible) continue;
-      if (pointInQuad(point, g.quad)) return l.id;
-    }
-    return null;
+      return g && !l.locked && l.visible && pointInQuad(point, g.quad);
+    });
+    return (there.find(covers) ?? there[0])?.id ?? null;
+  }
+
+  /** Where the objects of a 3D layer are in its picture. */
+  scene3d(layerId: string): SceneTools | null {
+    return this.nodes.get(layerId)?.content.scene3d?.() ?? null;
   }
 
   destroy(): void {

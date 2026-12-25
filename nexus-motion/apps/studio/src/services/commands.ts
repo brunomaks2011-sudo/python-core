@@ -2,7 +2,7 @@
  * Command registry. Menus, the command palette, toolbar buttons and keyboard shortcuts all
  * run the same commands, so every action is reachable from everywhere and testable.
  */
-import { CompositionEvaluator, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, setLayerProp, type Composition, type GeneratorDescriptor, type LayerType } from '@nexus/core';
+import { CompositionEvaluator, Space, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, roundTo, setLayerProp, type Composition, type GeneratorDescriptor, type Layer, type LayerType, type Vec3 } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
@@ -20,6 +20,7 @@ import { layout, PANEL_TITLES } from './layout';
 import { detach } from './ai/chat';
 import { openHub, useHub } from './ai/hub';
 import { TEMPLATES, buildTemplate } from './ai/templates';
+import { counted } from './format';
 
 export interface Command {
   id: string;
@@ -104,11 +105,37 @@ function jumpKeyframe(dir: 1 | -1) {
   if (Number.isFinite(target)) editor.setFrameTime(target);
 }
 
-/** What is selected in the panel in use: items of the project, keyframes or layers. */
+/** The 3D object, effect or mask that is selected in the layer. */
+function selectedPart(): { kind: 'object' | 'effect' | 'mask'; layer: Layer; id: string } | null {
+  const layer = selectedLayer();
+  const { object, effect, mask } = sel();
+  if (!layer) return null;
+  if (layer.objects?.some((o) => o.id === object?.objectId)) return { kind: 'object', layer, id: object!.objectId };
+  if (layer.effects.some((e) => e.id === effect?.effectId)) return { kind: 'effect', layer, id: effect!.effectId };
+  if (layer.masks.some((m) => m.id === mask?.maskId)) return { kind: 'mask', layer, id: mask!.maskId };
+  return null;
+}
+
+/** What was selected last: items of the project, keyframes, a part of a layer, or layers. */
 function deleteSelected(): void | Promise<void> {
   if (hasItems()) return deleteItems();
+  const part = selectedPart();
   if (hasKeys()) A.deleteKeys();
+  else if (part) ({ object: A.removeObject3D, effect: A.removeEffect, mask: A.removeMask })[part.kind](part.layer.id, part.id);
   else A.deleteLayers();
+}
+
+function duplicateSelected(): void {
+  const part = selectedPart();
+  if (part) ({ object: A.duplicateObject3D, effect: A.duplicateEffect, mask: A.duplicateMask })[part.kind](part.layer.id, part.id);
+  else A.duplicateLayers();
+}
+
+/** Turn the camera of the 3D layer to the selected object. From now on it orbits around it. */
+function aimCamera(): void {
+  const part = selectedPart();
+  const place = part?.kind === 'object' ? engineHost.scene3d(part.layer.id)?.place(part.id) : null;
+  if (place) A.setProp([part!.layer.id], 'props.cameraTarget', Space.column(place.matrix, 3).map((n) => roundTo(n, 1000)), { label: 'Aim camera' });
 }
 
 function setTool(tool: Tool) {
@@ -140,10 +167,10 @@ register([
   // Edit
   { id: 'edit.undo', label: 'Undo', category: 'Edit', shortcut: 'Mod+Z', run: () => void announce('Undo', doc.undo()), enabled: () => useDoc.getState().past.length > 0 || !!useDoc.getState().txn },
   { id: 'edit.redo', label: 'Redo', category: 'Edit', shortcut: 'Mod+Shift+Z', run: () => void announce('Redo', doc.redo()), enabled: () => useDoc.getState().future.length > 0 },
-  { id: 'edit.copy', label: 'Copy', category: 'Edit', shortcut: 'Mod+C', run: () => (hasKeys() ? ui.status(`Copied ${A.copyKeys()} keyframes`) : ui.status(`Copied ${A.copyLayers()} layers`)) },
-  { id: 'edit.cut', label: 'Cut', category: 'Edit', shortcut: 'Mod+X', run: () => ui.status(`Cut ${A.cutLayers()} layers`), enabled: hasLayers },
+  { id: 'edit.copy', label: 'Copy', category: 'Edit', shortcut: 'Mod+C', run: () => (hasKeys() ? ui.status(`Copied ${counted(A.copyKeys(), 'keyframe')}`) : ui.status(`Copied ${counted(A.copyLayers(), 'layer')}`)) },
+  { id: 'edit.cut', label: 'Cut', category: 'Edit', shortcut: 'Mod+X', run: () => ui.status(`Cut ${counted(A.cutLayers(), 'layer')}`), enabled: hasLayers },
   { id: 'edit.paste', label: 'Paste', category: 'Edit', shortcut: 'Mod+V', run: () => void (A.pasteKeys() || A.pasteLayers()), enabled: hasComp },
-  { id: 'edit.duplicate', label: 'Duplicate', category: 'Edit', shortcut: 'Mod+D', run: () => A.duplicateLayers(), enabled: hasLayers },
+  { id: 'edit.duplicate', label: 'Duplicate', category: 'Edit', shortcut: 'Mod+D', run: () => duplicateSelected(), enabled: hasLayers },
   { id: 'edit.delete', label: 'Delete', category: 'Edit', shortcut: 'Delete', run: () => deleteSelected(), enabled: () => hasKeys() || hasLayers() || hasItems() },
   { id: 'edit.delete2', label: 'Delete', category: 'Edit', shortcut: 'Backspace', run: () => deleteSelected() },
   { id: 'edit.selectAll', label: 'Select All Layers', category: 'Edit', shortcut: 'Mod+A', run: () => editor.selectLayers(editor.comp()?.layers.map((l) => l.id) ?? []), enabled: hasComp },
@@ -195,6 +222,7 @@ register([
   { id: 'layer.timeRemap', label: 'Enable / Disable Time Remapping', category: 'Layer', shortcut: 'Mod+Alt+T', run: () => A.toggleTimeRemap(sel().layers[0]), enabled: oneLayer },
   { id: 'layer.separate', label: 'Separate Position Dimensions', category: 'Layer', run: () => A.toggleSeparatePosition(sel().layers[0]), enabled: oneLayer },
   { id: 'layer.mask', label: 'New Mask (Rectangle)', category: 'Layer', shortcut: 'Mod+Shift+N', run: () => void A.addMask(sel().layers[0], 'rect'), enabled: () => !!getLayerType(selectedLayer()?.type ?? '')?.masks },
+  { id: 'layer.aimCamera', label: 'Aim 3D Camera at Selected Object', category: 'Layer', run: aimCamera, enabled: () => selectedPart()?.kind === 'object' },
   { id: 'layer.detach', label: 'Detach from Script (bake)', category: 'Layer', run: () => A.detachFromScript(sel().layers), enabled: () => hasLayers() && sel().layers.some((id) => !!findLayer(editor.comp()!, id)?.script) },
 
   // Keyframes
@@ -228,7 +256,7 @@ register([
   { id: 'tool.rect', label: 'Rectangle Tool', category: 'Tools', shortcut: 'Q', run: () => setTool(useEditor.getState().tool === 'rect' ? 'ellipse' : useEditor.getState().tool === 'ellipse' ? 'star' : 'rect') },
   { id: 'tool.pen', label: 'Pen Tool', category: 'Tools', shortcut: 'G', run: () => setTool('pen') },
   { id: 'tool.text', label: 'Text Tool', category: 'Tools', shortcut: 'T', run: () => setTool('text') },
-  { id: 'tool.orbit', label: '3D Orbit Camera Tool', category: 'Tools', shortcut: 'O', run: () => setTool('orbit') },
+  { id: 'tool.orbit', label: '3D Camera Tool', category: 'Tools', shortcut: 'O', run: () => setTool('orbit') },
 
   // View
   { id: 'view.fit', label: 'Fit Composition in Viewer', category: 'View', shortcut: 'Shift+/', run: () => editor.viewer({ zoom: 'fit', pan: [0, 0] }) },
@@ -419,13 +447,21 @@ export function installKeyboard(): () => void {
   return () => window.removeEventListener('keydown', onKey);
 }
 
-/** Arrow-key nudging of selected layers (viewer focus). */
+/** Arrow keys in the viewer: move the selected layers by pixels, or the 3D object by hundredths. */
 export function nudge(dx: number, dy: number): void {
   const comp = editor.comp();
   const ids = sel().layers;
   if (!comp || !ids.length) return;
   const t = editor.time();
   const ev = new CompositionEvaluator(null, comp);
+  const part = selectedPart();
+  if (part?.kind === 'object') {
+    const at = ev.objects(part.layer, t).find((o) => o.id === part.id)?.props.position;
+    if (!Array.isArray(at) || part.layer.locked) return;
+    const [x, y, z] = at as Vec3;
+    A.setProp([part.layer.id], `objects.${part.id}.position`, [roundTo(x + dx / 100), roundTo(y - dy / 100), z], { merge: 'nudge', label: 'Nudge' });
+    return;
+  }
   A.editLayers('Nudge', ids, { merge: 'nudge' }, (l) => {
     const orig = findLayer(comp, l.id);
     if (!orig || l.locked) return;

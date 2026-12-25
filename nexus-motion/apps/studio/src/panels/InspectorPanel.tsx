@@ -3,7 +3,7 @@
  * timing, source, transform, content, effects stack, masks and 3D objects — or the
  * composition settings when nothing is selected. Edits apply to all selected layers.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, type HTMLAttributes } from 'react';
 import { ArrowDown, ArrowUp, Code2, Copy, Eye, EyeOff, Plus, RotateCcw, Trash2, Unlink } from 'lucide-react';
 import {
   BLEND_MODES,
@@ -40,7 +40,7 @@ import { usePlugins } from '../services/plugins';
 import { effectToPlugin } from '../services/pluginTools';
 import { scripts } from '../services/scripts';
 import { openMenu, SEP, type MenuItem } from '../components/Menu';
-import { LAYER_ICONS, OBJECT_ICON } from '../components/icons';
+import { LAYER_ICONS, OBJECT_ICONS } from '../components/icons';
 import { ColorField, NumberField, Section, Select, TextField, Toggle } from '../components/fields';
 import { PropRow } from '../components/PropEditor';
 import { ControlsSection } from './ControlsSection';
@@ -142,7 +142,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
           <label>Label</label>
           <div className="row" style={{ gap: 3 }}>
             {Object.entries(LABEL_COLORS).map(([name, c]) => (
-              <button key={c} className="swatch" title={name} style={{ background: c, flex: '0 1 16px', minWidth: 0, height: 14, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
+              <button key={c} className="swatch" title={name} style={{ background: c, flex: '1 1 0', minWidth: 0, maxWidth: 18, height: 14, padding: 0, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
             ))}
           </div>
         </div>
@@ -318,6 +318,16 @@ export function effectMenuItems(onPick: (type: string) => void): MenuItem[] {
     .filter((m) => m.submenu.length);
 }
 
+/** An effect, a mask or a 3D object of the layer. It comes into view when it is selected somewhere else. */
+function Part({ selected, ...rest }: { selected: boolean } & HTMLAttributes<HTMLDivElement>) {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) el.current?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+  // the heads of sections stay at the top of the panel
+  return <div ref={el} className="card" style={{ margin: '4px 8px', scrollMarginTop: 32, outline: selected ? '1px solid var(--accent)' : undefined }} aria-current={selected || undefined} {...rest} />;
+}
+
 function EffectsSection({ layer }: { layer: Layer }) {
   const plugins = usePlugins((s) => s.version);
   const entries = useMemo(() => shownLayerProps(layer), [layer, plugins]);
@@ -326,7 +336,7 @@ function EffectsSection({ layer }: { layer: Layer }) {
     <Section
       id="insp.effects"
       title={`Effects${layer.effects.length ? ` (${layer.effects.length})` : ''}`}
-      lists={{ of: layer.id, count: layer.effects.length }}
+      lists={{ of: layer.id, count: layer.effects.length, selected: selectedEffect?.effectId }}
       actions={
         <button
           className="icon-btn sm"
@@ -347,7 +357,7 @@ function EffectsSection({ layer }: { layer: Layer }) {
         const params = entries.filter((e) => e.path.startsWith(`effects.${fx.id}.`));
         const name = fx.name ?? d?.name ?? fx.type;
         return (
-          <div key={fx.id} className="card" style={{ margin: '4px 8px', outline: selectedEffect?.effectId === fx.id ? '1px solid var(--accent)' : undefined }} onClick={() => editor.select({ effect: { layerId: layer.id, effectId: fx.id } })} data-fx={fx.type}>
+          <Part key={fx.id} selected={selectedEffect?.effectId === fx.id} onClick={() => editor.select({ effect: { layerId: layer.id, effectId: fx.id } })} data-fx={fx.type}>
             <div className="row" style={{ gap: 4, padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>
               <button className={`icon-btn sm${fx.enabled ? ' on' : ''}`} title={fx.enabled ? 'Disable effect' : 'Enable effect'} onClick={() => A.updateEffect(layer.id, fx.id, (e) => (e.enabled = !e.enabled), 'Toggle effect')}>
                 {fx.enabled ? <Eye /> : <EyeOff />}
@@ -392,7 +402,7 @@ function EffectsSection({ layer }: { layer: Layer }) {
                 <PropRow key={e.path} layer={layer} path={e.path} prop={e.prop} d={e.descriptor} />
               ))}
             </div>
-          </div>
+          </Part>
         );
       })}
     </Section>
@@ -424,7 +434,7 @@ function MasksSection({ layer }: { layer: Layer }) {
       id="insp.masks"
       title={`Masks${layer.masks.length ? ` (${layer.masks.length})` : ''}`}
       defaultOpen={layer.masks.length > 0}
-      lists={{ of: layer.id, count: layer.masks.length }}
+      lists={{ of: layer.id, count: layer.masks.length, selected: selectedMask?.maskId }}
       actions={
         <button
           className="icon-btn sm"
@@ -446,7 +456,7 @@ function MasksSection({ layer }: { layer: Layer }) {
     >
       {!layer.masks.length ? <div className="faint" style={{ padding: '2px 10px 8px', fontSize: 11.5 }}>No masks. Add a shape with + or draw one in the viewer with mask mode on.</div> : null}
       {layer.masks.map((m) => (
-        <div key={m.id} className="card" style={{ margin: '4px 8px', outline: selectedMask?.maskId === m.id ? '1px solid var(--accent)' : undefined }} onClick={() => editor.select({ mask: { layerId: layer.id, maskId: m.id } })}>
+        <Part key={m.id} selected={selectedMask?.maskId === m.id} onClick={() => editor.select({ mask: { layerId: layer.id, maskId: m.id } })}>
           <div className="row" style={{ gap: 4, padding: '4px 6px', borderBottom: '1px solid var(--line)' }}>
             <span className="grow">
               <TextField value={m.name} onCommit={(v) => A.updateMask(layer.id, m.id, { name: v })} />
@@ -472,7 +482,7 @@ function MasksSection({ layer }: { layer: Layer }) {
           <PropRow layer={layer} path={`masks.${m.id}.path`} prop={m.path} d={{ key: 'path', label: 'Mask Path', type: 'path', default: { closed: true, vertices: [] } }} />
           <PropRow layer={layer} path={`masks.${m.id}.feather`} prop={m.feather} d={{ key: 'feather', label: 'Feather', type: 'number', default: 0, min: 0, unit: 'px' }} />
           <PropRow layer={layer} path={`masks.${m.id}.opacity`} prop={m.opacity} d={{ key: 'opacity', label: 'Opacity', type: 'number', default: 1, min: 0, max: 1, display: 'percent' }} />
-        </div>
+        </Part>
       ))}
     </Section>
   );
@@ -489,7 +499,7 @@ function ObjectsSection({ layer }: { layer: Layer }) {
     <Section
       id="insp.objects"
       title={`3D Objects (${objects.length})`}
-      lists={{ of: layer.id, count: objects.length }}
+      lists={{ of: layer.id, count: objects.length, selected: selectedObject?.objectId }}
       actions={
         <button
           className="icon-btn sm"
@@ -508,10 +518,10 @@ function ObjectsSection({ layer }: { layer: Layer }) {
       }
     >
       {objects.map((o) => {
-        const Icon = OBJECT_ICON(o.kind);
+        const Icon = OBJECT_ICONS[o.kind];
         const open = selectedObject?.objectId === o.id;
         return (
-          <div key={o.id} className="card" style={{ margin: '4px 8px', outline: open ? '1px solid var(--accent)' : undefined }}>
+          <Part key={o.id} selected={open} data-object={o.id}>
             <div className="row" style={{ gap: 4, padding: '4px 6px', cursor: 'pointer' }} onClick={() => editor.select({ object: open ? null : { layerId: layer.id, objectId: o.id } })}>
               <button
                 className={`icon-btn sm${o.visible ? ' on' : ''}`}
@@ -567,7 +577,7 @@ function ObjectsSection({ layer }: { layer: Layer }) {
                   ))}
               </div>
             ) : null}
-          </div>
+          </Part>
         );
       })}
       {!objects.length ? <div className="faint" style={{ padding: '2px 10px 8px', fontSize: 11.5 }}>Empty scene. Add meshes, lights, 3D text or a GLTF model with +.</div> : null}

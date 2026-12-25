@@ -28,6 +28,7 @@ import { openMenu } from '../components/Menu';
 import { Select } from '../components/fields';
 import { CODE_ACTIONS } from './ai/examples';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
+import { counted } from '../services/format';
 
 type MonacoNS = typeof Monaco;
 
@@ -163,7 +164,7 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
   const status = useUI((s) => s.scripts[info.id]);
   const run = () => window.dispatchEvent(new CustomEvent('nexus:run-tab', { detail: info.id }));
   return (
-    <div className="panel-toolbar">
+    <div className="panel-toolbar wraps">
       {info.kind === 'script' && info.script.kind === 'scene' ? (
         <>
           <button className="btn small primary" onClick={run} title="Run (Ctrl/Cmd+Enter)" data-testid="run-script">
@@ -272,7 +273,7 @@ function StatusLine({ info }: { info: TabInfo }) {
       text = `${other ? `${other.name}, ` : ''}${line ? `line ${line}: ` : ''}${message}`;
       if (line) show = () => showLine(other?.id ?? info.id, line, column);
     } else if (info.script.kind === 'plugin') text = plugin ? `✓ ${plugin.id} ${plugin.version} · adds ${contents(plugin)}` : 'Plugins run isolated in a sandbox worker (no network, no file access)';
-    else if (status?.ok) text = `✓ ${status.layers ?? 0} layers · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${status.warnings.length} warning(s)` : ''}`;
+    else if (status?.ok) text = `✓ ${counted(status.layers ?? 0, 'layer')} · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${counted(status.warnings.length, 'warning')}` : ''}`;
     else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
   } else if (info.kind === 'prop') {
     const found = shaderProblems(info.path, info.code);

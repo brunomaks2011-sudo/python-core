@@ -8,7 +8,7 @@ import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { platform } from '../platform';
 import { cancelRender, chooseOutput, probeCapabilities, removeJob, renderJob, renderQueue, resetJob, updateJob, useRender } from '../services/render';
-import { formatBytes } from '../services/format';
+import { counted, formatBytes } from '../services/format';
 
 function fmtTime(s: number) {
   if (!Number.isFinite(s) || s <= 0) return '–';
@@ -108,7 +108,7 @@ export function RenderQueuePanel() {
                   <div className="faint mono" style={{ fontSize: 10.5, marginTop: 3 }}>
                     {st.status === 'rendering'
                       ? `${p?.phase ?? 'preparing'} · frame ${p?.frame ?? 0}/${p?.total ?? '?'} · ${p?.speed ? `${p.speed.toFixed(1)} fps` : '…'} · ETA ${fmtTime(p?.eta ?? 0)}`
-                      : `done in ${fmtTime(((st.finishedAt ?? 0) - (st.startedAt ?? 0)) / 1000)} · ${st.result?.frames ?? 0} frames${st.result?.bytes ? ` · ${formatBytes(st.result.bytes)}` : ''}${st.result?.codec ? ` · ${st.result.codec}` : ''}`}
+                      : `done in ${fmtTime(((st.finishedAt ?? 0) - (st.startedAt ?? 0)) / 1000)} · ${counted(st.result?.frames ?? 0, 'frame')}${st.result?.bytes ? ` · ${formatBytes(st.result.bytes)}` : ''}${st.result?.codec ? ` · ${st.result.codec}` : ''}`}
                   </div>
                 </>
               ) : null}

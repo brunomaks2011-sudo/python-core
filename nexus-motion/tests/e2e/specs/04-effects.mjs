@@ -24,6 +24,38 @@ export default {
       await app.shot('04-effect');
     },
 
+    'shows an effect that is added or selected, and deletes it before the layer': async (app) => {
+      await box(app);
+      await app.select('Box');
+      const inspector = app.page.locator('[data-panel=inspector]');
+      const head = inspector.locator('.section-head', { hasText: 'Effects' });
+      const card = (type) => inspector.locator(`[data-fx="${type}"]`);
+      const add = (type) => app.studio((s, t) => s.actions.addEffect(t, [s.editor.comp().layers[0].id]), type);
+      await add('glow');
+      await card('glow').waitFor();
+      await head.click();
+      assert.equal(await card('glow').count(), 0, 'closed');
+      await add('vignette');
+      await card('vignette').waitFor();
+
+      const effects = () => app.studio((s) => s.editor.comp().layers.map((l) => l.effects.map((e) => e.type)));
+      await card('glow').click({ position: { x: 60, y: 10 } });
+      assert.equal(await card('glow').getAttribute('aria-current'), 'true');
+      await app.page.keyboard.press('Control+d');
+      assert.deepEqual(await effects(), [['glow', 'glow', 'vignette']]);
+      await app.page.keyboard.press('Delete');
+      assert.deepEqual(await effects(), [['glow', 'vignette']], 'the copy was selected');
+      await app.page.keyboard.press('Delete');
+      assert.deepEqual(await effects(), [], 'nothing of the layer is selected any more: now the layer goes');
+      await app.page.keyboard.press('Control+z');
+
+      // a click on the layer itself takes the whole of it again
+      await card('vignette').click({ position: { x: 60, y: 10 } });
+      await app.clickInViewer([640, 360]);
+      await app.page.keyboard.press('Delete');
+      assert.deepEqual(await effects(), []);
+    },
+
     'draws absurd numbers without running out of memory': async (app) => {
       const cases = [
         { props: { size: [1e9, 1e9], strokeEnabled: true, dash: 20, gap: 10 } },

@@ -22,6 +22,7 @@ import { AISettings } from './AISettings';
 import { DiffDialog } from './DiffDialog';
 import { PluginToolDialog } from './PluginToolDialog';
 import { ColorField, NumberField, Select, Toggle } from './fields';
+import { counted } from '../services/format';
 
 export function Dialogs() {
   const dialogs = useUI((s) => s.dialogs);
@@ -310,7 +311,7 @@ function ExportDialog({ compId }: { compId: string }) {
       footer={
         <>
           <span className="grow faint" style={{ fontSize: 11 }}>
-            {info.video ? `${s.width}×${height} · ${frames} frames · ${(frames / s.fps).toFixed(2)} s` : `${(s.end - s.start).toFixed(2)} s of audio`}
+            {info.video ? `${s.width}×${height} · ${counted(frames, 'frame')} · ${(frames / s.fps).toFixed(2)} s` : `${(s.end - s.start).toFixed(2)} s of audio`}
           </span>
           <button className="btn" onClick={() => submit(false)}>
             Add to Queue

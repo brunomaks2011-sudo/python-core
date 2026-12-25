@@ -147,7 +147,7 @@ A composition can be a layer of another one: drag it from the Project panel into
 | Rectangle, ellipse, star | Q | Press Q again for the next form. Shift makes it regular |
 | Pen | G | Click for corners, drag for curves, click the first point to close, Enter to leave the path open |
 | Text | T | Click where it should be |
-| Orbit | O | Turns the camera of a 3D scene; the wheel moves it closer |
+| 3D camera | O | Turns the camera of a [3D scene](#3d). Shift moves it, the wheel changes the distance |
 
 - **Shift** keeps a movement straight, a scale in proportion, a rotation in steps. The arrow keys move layers by one pixel, with Shift by ten.
 - **Double-click** a text to edit it (Ctrl+Enter ends that), or a nested composition to go inside.
@@ -196,7 +196,7 @@ Texts, switches and choices cannot be in between two values. Their keyframes cha
 
 ## Effects, masks and mattes
 
-**Effects.** Double-click one in **Effects & Presets**, or drag it onto a layer. They stack: the first in the list is applied first. Drag to reorder, switch single ones off, animate every value. All of them, with their settings, are in the [reference](REFERENCE.md#effects).
+**Effects.** Double-click one in **Effects & Presets**, or drag it onto a layer. They stack: the first in the list is applied first. Drag to reorder, switch single ones off, animate every value. Delete and Ctrl+D act on the one you clicked last. All of them, with their settings, are in the [reference](REFERENCE.md#effects).
 
 **Your own effects.** *Custom GLSL Shader* is an effect with a code editor. `uniform` lines become properties that can be animated. [Effects](SCRIPTING.md#effects) explains the format; the AI Hub can write them for you.
 
@@ -212,7 +212,19 @@ Texts, switches and choices cannot be in between two values. Their keyframes cha
 
 **Layer ▸ New ▸ 3D Scene** makes a layer with its own space: boxes, spheres, text, imported models, lights, particles. The objects are listed in the Properties panel. Each can be moved, turned, scaled and keyframed, and can be the child of another one.
 
-Drag with the Orbit tool (O) to look around. The camera has a position, a target and a field of view, which can be animated as well. *Bloom* and *Depth of field* are properties of the layer.
+**Objects.** Click one in the viewer and drag it where it should be. Its handles change one number each:
+
+| Handle | |
+|---|---|
+| Arrows | Move it along one axis |
+| Squares | Stretch it along one axis, with Shift along all three |
+| Rings | Turn it around one axis, with Shift in steps of 15° |
+
+Lights and groups cannot be seen in the picture, so the viewer shows icons for them. The dashed line of a light ends at its target, which can be dragged as well. The arrow keys, Ctrl+D and Delete act on the selected object. Escape goes back to the layer as a whole: then a drag moves the picture, not the objects in it.
+
+**The camera.** Drag with the 3D camera tool (O) to look around, with Shift to move sideways; the wheel changes the distance. **Layer ▸ Aim 3D Camera at Selected Object** turns it to an object, and from then on it circles around that. Position, target and field of view can be animated. The grid button shows the floor of the scene.
+
+*Bloom* and *Depth of field* are properties of the layer.
 
 A 3D scene is a layer like any other. It takes effects, masks and blending modes, and other layers can be in front of it or behind.
 

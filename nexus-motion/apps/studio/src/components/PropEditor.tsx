@@ -142,7 +142,7 @@ export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact
   return (
     <>
       <div
-        className="prop-row"
+        className={`prop-row${d.type === 'vec2' || d.type === 'vec3' ? ' numbers' : ''}`}
         title={d.description}
         data-prop={path}
         onContextMenu={(e) => {
@@ -158,23 +158,25 @@ export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact
         ) : (
           <span />
         )}
-        <span className="label" style={overridden ? { color: '#ffb0ea' } : undefined} title={overridden ? `${d.label} — edited visually (kept when the script re-runs)` : d.label}>
-          {label ?? d.label}
-        </span>
-        <span className={`value${animated ? ' animated' : ''}${expr ? ' expr' : ''}`}>
+        <span className={`label${animated && !compact ? ' animated' : ''}`} title={overridden ? `${d.label} — edited visually (kept when the script re-runs)` : d.label}>
+          <span className="ellipsis" style={overridden ? { color: '#ffb0ea' } : undefined}>
+            {label ?? d.label}
+          </span>
           {animated && !compact ? (
-            <>
-              <button className="icon-btn sm" disabled={!prevKey} title="Previous keyframe" onClick={() => prevKey && editor.setFrameTime(toComp(prevKey.time))}>
+            <span className="keys">
+              <button className="icon-btn sm step" disabled={!prevKey} title="Previous keyframe" onClick={() => prevKey && editor.setFrameTime(toComp(prevKey.time))}>
                 <ChevronLeft />
+              </button>
+              <button className="icon-btn sm step" disabled={!nextKey} title="Next keyframe" onClick={() => nextKey && editor.setFrameTime(toComp(nextKey.time))}>
+                <ChevronRight />
               </button>
               <button className={`icon-btn sm${onKey ? ' on' : ''}`} title={onKey ? 'Keyframe at playhead' : 'Add keyframe at playhead'} onClick={() => A.addKeyframeAtPlayhead(layer.id, path)} style={onKey ? { color: 'var(--key)' } : undefined}>
                 <Diamond />
               </button>
-              <button className="icon-btn sm" disabled={!nextKey} title="Next keyframe" onClick={() => nextKey && editor.setFrameTime(toComp(nextKey.time))}>
-                <ChevronRight />
-              </button>
-            </>
+            </span>
           ) : null}
+        </span>
+        <span className={`value${animated ? ' animated' : ''}${expr ? ' expr' : ''}`}>
           <ValueEditor d={d} value={value} onEdit={onEdit} layer={layer} path={path} />
         </span>
         {animatable ? (

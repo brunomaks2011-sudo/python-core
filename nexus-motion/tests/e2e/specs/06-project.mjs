@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { nearAll } from '../lib.mjs';
 import { png, read } from '../media.mjs';
 
 /** A project with an imported image in the middle of the frame. */
@@ -105,6 +106,13 @@ export default {
       const welcome = app.page.locator('[data-testid=dialog-welcome]');
       await welcome.waitFor();
       await app.shot('06-welcome');
+      const thumbnail = await welcome.locator('button, .list-item', { hasText: 'Orange film' }).locator('img').first().evaluate(async (img) => {
+        await img.decode();
+        const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight }).getContext('2d');
+        c.drawImage(img, 0, 0);
+        return [...c.getImageData(img.naturalWidth / 2, img.naturalHeight / 2, 1, 1).data];
+      });
+      nearAll(thumbnail, [255, 128, 0, 255], 6, 'its picture shows the project');
       await welcome.getByText('Orange film').click();
       await app.waitFor((s) => s.project().name === 'Orange film', null, 'the project to open');
       assert.equal((await app.layers())[0].type, 'image');

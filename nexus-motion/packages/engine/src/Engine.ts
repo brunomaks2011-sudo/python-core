@@ -13,6 +13,7 @@ import { ContextWatch } from './gl/context';
 import { gpuDone } from './gl/wait';
 import { forgetParticleTextures } from './layers/generated';
 import type { EngineServices } from './layers/types';
+import type { SceneTools } from './three/SceneView';
 
 export interface EngineOptions {
   canvas?: HTMLCanvasElement;
@@ -276,6 +277,11 @@ export class Engine {
 
   geometry(compId: string, layerId: string): LayerGeometry | null {
     return this.comps.get(compId)?.geometry(layerId) ?? null;
+  }
+
+  /** Where the objects of a 3D layer are in its picture. */
+  scene3d(compId: string, layerId: string): SceneTools | null {
+    return this.comps.get(compId)?.scene3d(layerId) ?? null;
   }
 
   hitTest(compId: string, point: Vec2): string | null {

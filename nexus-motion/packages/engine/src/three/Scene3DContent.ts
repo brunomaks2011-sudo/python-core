@@ -8,6 +8,7 @@ import type * as THREE_NS from 'three';
 import type { Font } from 'three/addons/loaders/FontLoader.js';
 import { degToRad, hash01, parseColor, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
 import type { ContentFrame, LayerContent, Rect } from '../layers/types';
+import { SceneView, placeOf, type SceneTools } from './SceneView';
 import { ThreeHost } from './ThreeHost';
 
 const num = (v: PropValue | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -66,6 +67,8 @@ export class Scene3DContent implements LayerContent {
   private preset = '';
   /** Everything that the picture was made from. */
   private drawn = '';
+  /** Whether there is something behind the objects. */
+  private filled = false;
   /** Of the graphics driver, when the objects were made. */
   private restarts = 0;
   private models = new Map<string, Promise<{ scene: THREE_NS.Object3D; animations: THREE_NS.AnimationClip[] }>>();
@@ -205,8 +208,10 @@ export class Scene3DContent implements LayerContent {
     const drawn = JSON.stringify([w, h, moving ? t : null, p, parts]);
     if (drawn === this.drawn) return;
     this.drawn = '';
+    const background = parseColor(String(p.background ?? '#00000000'));
+    this.filled = background[3] > 0;
     const out = H.render(scene, camera, w, h, {
-      background: parseColor(String(p.background ?? '#00000000')),
+      background,
       bloomStrength: num(p.bloomStrength, 0),
       bloomRadius: num(p.bloomRadius, 0.4),
       bloomThreshold: num(p.bloomThreshold, 0.75),
@@ -585,6 +590,44 @@ export class Scene3DContent implements LayerContent {
 
   bounds(): Rect {
     return { x: -this.size[0] / 2, y: -this.size[1] / 2, width: this.size[0], height: this.size[1] };
+  }
+
+  covers(point: Vec2): boolean {
+    return this.filled || !!this.scene3d()?.pick(point);
+  }
+
+  scene3d(): SceneTools | null {
+    const { scene, camera } = this;
+    if (!host || !scene || !camera) return null;
+    const { T } = host;
+    // they were set for the last frame, but perhaps nothing had to be drawn since
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    const view = new SceneView({ matrix: camera.matrixWorld.elements, fov: camera.fov, size: this.size, near: camera.near });
+    const owners = new Map([...this.entries].map(([id, e]) => [e.object, id]));
+    return {
+      view,
+      pick: (point) => {
+        const { from, along } = view.sight(point);
+        const ray = new T.Raycaster(new T.Vector3(...from), new T.Vector3(...along), camera.near, camera.far);
+        ray.camera = camera;
+        ray.params.Points.threshold = 4 * view.pixel([0, 0, 0]);
+        for (const hit of ray.intersectObjects(scene.children, true)) {
+          let id: string | undefined;
+          let shown = true;
+          for (let o: THREE_NS.Object3D | null = hit.object; o; o = o.parent) {
+            shown &&= o.visible;
+            id ??= owners.get(o);
+          }
+          if (id && shown) return { id, at: hit.point.toArray() };
+        }
+        return null;
+      },
+      place: (id) => {
+        const object = this.entries.get(id)?.object;
+        return object ? placeOf(T, object, (o) => owners.has(o)) : null;
+      },
+    };
   }
 
   destroy(): void {

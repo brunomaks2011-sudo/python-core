@@ -146,6 +146,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       cmd('layer.mask'),
       cmd('layer.timeRemap'),
       cmd('layer.separate'),
+      cmd('layer.aimCamera'),
       cmd('layer.detach'),
     ],
   },

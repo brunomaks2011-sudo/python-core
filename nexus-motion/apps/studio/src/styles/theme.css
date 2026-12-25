@@ -506,6 +506,17 @@ textarea.input:focus {
 .panel-toolbar::-webkit-scrollbar {
   display: none;
 }
+/* what does not fit into a narrow panel goes to a second row */
+.panel-toolbar.wraps,
+.transport {
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+/* before that, the menus give way: they take what the buttons leave, up to their largest width */
+.panel-toolbar.wraps .select {
+  flex: 100 1 54px;
+  min-width: 54px;
+}
 /* on a small screen, the space goes to the buttons */
 @container toolbar (max-width: 560px) {
   .icon-btn {
@@ -513,6 +524,17 @@ textarea.input:focus {
   }
   .panel-toolbar .sep {
     margin: 0;
+  }
+}
+@container toolbar (max-width: 500px) {
+  .icon-btn {
+    width: 21px;
+  }
+  .select {
+    padding: 0 0 0 5px;
+  }
+  .meter {
+    width: 40px;
   }
 }
 @container toolbar (max-width: 390px) {
@@ -591,6 +613,19 @@ textarea.input:focus {
 .card .prop-row {
   grid-template-columns: 16px minmax(70px, 42%) 1fr 18px;
 }
+/* Long numbers take their room from the name. */
+.prop-row.numbers {
+  grid-template-columns: 16px minmax(56px, 38%) minmax(min-content, 1fr) 18px;
+}
+.prop-row.numbers .value {
+  overflow: hidden;
+}
+.card .prop-row.numbers {
+  grid-template-columns: 16px minmax(48px, 42%) minmax(min-content, 1fr) 18px;
+}
+.card .prop-row.numbers .num {
+  padding: 0 2px;
+}
 .card .prop-row .value .input {
   padding: 0 5px;
 }
@@ -598,10 +633,31 @@ textarea.input:focus {
   width: 26px;
 }
 .prop-row .label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
   color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The diamond stands behind the name; the arrows before it cover the end of the name while the mouse is on the row. */
+.prop-row .label.animated {
+  padding-right: 18px;
+}
+.prop-row .label .keys {
+  position: absolute;
+  right: 0;
+  display: flex;
+  background: var(--row-back, var(--bg-1));
+}
+.prop-row .label .keys .step {
+  width: 13px;
+}
+.prop-row:not(:hover, :focus-within) .label .keys {
+  background: none;
+}
+.prop-row:not(:hover, :focus-within) .label .keys .step {
+  opacity: 0;
 }
 .prop-row .value {
   display: flex;
@@ -668,6 +724,7 @@ textarea.input:focus {
   user-select: text;
 }
 .card {
+  --row-back: var(--bg-2);
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg-2);
@@ -1025,6 +1082,21 @@ button.list-item {
 .viewer-overlay .handle {
   pointer-events: all;
 }
+/* handles of 3D objects: a thin line that is shown, and a wide one to press */
+.viewer-overlay .grip path {
+  fill: none;
+}
+.viewer-overlay .grip .shown {
+  stroke-width: 2;
+}
+.viewer-overlay .grip .reach {
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+}
+.viewer-overlay .grip:hover .shown {
+  stroke-width: 3.5;
+}
 .viewer-info {
   position: absolute;
   left: 10px;
@@ -1041,8 +1113,7 @@ button.list-item {
   padding: 3px 8px;
   border-top: 1px solid var(--line);
   background: var(--bg-1);
-  overflow-x: auto;
-  scrollbar-width: none;
+  container: toolbar / inline-size;
 }
 .transport > * {
   flex-shrink: 0;
@@ -1394,12 +1465,6 @@ button.list-item {
 }
 .form-grid.wide {
   grid-template-columns: 130px minmax(0, 1fr);
-}
-/* Dropdowns in the code toolbar give way first when the panel is narrow. */
-[data-panel='code'] .panel-toolbar .select,
-[data-panel='viewer'] .panel-toolbar .select {
-  flex: 0 1 auto;
-  min-width: 54px;
 }
 .badge.ok {
   color: var(--ok);

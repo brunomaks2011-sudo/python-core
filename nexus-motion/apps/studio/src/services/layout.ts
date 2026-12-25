@@ -42,9 +42,10 @@ function buildDefault() {
   const w = api.width || window.innerWidth;
   const h = api.height || window.innerHeight;
   const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)));
-  const project = clamp(w * 0.15, 210, 280);
-  const code = clamp(w * 0.25, 340, 560);
-  const inspector = clamp(w * 0.19, 280, 340);
+  const project = clamp(w * 0.15, 200, 280);
+  const inspector = clamp(w * 0.19, 270, 340);
+  // in a very small window the code gives way
+  const code = Math.max(220, Math.min(clamp(w * 0.25, 320, 560), w - project - inspector - 332));
   api.getPanel('timeline')?.group.api.setSize({ height: clamp(h * 0.36, 220, 420) });
   // A column takes the space it needs from the one to its right, so size them left to
   // right; the inspector ends up with exactly what is left.

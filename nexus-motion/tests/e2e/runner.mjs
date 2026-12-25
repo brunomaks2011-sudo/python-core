@@ -39,16 +39,17 @@ export async function buildStudio() {
 
 /**
  * Run every test of a folder whose "spec › name" contains --filter, some at a time.
- * The tests of a spec with `alone` get a browser of their own, because they harm it.
+ * `--filter="a|b"` takes those with either. The tests of a spec with `alone` get a browser of their own, because they harm it.
  */
 export async function runSpecs({ folder, workers, timeout = 60_000, create }) {
   const queue = [];
+  const wanted = String(args.filter ?? '').toLowerCase().split('|');
   for (const file of readdirSync(path.join(here, folder)).sort()) {
     if (!file.endsWith('.mjs')) continue;
     const spec = (await import(pathToFileURL(path.join(here, folder, file)).href)).default;
     for (const [name, fn] of Object.entries(spec.tests)) {
       const title = `${spec.name} › ${name}`;
-      if (!args.filter || title.toLowerCase().includes(String(args.filter).toLowerCase())) queue.push({ title, fn, alone: !!spec.alone });
+      if (wanted.some((w) => title.toLowerCase().includes(w))) queue.push({ title, fn, alone: !!spec.alone });
     }
   }
   const shots = args.shots ? path.join(here, 'output') : null;

@@ -308,15 +308,17 @@ export function useOpen(id?: string, defaultOpen = true): [boolean, (open: boole
   ];
 }
 
-/** `lists`: how many things the section shows, and whose. It opens when one is added, so that people see what came. */
-export function Section({ title, children, defaultOpen = true, actions, id, lists }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string; lists?: { of: string; count: number } }) {
+/** `lists`: how many things the section shows, whose, and which one is selected. It opens when one is added or selected, so that people see it. */
+export function Section({ title, children, defaultOpen = true, actions, id, lists }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string; lists?: { of: string; count: number; selected?: string } }) {
   const [open, setOpen] = useOpen(id, defaultOpen);
-  const before = useRef(lists);
+  const before = useRef<typeof lists>(undefined);
   useEffect(() => {
     const was = before.current;
     before.current = lists;
-    if (lists && was?.of === lists.of && lists.count > was.count) setOpen(true);
-  }, [lists?.of, lists?.count]);
+    if (!lists) return;
+    const added = was?.of === lists.of && lists.count > was.count;
+    if (added || (lists.selected && lists.selected !== was?.selected)) setOpen(true);
+  }, [lists?.of, lists?.count, lists?.selected]);
   return (
     <div className="section">
       <div className={`section-head${open ? '' : ' closed'}`} onClick={() => setOpen(!open)}>

@@ -122,7 +122,14 @@ export const editor = {
     useEditor.setState({ compId, selection: EMPTY_SELECTION, playing: false, compTrail });
   },
   select(patch: Partial<Selection>): void {
-    useEditor.setState((s) => ({ selection: { ...s.selection, ...patch } }));
+    // one part of a layer at a time
+    const part = patch.effect || patch.mask || patch.object ? { effect: null, mask: null, object: null } : {};
+    useEditor.setState((s) => ({ selection: { ...s.selection, ...part, ...patch } }));
+  },
+  /** What is selected in layers (keyframes, an effect, a mask, a 3D object) gives way to the layers themselves. */
+  wholeLayers(): void {
+    const { keys, effect, mask, object } = useEditor.getState().selection;
+    if (keys.length || effect || mask || object) editor.select({ keys: [], effect: null, mask: null, object: null });
   },
   selectLayers(ids: string[], mode: 'replace' | 'add' | 'toggle' = 'replace'): void {
     const cur = useEditor.getState().selection.layers;

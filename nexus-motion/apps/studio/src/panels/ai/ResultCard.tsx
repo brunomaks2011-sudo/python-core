@@ -12,6 +12,7 @@ import { openBroken, refine } from '../../services/ai/chat';
 import { applyChange } from '../../services/ai/codeAssist';
 import { showScene } from '../../services/ai/scene';
 import { patchChange, useChat, type ChatMode, type CodeChange, type Frame, type ReplyEntry } from '../../services/ai/threads';
+import { counted } from '../../services/format';
 
 const openCode = (tab: string) => {
   editor.openTab(tab);
@@ -77,7 +78,7 @@ export function ResultCard({ entry, mode }: { entry: ReplyEntry; mode: ChatMode 
         />
         <div className="result-title">
           <b className="ellipsis grow">{r.title}</b>
-          <span className="faint">{gone ? 'removed' : `${r.layers} layers · ${Math.round(comp.duration * 10) / 10} s`}</span>
+          <span className="faint">{gone ? 'removed' : `${counted(r.layers, 'layer')} · ${Math.round(comp.duration * 10) / 10} s`}</span>
         </div>
         <Warnings list={r.warnings} />
         <div className="result-actions">

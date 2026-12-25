@@ -28,6 +28,7 @@ import { detach } from '../services/ai/chat';
 import { openHub } from '../services/ai/hub';
 import { expressionTab, showLine } from '../services/codeTabs';
 import { scripts } from '../services/scripts';
+import { counted } from '../services/format';
 
 export function keyMenu(keys: string[]): MenuItem[] {
   const named = listEasingNames().filter((n) => n !== 'linear' && n !== 'hold' && !n.includes('/') && !BEZIER_PRESETS[n] && !SPRING_PRESETS[n]);
@@ -44,7 +45,7 @@ export function keyMenu(keys: string[]): MenuItem[] {
     ...pluginEasings((n) => A.setKeysEasing(keys, n)),
     { label: 'Steps (8)', run: () => A.setKeysEasing(keys, 'steps(8)') },
     SEP,
-    { label: 'Copy', shortcut: 'Mod+C', run: () => ui.status(`Copied ${A.copyKeys(keys)} keyframes`) },
+    { label: 'Copy', shortcut: 'Mod+C', run: () => ui.status(`Copied ${counted(A.copyKeys(keys), 'keyframe')}`) },
     { label: 'Delete', shortcut: 'Delete', run: () => A.deleteKeys(keys) },
   ];
 }

@@ -366,6 +366,7 @@ function Timeline({ comp }: { comp: Composition }) {
           return;
         }
         if (!selLayers.has(L.id)) editor.selectLayers([L.id]);
+        editor.wholeLayers();
         if (L.locked) return;
         const mode = Math.abs(x - x0) < 6 ? 'in' : Math.abs(x - x1) < 6 ? 'out' : 'move';
         const ids = mode === 'move' && selLayers.has(L.id) ? selection.layers.filter((id) => !comp.layers.find((l) => l.id === id)?.locked) : [L.id];
@@ -374,6 +375,7 @@ function Timeline({ comp }: { comp: Composition }) {
         return;
       }
       editor.selectLayers([L.id], e.shiftKey ? 'toggle' : 'replace');
+      if (!e.shiftKey) editor.wholeLayers();
       return;
     }
     if (row?.kind === 'group' && !row.open) {
@@ -469,6 +471,7 @@ function Timeline({ comp }: { comp: Composition }) {
     }
     if (row) {
       if (!selLayers.has(row.layer.id)) editor.selectLayers([row.layer.id]);
+      editor.wholeLayers();
       openMenu(e.clientX, e.clientY, layerMenu(comp, row.layer));
     }
   };
@@ -659,12 +662,16 @@ function LeftRow({ row, top, comp, selected, renaming, setRenaming, onReorderSta
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button,select,input')) return;
           if (e.shiftKey || e.metaKey || e.ctrlKey) editor.selectLayers([L.id], 'toggle');
-          else if (!selected) editor.selectLayers([L.id]);
+          else {
+            if (!selected) editor.selectLayers([L.id]);
+            editor.wholeLayers();
+          }
           onReorderStart(e, L);
         }}
         onContextMenu={(e) => {
           e.preventDefault();
           if (!selected) editor.selectLayers([L.id]);
+          editor.wholeLayers();
           openMenu(e.clientX, e.clientY, layerMenu(comp, L));
         }}
       >

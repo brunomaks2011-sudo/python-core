@@ -8,7 +8,7 @@
  *    quantized to the composition frame rate.
  *  - Expressions are evaluated in a sandbox worker; playback prefetches upcoming frames.
  */
-import { AudioEngine, Engine, type LayerGeometry } from '@nexus/engine';
+import { AudioEngine, Engine, type LayerGeometry, type SceneTools } from '@nexus/engine';
 import { ExpressionService } from '@nexus/scripting';
 import { findComposition, type Composition, type Project } from '@nexus/core';
 import { platform } from '../platform';
@@ -247,6 +247,12 @@ class EngineHost {
   geometry(layerId: string): LayerGeometry | null {
     const compId = useEditor.getState().compId;
     return compId && this.engine ? this.engine.geometry(compId, layerId) : null;
+  }
+
+  /** Where the objects of a 3D layer are in its picture. */
+  scene3d(layerId: string): SceneTools | null {
+    const compId = useEditor.getState().compId;
+    return compId && this.engine ? this.engine.scene3d(compId, layerId) : null;
   }
 
   hitTest(point: [number, number]): string | null {

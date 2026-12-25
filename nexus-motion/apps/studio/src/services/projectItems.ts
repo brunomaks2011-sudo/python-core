@@ -4,8 +4,7 @@ import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
-
-const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+import { counted } from './format';
 
 /* ------------------------------------------------------------------ deleting */
 
@@ -23,8 +22,8 @@ export async function deleteItems(ids = useEditor.getState().selection.items): P
   let layersToo = false;
   if (shown || made) {
     const about = [
-      shown ? `${count(shown, 'layer')} that ${shown === 1 ? 'uses' : 'use'} ${one ? 'it' : 'them'} will be deleted too.` : '',
-      made ? `${count(made, 'layer')} ${made === 1 ? 'was' : 'were'} made by ${one ? 'this script' : 'scripts'}. You can keep ${made === 1 ? 'it as an ordinary layer' : 'them as ordinary layers'}.` : '',
+      shown ? `${counted(shown, 'layer')} that ${shown === 1 ? 'uses' : 'use'} ${one ? 'it' : 'them'} will be deleted too.` : '',
+      made ? `${counted(made, 'layer')} ${made === 1 ? 'was' : 'were'} made by ${one ? 'this script' : 'scripts'}. You can keep ${made === 1 ? 'it as an ordinary layer' : 'them as ordinary layers'}.` : '',
     ].filter(Boolean);
     const answer = await ui.choose(`Delete ${one ? `“${items[0].name}”` : `${items.length} items`}?`, about.join('\n'), {
       danger: true,
@@ -46,7 +45,7 @@ export function removeUnusedFiles(): void {
     return;
   }
   A.deleteItems(unused.map((a) => a.id));
-  ui.toast(`Removed ${count(unused.length, 'file')} that nothing used`, 'info', { detail: unused.slice(0, 6).map((a) => a.name).join(', ') + (unused.length > 6 ? '…' : '') });
+  ui.toast(`Removed ${counted(unused.length, 'file')} that nothing used`, 'info', { detail: unused.slice(0, 6).map((a) => a.name).join(', ') + (unused.length > 6 ? '…' : '') });
 }
 
 /* ------------------------------------------------------------------ folders */

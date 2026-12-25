@@ -5,6 +5,8 @@
 export * from './math/vec';
 export * as Mat from './math/matrix';
 export type { Mat2D } from './math/matrix';
+export * as Space from './math/space';
+export type { Mat4 } from './math/space';
 export * from './math/color';
 export * from './math/bezier';
 export * from './math/gradient';

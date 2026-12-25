@@ -260,6 +260,11 @@ export class ParticlesContent implements LayerContent {
     return { x: -this.extent, y: -this.extent, width: this.extent * 2, height: this.extent * 2 };
   }
 
+  /** Most of the area is empty, and single particles are too small to press. */
+  covers(): boolean {
+    return false;
+  }
+
   destroy(): void {
     this.view.destroy({ children: true });
   }

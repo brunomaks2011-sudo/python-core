@@ -32,6 +32,8 @@ export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo
 export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const remap = (v: number, inLo: number, inHi: number, outLo: number, outHi: number): number =>
   inHi === inLo ? outLo : outLo + ((v - inLo) / (inHi - inLo)) * (outHi - outLo);
+/** Rounded to a k-th, and never -0. */
+export const roundTo = (v: number, k = 100): number => Math.round(v * k) / k + 0;
 export const degToRad = (d: number): number => (d * Math.PI) / 180;
 export const radToDeg = (r: number): number => (r * 180) / Math.PI;
 export const approxEqual = (a: number, b: number, eps = 1e-6): boolean => Math.abs(a - b) <= eps;

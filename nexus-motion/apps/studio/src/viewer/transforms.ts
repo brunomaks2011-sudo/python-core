@@ -1,5 +1,5 @@
 /** Math for viewer manipulation: converting screen drags into property values. */
-import { CompositionEvaluator, Mat, findLayer, type Composition, type Layer, type Mat2D, type Vec2 } from '@nexus/core';
+import { CompositionEvaluator, Mat, findLayer, roundTo as round, type Composition, type Layer, type Mat2D, type Vec2 } from '@nexus/core';
 import { engineHost } from '../services/engineHost';
 import { useDoc } from '../state/doc';
 
@@ -86,10 +86,6 @@ export function anchorMoved(s: LayerDragState, delta: Vec2): Array<[string, numb
   const dl = Mat.applyVector(s.inverse, delta);
   const anchor: Vec2 = [round(s.anchor[0] + dl[0]), round(s.anchor[1] + dl[1])];
   return [['transform.anchor', anchor], ...movedPosition(s, delta)];
-}
-
-export function round(v: number, k = 100): number {
-  return Math.round(v * k) / k;
 }
 
 export function quadCenter(q: Vec2[]): Vec2 {

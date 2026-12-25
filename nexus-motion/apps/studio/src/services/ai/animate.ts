@@ -6,6 +6,7 @@
 import type { AnimProp, Layer, Project } from '@nexus/core';
 import { errorReport, type Verdict } from '@nexus/ai';
 import { doc, type HistoryEntry } from '../../state/doc';
+import { counted } from '../format';
 import { inspectScene } from '../frames';
 import { keepUnchanged, scripts, type MacroContext } from '../scripts';
 import { lastStep, problemLabel, stopped } from './scene';
@@ -67,8 +68,6 @@ function keyframes(l: Layer): number {
   );
 }
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
 /** What is different, in words. Empty when nothing is. */
 export function compare(a: Project, b: Project): { summary: string; changed: Layer[] } {
   const old = new Map(a.compositions.flatMap((c) => c.layers.map((l) => [l.id, l] as const)));
@@ -100,11 +99,11 @@ export function compare(a: Project, b: Project): { summary: string; changed: Lay
   }
   const removed = old.size - kept;
   const parts = [
-    added && `${plural(added, 'layer')} added`,
-    edited && `${plural(edited, 'layer')} changed`,
-    removed > 0 && `${plural(removed, 'layer')} removed`,
-    keys && `${plural(Math.abs(keys), 'keyframe')} ${keys > 0 ? 'added' : 'removed'}`,
-    b.compositions.length > a.compositions.length && `${plural(b.compositions.length - a.compositions.length, 'composition')} added`,
+    added && `${counted(added, 'layer')} added`,
+    edited && `${counted(edited, 'layer')} changed`,
+    removed > 0 && `${counted(removed, 'layer')} removed`,
+    keys && `${counted(Math.abs(keys), 'keyframe')} ${keys > 0 ? 'added' : 'removed'}`,
+    b.compositions.length > a.compositions.length && `${counted(b.compositions.length - a.compositions.length, 'composition')} added`,
   ].filter(Boolean);
   if (!parts.length && (other || b.compositions.length !== a.compositions.length || JSON.stringify(a.settings) !== JSON.stringify(b.settings))) parts.push('Composition changed');
   return { summary: parts.join(' · '), changed };
