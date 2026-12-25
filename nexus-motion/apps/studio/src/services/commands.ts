@@ -28,6 +28,8 @@ export interface Command {
   category: string;
   /** e.g. "Mod+S", "Shift+Alt+D", "Space", "[" */
   shortcut?: string;
+  /** A second shortcut. */
+  also?: string;
   run: () => void | Promise<unknown>;
   enabled?: () => boolean;
   checked?: () => boolean;
@@ -171,12 +173,10 @@ register([
   { id: 'edit.cut', label: 'Cut', category: 'Edit', shortcut: 'Mod+X', run: () => ui.status(`Cut ${counted(A.cutLayers(), 'layer')}`), enabled: hasLayers },
   { id: 'edit.paste', label: 'Paste', category: 'Edit', shortcut: 'Mod+V', run: () => void (A.pasteKeys() || A.pasteLayers()), enabled: hasComp },
   { id: 'edit.duplicate', label: 'Duplicate', category: 'Edit', shortcut: 'Mod+D', run: () => duplicateSelected(), enabled: hasLayers },
-  { id: 'edit.delete', label: 'Delete', category: 'Edit', shortcut: 'Delete', run: () => deleteSelected(), enabled: () => hasKeys() || hasLayers() || hasItems() },
-  { id: 'edit.delete2', label: 'Delete', category: 'Edit', shortcut: 'Backspace', run: () => deleteSelected() },
+  { id: 'edit.delete', label: 'Delete', category: 'Edit', shortcut: 'Delete', also: 'Backspace', run: () => deleteSelected(), enabled: () => hasKeys() || hasLayers() || hasItems() },
   { id: 'edit.selectAll', label: 'Select All Layers', category: 'Edit', shortcut: 'Mod+A', run: () => editor.selectLayers(editor.comp()?.layers.map((l) => l.id) ?? []), enabled: hasComp },
   { id: 'edit.deselect', label: 'Deselect All', category: 'Edit', shortcut: 'Mod+Shift+A', run: () => editor.clearSelection() },
-  { id: 'edit.palette', label: 'Command Palette…', category: 'Edit', shortcut: 'Mod+K', run: () => useUI.setState({ paletteOpen: true }) },
-  { id: 'edit.palette2', label: 'Command Palette…', category: 'Edit', shortcut: 'Mod+Shift+P', run: () => useUI.setState({ paletteOpen: true }) },
+  { id: 'edit.palette', label: 'Command Palette…', category: 'Edit', shortcut: 'Mod+K', also: 'Mod+Shift+P', run: () => useUI.setState({ paletteOpen: true }) },
 
   // Composition
   { id: 'comp.new', label: 'New Composition…', category: 'Composition', shortcut: 'Mod+N', run: () => ui.open({ id: 'new-comp' }) },
@@ -237,10 +237,8 @@ register([
 
   // Playback & navigation
   { id: 'play.toggle', label: 'Play / Pause', category: 'Playback', shortcut: 'Space', run: () => engineHost.toggle(), enabled: hasComp },
-  { id: 'play.nextFrame', label: 'Next Frame', category: 'Playback', shortcut: 'PageDown', run: () => editor.stepFrames(1) },
-  { id: 'play.prevFrame', label: 'Previous Frame', category: 'Playback', shortcut: 'PageUp', run: () => editor.stepFrames(-1) },
-  { id: 'play.nextFrame2', label: 'Next Frame', category: 'Playback', shortcut: 'Mod+ArrowRight', run: () => editor.stepFrames(1) },
-  { id: 'play.prevFrame2', label: 'Previous Frame', category: 'Playback', shortcut: 'Mod+ArrowLeft', run: () => editor.stepFrames(-1) },
+  { id: 'play.nextFrame', label: 'Next Frame', category: 'Playback', shortcut: 'PageDown', also: 'Mod+ArrowRight', run: () => editor.stepFrames(1) },
+  { id: 'play.prevFrame', label: 'Previous Frame', category: 'Playback', shortcut: 'PageUp', also: 'Mod+ArrowLeft', run: () => editor.stepFrames(-1) },
   { id: 'play.next10', label: 'Forward 10 Frames', category: 'Playback', shortcut: 'Shift+PageDown', run: () => editor.stepFrames(10) },
   { id: 'play.prev10', label: 'Back 10 Frames', category: 'Playback', shortcut: 'Shift+PageUp', run: () => editor.stepFrames(-10) },
   { id: 'play.start', label: 'Go to Start', category: 'Playback', shortcut: 'Home', run: () => editor.setTime(0) },
@@ -411,12 +409,14 @@ let shortcutMap: Map<string, string> | null = null;
 function buildShortcutMap() {
   shortcutMap = new Map();
   for (const c of registry.values()) {
-    if (!c.shortcut || c.shortcut.includes(' ')) continue;
-    const norm = c.shortcut
-      .split('+')
-      .map((k) => (k.length === 1 ? k.toUpperCase() : k))
-      .join('+');
-    if (!shortcutMap.has(norm)) shortcutMap.set(norm, c.id);
+    for (const keys of [c.shortcut, c.also]) {
+      if (!keys || keys.includes(' ')) continue;
+      const norm = keys
+        .split('+')
+        .map((k) => (k.length === 1 ? k.toUpperCase() : k))
+        .join('+');
+      if (!shortcutMap.has(norm)) shortcutMap.set(norm, c.id);
+    }
   }
 }
 

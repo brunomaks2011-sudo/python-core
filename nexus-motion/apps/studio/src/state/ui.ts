@@ -37,17 +37,19 @@ export interface ConsoleEntry {
   /** Origin: script name, 'expressions', 'engine', 'ai', 'system'... */
   source: string;
   time: number;
-  /** Jump target for errors in scripts. */
-  scriptId?: string;
+  /** The tab of the code panel with the code that it comes from. */
+  tab?: string;
   line?: number;
   column?: number;
+  /** The script with that line, if it is another one than the source. */
+  inside?: string;
 }
 
 export interface ScriptStatus {
   running: boolean;
   ok: boolean | null;
   error: ScriptDiagnostic | null;
-  warnings: string[];
+  warnings: ScriptDiagnostic[];
   durationMs: number;
   lastRun: number;
   layers?: number;

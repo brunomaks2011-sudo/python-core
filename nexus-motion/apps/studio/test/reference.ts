@@ -182,7 +182,7 @@ function commands(all: Command[]): string {
   for (const c of all) {
     const id = `${c.category}|${c.label}`;
     const r = rows.get(id) ?? { category: c.category, label: c.label, keys: [] };
-    if (c.shortcut) r.keys.push(c.shortcut.split('+').map((k) => KEYS[k] ?? k).join('+'));
+    for (const keys of [c.shortcut, c.also]) if (keys) r.keys.push(keys.split('+').map((k) => KEYS[k] ?? k).join('+'));
     rows.set(id, r);
   }
   const categories = [...new Set([...rows.values()].map((r) => r.category))];

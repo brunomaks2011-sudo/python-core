@@ -406,5 +406,6 @@ Scripts run in a sandbox: a separate worker without the page, files, keys or the
 
 - A run may take 10 seconds. After that it is stopped, whatever it is doing.
 - A scene may have 2,000 layers and 200,000 keyframes, and 100 controls.
-- `console.log()` writes to the Console panel.
+- `console.log()` writes to the Console panel. A click on a line there leads to the place in the code.
+- A name that a layer, effect or object does not have costs only that one property: the scene is still made. The word is underlined, the Console names the one that was probably meant, and the status line counts the warnings.
 - A script describes a scene; it is not running while the scene plays. Use keyframes and expressions for everything that changes over time.

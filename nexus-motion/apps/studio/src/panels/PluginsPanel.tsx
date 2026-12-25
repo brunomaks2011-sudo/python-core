@@ -56,10 +56,10 @@ export function PluginsPanel() {
           <Plus size={12} /> New plugin
         </button>
         <button className="btn small" onClick={() => void installPluginFiles()} title="Install a plugin from a .js or .ts file" data-testid="plugin-install">
-          <Download size={12} /> Install from file…
+          <Download size={12} /> Install…
         </button>
       </div>
-      <div className="panel-body" style={{ padding: '0 0 8px' }}>
+      <div className="panel-body plugins">
         {GROUPS.map(({ from, title }) => {
           const list = shown.filter((c) => c.from === from);
           return list.length ? (
@@ -71,7 +71,7 @@ export function PluginsPanel() {
             </div>
           ) : null;
         })}
-        {more.length ? <div className="list-group">Included with NEXUS MOTION</div> : null}
+        {more.length ? <div className="list-group">Comes with the app</div> : null}
         {more.map((b) => {
           const key = `bundled:${b.manifest.id}`;
           const update = copies.some((c) => c.from === 'library' && c.manifest?.id === b.manifest.id);
@@ -108,12 +108,10 @@ function Item({ id, name, manifest: m, error, open, onToggle, usable, badge, act
       <div className="card-head" style={{ borderBottom: open ? undefined : 0, cursor: 'default' }} onClick={onToggle}>
         <ChevronRight size={12} className="faint" style={{ transform: open ? 'rotate(90deg)' : undefined, transition: 'transform .12s', flex: 'none' }} />
         {error ? <CircleAlert size={14} style={{ color: 'var(--danger)', flex: 'none' }} /> : <Puzzle size={14} style={{ color: usable ? 'var(--accent)' : 'var(--text-dim)', flex: 'none' }} />}
-        <span className="ellipsis" style={{ fontWeight: 600 }} title={name}>
+        <span className="ellipsis" style={{ fontWeight: 600 }} title={m ? `${name} ${m.version}` : name}>
           {name}
         </span>
-        <span className="faint mono" style={{ fontSize: 10.5 }}>
-          {m?.version}
-        </span>
+        <span className="version">{m?.version}</span>
         {badge}
         <span className="grow" />
         <span className="row" style={{ gap: 4 }} onClick={(e) => e.stopPropagation()}>

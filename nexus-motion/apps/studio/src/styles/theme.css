@@ -740,6 +740,20 @@ textarea.input:focus {
 .card-body {
   padding: 3px 6px 6px;
 }
+.plugins {
+  container: plugins / inline-size;
+  padding-bottom: 8px;
+}
+.version {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+@container plugins (max-width: 260px) {
+  .version {
+    display: none;
+  }
+}
 .list-item {
   display: flex;
   align-items: center;

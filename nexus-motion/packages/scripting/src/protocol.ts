@@ -53,6 +53,6 @@ export interface ResultValues {
 
 export type WorkerResponse =
   | { type: 'ready' }
-  | { type: 'log'; id: number; level: LogLevel; text: string; time: number }
+  | ({ type: 'log'; id: number; level: LogLevel; text: string; time: number } & Pick<ScriptDiagnostic, 'line' | 'column' | 'script'>)
   | { type: 'result'; id: number; ok: true; value: unknown; durationMs: number }
   | { type: 'result'; id: number; ok: false; error: ScriptDiagnostic; durationMs: number };

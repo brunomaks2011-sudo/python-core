@@ -5,11 +5,11 @@
  * The worker only ever receives plain project data and returns plain data. It has no
  * DOM, no storage, no network and cannot post arbitrary messages (see lockdown.ts).
  */
-import { declarativeApi, getPropForEdit, type Composition, type Project } from '@nexus/core';
+import { declarativeApi, getPropForEdit, type Composition, type Project, type Script } from '@nexus/core';
 import { withChanges } from '../changes';
 import { controlValues } from '../controls';
 import type { WorkerRequest, WorkerResponse } from '../protocol';
-import { checkSyntax, diagnose, runScript, setCompileIntrinsics } from './compile';
+import { checkSyntax, diagnose, placeIn, runScript, safeName, setCompileIntrinsics } from './compile';
 import { checkExpression, ExpressionEngine, exprKey, setExpressionIntrinsics } from './expressions';
 import { commandFiles } from './files';
 import { formatArgs } from './format';
@@ -31,17 +31,25 @@ let engineVersion = -1;
 let enginePlugins: PluginSet | null = null;
 
 const MAX_LOGS = 1000;
+/** Scripts can replace the global one. */
+const PlainError = Error;
 
-function makeConsole(id: number) {
+/** Messages go to the host along with the place in the code that they come from (see placeIn). */
+function makeConsole(id: number, scripts: () => ReadonlyMap<string, string>) {
+  let names: ReadonlyMap<string, string>;
   let count = 0;
   const emit = (level: LogLevel) => (...args: unknown[]) => {
     if (count > MAX_LOGS) return;
     count++;
-    post({ type: 'log', id, level, text: count > MAX_LOGS ? `… more than ${MAX_LOGS} messages, output truncated` : formatArgs(args), time: Date.now() });
+    const text = count > MAX_LOGS ? `… more than ${MAX_LOGS} messages, output truncated` : formatArgs(args);
+    post({ type: 'log', id, level, text, time: Date.now(), ...placeIn(String(new PlainError().stack), (names ??= scripts())) });
   };
   const log = emit('log');
   return { log, info: emit('info'), warn: emit('warn'), error: emit('error'), debug: log, trace: log, table: log, dir: log };
 }
+
+/** Everything a script can run, by the names in stack traces. */
+const namesOf = (scripts: readonly Script[], main: string, plugins: PluginSet) => new Map([...plugins.names, ...[...scripts.map((s) => s.name), main].map((name): [string, string] => [safeName(name), name])]);
 
 /** What goes wrong when a property has this expression. */
 function tryExpression(code: string, { project, compId, layerId, path, times, plugins }: NonNullable<Extract<WorkerRequest, { type: 'checkExpression' }>['on']>): string | null {
@@ -70,7 +78,7 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
     case 'scene': {
       const comp = msg.project.compositions.find((c) => c.id === msg.compId);
       if (!comp) throw new ScriptError('The composition for this script no longer exists');
-      const console = makeConsole(msg.id);
+      const console = makeConsole(msg.id, () => namesOf(msg.project.scripts, msg.name, plugins));
       const plugins = new PluginSet(msg.plugins, console);
       const api = createSceneApi({ project: msg.project, comp, scriptId: msg.scriptId, seed: msg.seed as number | undefined, log: (level, args) => console[level](...args), plugins, controls: msg.controls });
       await runScript({
@@ -84,7 +92,7 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
       return plain(api.builder.finish());
     }
     case 'macro': {
-      const console = makeConsole(msg.id);
+      const console = makeConsole(msg.id, () => namesOf(msg.project.scripts, msg.name, plugins));
       const plugins = new PluginSet(msg.plugins, console);
       const api = createMacroApi({ project: msg.project, compId: msg.compId, selection: msg.selection, time: msg.time, log: (level, args) => console[level](...args), plugins });
       const { Math: _same, ...helpers } = createHelpers('__macro__').helpers;
@@ -93,7 +101,7 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
     }
     case 'command': {
       const { plugin, kind, key, params, file } = msg.call;
-      const console = makeConsole(msg.id);
+      const console = makeConsole(msg.id, () => plugins.names);
       const plugins = new PluginSet(msg.plugins, console);
       const command = msg.plugins.find((p) => p.manifest.id === plugin)?.manifest[kind].find((c) => c.key === key);
       if (!command) throw new ScriptError(`The plugin ${plugin} has no "${key}"`);
@@ -103,9 +111,9 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
       return { project: plain(msg.project), files: files.saved, message: typeof message === 'string' ? message.slice(0, 500) : undefined };
     }
     case 'plugin':
-      return describePlugin(msg, msg.name, makeConsole(msg.id));
+      return describePlugin(msg, msg.name, makeConsole(msg.id, () => new Map([[safeName(msg.name), msg.name]])));
     case 'declarative': {
-      const console = makeConsole(msg.id);
+      const console = makeConsole(msg.id, () => new Map());
       let built: Composition | null = null;
       const { buildComposition, ...helpers } = declarativeApi;
       const composition = (spec: Parameters<typeof buildComposition>[0]) => {

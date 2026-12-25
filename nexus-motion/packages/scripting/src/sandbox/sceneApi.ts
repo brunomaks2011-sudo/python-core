@@ -10,6 +10,7 @@
  * worker and in unit tests.
  */
 import {
+  BLEND_MODES,
   canParent,
   canParentObject,
   createEffect,
@@ -64,7 +65,7 @@ import { controlValues, describeControls, valueInForce } from '../controls';
 import { createHelpers, pointsPath } from './helpers';
 import type { Generator, PluginSet } from './plugins';
 import { findSound, layerSound } from './sound';
-import { chooseOption, coerce, describe, LAYER_OPTIONS, plain, ScriptError } from './values';
+import { chooseOption, coerce, describe, instead, LAYER_OPTIONS, plain, ScriptError } from './values';
 
 export type LogLevel = 'log' | 'info' | 'warn' | 'error';
 
@@ -140,6 +141,10 @@ export const TYPE_ALIASES: Record<string, LayerType> = {
 
 const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold']);
 const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
+/** Other names for properties; which of them a layer has depends on its type (see find()). */
+const SHORT_NAMES = ['z', 'anchorX', 'anchorY', 'scaleX', 'scaleY', 'color', 'strokeColor', 'radius', 'width', 'height', 'size', 'sides'];
+/** What create() and set() also take, besides the properties. */
+const OPTION_NAMES = [...LAYER_OPTIONS, 'gradient', 'stroke', 'points', 'd', 'svg', 'objects'];
 
 interface Target {
   path: string;
@@ -480,8 +485,8 @@ export class SceneBuilder {
       if (generator) return this.generate(generator, props);
       const [plugin, rest] = kind.split('/');
       if (rest) throw new ScriptError(`Unknown layer type "${kind}". Is the plugin "${plugin}" installed and switched on?`);
-      const known = [...Object.keys(SHAPE_ALIASES), ...Object.keys(TYPE_ALIASES), ...(this.ctx.plugins?.generatorTypes ?? [])].join(', ');
-      throw new ScriptError(`Unknown layer type "${kind}". Use one of: ${known}`);
+      const known = [...Object.keys(SHAPE_ALIASES), ...Object.keys(TYPE_ALIASES), ...(this.ctx.plugins?.generatorTypes ?? [])];
+      throw new ScriptError(`Unknown layer type "${kind}". ${instead(kind, known, 'Use one of:')}`);
     }
     if (type === 'camera' && this.inside) throw new ScriptError('A generator cannot add a camera: it would change the whole composition');
     const counter = this.count(kind);
@@ -642,7 +647,19 @@ export class SceneBuilder {
 
   /* ---------------------------------------------------------------- property targets */
 
-  target(h: LayerHandle, key: string): Target {
+  /** The property that a script calls `key`. Names in `also` mean something else where it was used. */
+  target(h: LayerHandle, key: string, also: readonly string[] = []): Target {
+    const found = this.find(h, key);
+    if (found) return found;
+    const layer = h.layer;
+    const generator = this.generated.get(layer);
+    if (generator?.params.some((p) => p.key === key)) throw new ScriptError(`${generator.name}: "${key}" is given when it is made and cannot change after that. Set or animate x, y, scale, rotation and opacity instead`);
+    const known = ['x', 'y', 'scale', 'rotation', 'opacity', 'anchor', ...layerPropDescriptors(layer).map((p) => p.key)];
+    const others = [...SHORT_NAMES.filter((k) => this.find(h, k)), ...also];
+    throw new ScriptError(`"${key}" is not a property of ${layer.type} layer "${layer.name}". ${instead(key, known, 'Known:', others)}`);
+  }
+
+  private find(h: LayerHandle, key: string): Target | null {
     const layer = h.layer;
     const shape = layer.type === 'shape' ? String(layer.props.shape?.value) : '';
     const sep = !!layer.separatePosition;
@@ -696,11 +713,7 @@ export class SceneBuilder {
       return { path: `transform.${key}`, type: TRANSFORM_PROPS.find((p) => p.key === key)!.type };
     }
     const d = layerPropDescriptors(layer).find((p) => p.key === key);
-    if (d) return { path: `props.${key}`, type: d.type, options: d.options };
-    const generator = this.generated.get(layer);
-    if (generator?.params.some((p) => p.key === key)) throw new ScriptError(`${generator.name}: "${key}" is given when it is made and cannot change after that. Set or animate x, y, scale, rotation and opacity instead`);
-    const known = ['x', 'y', 'scale', 'rotation', 'opacity', 'anchor', ...layerPropDescriptors(layer).map((p) => p.key)];
-    throw new ScriptError(`"${key}" is not a property of ${layer.type} layer "${layer.name}". Known: ${known.slice(0, 40).join(', ')}`);
+    return d ? { path: `props.${key}`, type: d.type, options: d.options } : null;
   }
 
   private vecSize(layer: Layer): boolean {
@@ -710,13 +723,14 @@ export class SceneBuilder {
   effectTarget(e: EffectHandle, param: string): Target {
     const d = getEffectDescriptor(e.effect.type);
     const pd = d?.params.find((p) => p.key === param) ?? (d?.dynamicParams?.(e.effect) ?? []).find((p) => p.key === param);
-    if (!pd && !(param in e.effect.params)) throw new ScriptError(`Effect "${e.effect.type}" has no parameter "${param}". Parameters: ${(d?.params ?? []).map((p) => p.key).join(', ')}`);
+    if (!pd && !(param in e.effect.params)) throw new ScriptError(`Effect "${e.effect.type}" has no parameter "${param}". ${instead(param, (d?.params ?? []).map((p) => p.key), 'Parameters:')}`);
     return { path: `effects.${e.effect.id}.${param}`, type: pd?.type ?? 'number', options: pd?.options };
   }
 
   objectTarget(o: ObjectHandle, prop: string): Target {
-    const pd = object3DDescriptors(o.object.kind).find((p) => p.key === prop);
-    if (!pd) throw new ScriptError(`3D ${o.object.kind} has no property "${prop}". Properties: ${object3DDescriptors(o.object.kind).map((p) => p.key).join(', ')}`);
+    const props = object3DDescriptors(o.object.kind);
+    const pd = props.find((p) => p.key === prop);
+    if (!pd) throw new ScriptError(`3D ${o.object.kind} has no property "${prop}". ${instead(prop, props.map((p) => p.key), 'Properties:', ['parent', 'name', 'visible'])}`);
     return { path: `objects.${o.object.id}.${prop}`, type: pd.type, options: pd.options };
   }
 
@@ -926,7 +940,7 @@ export class SceneBuilder {
 
   private applyOwn(h: LayerHandle, key: string, v: unknown): void {
     try {
-      this.setStatic(h, this.target(h, key), v);
+      this.setStatic(h, this.target(h, key, OPTION_NAMES), v);
     } catch (e) {
       if (e instanceof ScriptError) this.warn(e.message);
       else throw e;
@@ -947,7 +961,7 @@ export class SceneBuilder {
         break;
       case 'blendMode':
       case 'blend':
-        if (!isBlendMode(v)) throw new ScriptError(`Unknown blend mode ${describe(v)}`);
+        if (!isBlendMode(v)) throw new ScriptError(`Unknown blend mode ${describe(v)}. ${instead(String(v), BLEND_MODES, 'Use one of:')}`);
         layer.blendMode = v;
         break;
       case 'motionBlur':
@@ -986,7 +1000,7 @@ export class SceneBuilder {
           break;
         }
         const c = this.ctx.project.compositions.find((x) => x.id === v || x.name === v);
-        if (!c) throw new ScriptError(`Composition ${describe(v)} not found. Compositions: ${this.ctx.project.compositions.map((x) => x.name).join(', ')}`);
+        if (!c) throw new ScriptError(`Composition ${describe(v)} not found. ${instead(String(v), this.ctx.project.compositions.map((x) => x.name), 'Compositions:')}`);
         if (c.id === this.comp.id) throw new ScriptError('A composition cannot contain itself');
         layer.source = { compositionId: c.id };
         break;
@@ -1075,7 +1089,7 @@ export class SceneBuilder {
   resolveAsset(v: unknown, kinds: string[]) {
     const assets = this.ctx.project.assets;
     const a = assets.find((x) => x.id === v || x.name === v) ?? assets.find((x) => typeof v === 'string' && x.name.replace(/\.[^.]+$/, '') === v);
-    if (!a) throw new ScriptError(`Asset ${describe(v)} not found. Import it in the Project panel first. Assets: ${assets.map((x) => x.name).join(', ') || '(none)'}`);
+    if (!a) throw new ScriptError(`Asset ${describe(v)} not found. Import it in the Project panel first. ${instead(String(v), assets.map((x) => x.name), 'Assets:')}`);
     if (!kinds.includes(a.kind)) throw new ScriptError(`Asset "${a.name}" is ${a.kind}; expected ${kinds.join(' or ')}`);
     return a;
   }
@@ -1097,8 +1111,7 @@ export class SceneBuilder {
       const all = effectRegistry.all().map((d) => d.type);
       const [plugin, rest] = String(type).split('/');
       if (rest && !all.some((t) => t.startsWith(`${plugin}/`))) throw new ScriptError(`Unknown effect "${type}". Is the plugin "${plugin}" installed and switched on?`);
-      const near = all.filter((t) => t.toLowerCase().includes(String(type).toLowerCase().slice(0, 4)));
-      throw new ScriptError(`Unknown effect "${type}".${near.length ? ` Did you mean ${near.slice(0, 4).join(', ')}?` : ''} Effects: ${all.join(', ')}`);
+      throw new ScriptError(`Unknown effect "${type}". ${instead(String(type), all, 'Effects:')}`);
     }
     const desc = getLayerType(h.layer.type);
     if (desc && !desc.effects) throw new ScriptError(`${h.layer.type} layers cannot have effects`);
@@ -1149,7 +1162,7 @@ export class SceneBuilder {
 
   addObject(h: LayerHandle, kind: string, props: Record<string, unknown>): ObjectHandle {
     if (h.layer.type !== 'scene3d') throw new ScriptError('object() is only available on 3D scene layers (scene.create("scene3d"))');
-    if (!OBJECT3D_KINDS.includes(kind as Object3DKind)) throw new ScriptError(`Unknown 3D object "${kind}". Kinds: ${OBJECT3D_KINDS.join(', ')}`);
+    if (!OBJECT3D_KINDS.includes(kind as Object3DKind)) throw new ScriptError(`Unknown 3D object "${kind}". ${instead(String(kind), OBJECT3D_KINDS, 'Kinds:')}`);
     const obj = createObject3D(kind as Object3DKind);
     h.layer.objects = [...(h.layer.objects ?? []), obj];
     const oh = Object.seal(new ObjectHandle(this, h, obj));

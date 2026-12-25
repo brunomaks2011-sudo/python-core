@@ -43,7 +43,7 @@ uniform float uAmount; // @param label="Amount" min=0 max=1 default=1
 vec4 effect(vec2 uv) { vec4 c = sampleTexture(uv); return mix(c, vec4(${color}, 1.0) * c.a, uAmount); }\` } },
 });`;
 
-/** Choose a file in "Install from file…". */
+/** Choose a file in "Install…". */
 async function installFile(app, code) {
   const chooser = app.page.waitForEvent('filechooser');
   await app.page.click('[data-testid=plugin-install]');

@@ -26,6 +26,7 @@ import {
 import { platform } from '../platform';
 import { doc, useDoc } from '../state/doc';
 import { ui } from '../state/ui';
+import { logLine } from './codeLog';
 import { runtime } from './runtime';
 
 /** One copy of a plugin. There can be several of the same plugin, of which one is in use. */
@@ -157,7 +158,7 @@ class PluginService {
     const key = JSON.stringify([source.name, source.language, source.code]);
     let result = this.results.get(key);
     if (!result) {
-      result = runtime.readPlugin(source, source.name, { onLog: (l) => ui.log(l.level, l.text, source.name) });
+      result = runtime.readPlugin(source, source.name, { onLog: (l) => logLine(l, source.name, pluginScripts(doc.project).find((s) => s.name === source.name)?.id) });
       this.results.set(key, result);
       if (this.results.size > MAX_REMEMBERED) this.results.delete(this.results.keys().next().value!);
     }

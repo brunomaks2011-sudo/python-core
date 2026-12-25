@@ -6,7 +6,7 @@ import { createProject, createScript, DEFAULT_SCENE_SCRIPT, type Project } from 
 import { platform, type OpenedProject } from '../platform';
 import { doc, useDoc } from '../state/doc';
 import { EMPTY_SELECTION, editor, useEditor } from '../state/editor';
-import { ui } from '../state/ui';
+import { ui, useUI } from '../state/ui';
 import { engineHost } from './engineHost';
 import { plugins } from './plugins';
 import { useRender } from './render';
@@ -49,6 +49,8 @@ function resetEditor(project: Project) {
     activeTab: first?.id ?? null,
     compTrail: [],
   });
+  // what is known about scripts belongs to the project that was open, even if it was the same file
+  useUI.setState(({ scripts }) => ({ scripts: Object.fromEntries(Object.entries(scripts).filter(([id]) => project.scripts.some((s) => s.id === id && s.kind === 'plugin'))) }));
 }
 
 /**

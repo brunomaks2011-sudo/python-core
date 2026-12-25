@@ -15,7 +15,7 @@ import type { PackageLicense } from '../../licenses';
 import { openDocs } from '../services/docs';
 import { projectService } from '../services/project';
 import { pickAndImport } from '../services/assets';
-import { allCommands, formatShortcut } from '../services/commands';
+import { allCommands, formatShortcut, type Command } from '../services/commands';
 import { addJob, defaultSettings, outputName, probeCapabilities, renderQueue, useRender } from '../services/render';
 import { SHOWREEL } from '../services/showreel';
 import { AISettings } from './AISettings';
@@ -499,7 +499,8 @@ function GeneralSettings() {
 function ShortcutList() {
   const [filter, setFilter] = useState('');
   const f = filter.toLowerCase();
-  const cmds = allCommands().filter((c) => c.shortcut && (!f || `${c.label} ${c.category}`.toLowerCase().includes(f)));
+  const keysOf = (c: Command) => [c.shortcut, c.also].flatMap((k) => (k ? [formatShortcut(k)] : []));
+  const cmds = allCommands().filter((c) => c.shortcut && `${c.label} ${c.category} ${keysOf(c).join(' ')}`.toLowerCase().includes(f));
   const cats = [...new Set(cmds.map((c) => c.category))];
   return (
     <div>
@@ -512,9 +513,11 @@ function ShortcutList() {
             .map((c) => (
               <div key={c.id} className="row" style={{ padding: '2px 8px', fontSize: 12 }}>
                 <span className="grow">{c.label}</span>
-                <span className="kbd" style={{ marginLeft: 4 }}>
-                  {formatShortcut(c.shortcut)}
-                </span>
+                {keysOf(c).map((keys) => (
+                  <span key={keys} className="kbd" style={{ marginLeft: 4 }}>
+                    {keys}
+                  </span>
+                ))}
               </div>
             ))}
         </div>

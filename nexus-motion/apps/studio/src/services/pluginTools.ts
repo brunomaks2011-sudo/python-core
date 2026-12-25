@@ -9,10 +9,11 @@ import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
+import { logCode, logLine } from './codeLog';
 import { layout } from './layout';
 import { plugins, usePlugins } from './plugins';
 import { runtime } from './runtime';
-import { logLevel, scripts } from './scripts';
+import { scripts } from './scripts';
 
 /** A command or preset of a plugin. */
 export interface ToolRef {
@@ -117,10 +118,9 @@ export async function runTool(ref: ToolRef, params: Record<string, PropValue> = 
   const context = { compId: e.compId, selection: e.selection.layers, time: editor.time() };
   const { res, logs } = await scripts.onProject((p, onLog) => runtime.runCommand(p, call, context, { onLog, timeoutMs: TOOL_TIMEOUT_MS }));
   const scriptId = usePlugins.getState().copies.find((c) => c.active && c.manifest?.id === ref.plugin)?.scriptId;
-  for (const l of logs) ui.log(logLevel(l.level), l.text, manifest.name, { scriptId });
+  for (const l of logs) logLine(l, manifest.name, scriptId);
   if (!res.ok) {
-    const { line, column } = res.error;
-    ui.log('error', `${tool.name}: ${res.error.message}${line ? ` (line ${line})` : ''}`, manifest.name, { scriptId, line, column });
+    logCode('error', { ...res.error, message: `${tool.name}: ${res.error.message}` }, manifest.name, scriptId);
     ui.toast(`${tool.name}: ${res.error.message}`, 'error');
     ui.status('Ready');
     return false;

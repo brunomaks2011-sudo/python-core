@@ -94,6 +94,62 @@ export default {
       assert.equal(err.line, 5, 'the error points at the right line');
     },
 
+    'shows where a mistake is, and takes the message back with undo': async (app) => {
+      app.allowErrors(/./);
+      const { page } = app;
+      await app.studio((s) => s.actions.newScript('module', { name: 'Parts', code: 'export const dot = () =>\n  scene.create("circle", { name: "Dot", raduis: 20 });\n' }, { open: false }));
+      await typeScript(app, `import { dot } from "Parts";
+const wide = scene.create("rect", {
+  name: "Wide",
+  widht: 40,
+});
+console.log("made", wide.name);
+dot();
+`);
+      await app.waitFor((s) => s.editor.comp().layers.map((l) => l.name).sort().join() === 'Dot,Wide', null, 'the scene');
+      // once each, with the name that was meant and the line
+      const said = await app.studio((s) => s.uiState().console.filter((e) => /made Wide|not a property/.test(e.text)).map((e) => [e.level, e.text, e.inside ?? '', e.line]));
+      assert.deepEqual(said, [
+        ['warn', '"widht" is not a property of shape layer "Wide". Did you mean "width"?', '', 2],
+        ['log', 'made Wide', '', 6],
+        ['warn', '"raduis" is not a property of shape layer "Dot". Did you mean "radius"?', 'Parts', 2],
+      ]);
+      // the word itself is underlined
+      const word = async (text) => {
+        const box = await page.locator('.squiggly-warning').first().boundingBox();
+        const at = await page.locator('.view-line', { hasText: text }).first().boundingBox();
+        return Math.abs(box.y - at.y) < 3 && box.width > 20 && box.width < 80;
+      };
+      await page.waitForSelector('.squiggly-warning');
+      assert.ok(await word('widht: 40'));
+      const line = () => page.locator('.active-line-number').first().innerText();
+      await page.click('[data-testid=show-problem]');
+      await app.waitFor(() => document.querySelector('.active-line-number')?.textContent === '2', null, 'the line of the first warning');
+      // a line of the console leads to the module
+      await app.panel('Console');
+      await page.locator('.console-line', { hasText: 'raduis' }).click();
+      await app.waitFor((s) => s.project().scripts.find((x) => x.id === s.editorState().activeTab)?.name === 'Parts', null, 'the module');
+      await page.waitForSelector('.squiggly-warning');
+      assert.equal(await line(), '2');
+      assert.ok(await word('raduis: 20'));
+
+      // an error goes away with the code that had it, and comes back with it
+      const intro = await app.studio((s) => s.project().scripts.find((x) => x.name === 'Intro').id);
+      await app.studio((s, id) => s.editor.openTab(id), intro);
+      await app.settle();
+      await typeScript(app, SCENE);
+      await app.waitFor((s) => s.editor.comp().layers.length === 1, null, 'a scene that works');
+      await page.waitForTimeout(1300); // what comes later is a step of its own
+      await typeScript(app, `${SCENE}\nmissingFunction();\n`);
+      const status = () => page.locator('.code-status').innerText();
+      await app.waitFor(() => /missingFunction/.test(document.querySelector('.code-status').textContent), null, 'the error');
+      await app.studio((s) => s.run('edit.undo'));
+      assert.match(await status(), /^✓ 1 layer · \d+ ms$/);
+      await app.waitFor(() => !document.querySelector('.squiggly-error'), null, 'the line under it to go');
+      await app.studio((s) => s.run('edit.redo'));
+      assert.match(await status(), /line 5: ReferenceError: missingFunction is not defined/);
+    },
+
     'stops a runaway script and stays responsive': async (app) => {
       app.allowErrors(/./);
       await typeScript(app, 'while (true) {}\n');

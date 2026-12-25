@@ -3,7 +3,8 @@ import type { ScriptDiagnostic } from '../sandbox/compile';
 import type { LogLevel } from '../sandbox/sceneApi';
 import type { ResultValues, WorkerRequest, WorkerResponse } from '../protocol';
 
-export interface RunLog {
+/** A message, and the place in a script that it comes from. */
+export interface RunLog extends Pick<ScriptDiagnostic, 'line' | 'column' | 'script'> {
   level: LogLevel;
   text: string;
   time: number;
@@ -59,7 +60,8 @@ export class WorkerChannel {
       else if (msg.type === 'log') {
         const p = this.pending.get(msg.id);
         if (!p) return;
-        const entry: RunLog = { level: msg.level, text: String(msg.text).slice(0, 20_000), time: msg.time };
+        const { level, text, time, line, column, script } = msg;
+        const entry: RunLog = { level, text: String(text).slice(0, 20_000), time, line, column, script };
         if (p.logs.length < 2000) p.logs.push(entry);
         p.onLog?.(entry);
       } else if (msg.type === 'result') {

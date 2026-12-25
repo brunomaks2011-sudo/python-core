@@ -56,6 +56,15 @@ function buildDefault() {
   api.getPanel('viewer')?.api.setActive();
 }
 
+/** Dockview hides tabs behind a list when there is little room. The active one stays in sight. */
+function keepTabsInSight(a: DockviewApi) {
+  const rows = new ResizeObserver((sized) => {
+    for (const { target } of sized) target.querySelector('.dv-active-tab')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  // observing a row again reports it once more
+  a.onDidActivePanelChange(() => document.querySelectorAll('.dv-tabs-container').forEach((row) => rows.observe(row)));
+}
+
 export const layout = {
   async attach(a: DockviewApi): Promise<void> {
     api = a;
@@ -70,6 +79,7 @@ export const layout = {
       }
     }
     if (!restored) buildDefault();
+    keepTabsInSight(api);
     api.onDidLayoutChange(() => {
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => api && void platform.setSetting(LAYOUT_KEY, api.toJSON()), 600);

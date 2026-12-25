@@ -17,7 +17,7 @@ import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { setOptions } from '../services/ai/threads';
 import { run } from '../services/commands';
-import { expressionKey, shaderProblems, showLine, tabCode, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
+import { expressionKey, problemsIn, shaderProblems, showLine, tabCode, tabInfo, tabProblem, type CodeProblem, type TabInfo } from '../services/codeTabs';
 import { openDocs } from '../services/docs';
 import { engineHost } from '../services/engineHost';
 import { layout } from '../services/layout';
@@ -28,6 +28,7 @@ import { openMenu } from '../components/Menu';
 import { Select } from '../components/fields';
 import { CODE_ACTIONS } from './ai/examples';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
+import type { ScriptDiagnostic } from '@nexus/scripting';
 import { counted } from '../services/format';
 
 type MonacoNS = typeof Monaco;
@@ -51,6 +52,16 @@ function setModelText(entry: ModelEntry, text: string) {
   } finally {
     externalEdit = false;
   }
+}
+
+/** Underline a problem: the name that it is about, or what follows on its line. */
+function marker(m: MonacoNS, model: Monaco.editor.ITextModel, { message, line = 1, column = 1, severe = true }: CodeProblem & { severe?: boolean }): Monaco.editor.IMarkerData {
+  const start = Math.min(line, model.getLineCount());
+  const name = /"([^"\n]{1,60})"/.exec(message)?.[1].replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+  const hit = name && model.findNextMatch(`(?<![\\w$])${name}(?![\\w$])`, { lineNumber: start, column }, true, true, null, false)?.range;
+  const range = hit && hit.startLineNumber >= start && hit.startLineNumber < start + 40 ? hit : { startLineNumber: start, startColumn: column, endLineNumber: start, endColumn: column + 200 };
+  const { startLineNumber, startColumn, endLineNumber, endColumn } = range;
+  return { severity: severe ? m.MarkerSeverity.Error : m.MarkerSeverity.Warning, message, startLineNumber, startColumn, endLineNumber, endColumn };
 }
 
 export function CodePanel() {
@@ -262,19 +273,25 @@ function StatusLine({ info }: { info: TabInfo }) {
   useUI((s) => (info.kind === 'expr' ? s.exprErrors[expressionKey(info)] : null));
   let text: React.ReactNode = null;
   let cls = '';
+  let hint: string | undefined;
   let show: (() => void) | undefined;
   if (info.kind === 'script') {
+    const told = ({ message, line, column, script }: ScriptDiagnostic): string => {
+      // it can be in a module that this script imports
+      const other = script && script !== info.script.name ? doc.project.scripts.find((s) => s.name === script) : undefined;
+      if (line && (other || !script || script === info.script.name)) show ??= () => showLine(other?.id ?? info.id, line, column);
+      return `${other ? `${other.name}, ` : ''}${line ? `line ${line}: ` : ''}${message}`;
+    };
     if (status?.running) text = 'Running in sandbox…';
     else if (status?.error) {
       cls = 'err';
-      const { message, line, column, script } = status.error;
-      // it can be in a module that this script imports
-      const other = script && script !== info.script.name ? doc.project.scripts.find((s) => s.name === script) : undefined;
-      text = `${other ? `${other.name}, ` : ''}${line ? `line ${line}: ` : ''}${message}`;
-      if (line) show = () => showLine(other?.id ?? info.id, line, column);
+      text = told(status.error);
     } else if (info.script.kind === 'plugin') text = plugin ? `✓ ${plugin.id} ${plugin.version} · adds ${contents(plugin)}` : 'Plugins run isolated in a sandbox worker (no network, no file access)';
-    else if (status?.ok) text = `✓ ${counted(status.layers ?? 0, 'layer')} · ${Math.round(status.durationMs)} ms${status.warnings.length ? ` · ${counted(status.warnings.length, 'warning')}` : ''}`;
-    else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
+    else if (status?.ok) {
+      const { warnings } = status;
+      text = `✓ ${counted(status.layers ?? 0, 'layer')} · ${Math.round(status.durationMs)} ms${warnings.length ? ` · ${counted(warnings.length, 'warning')}` : ''}`;
+      if (warnings.length) hint = warnings.slice(0, 8).map(told).join('\n');
+    } else text = info.script.kind === 'scene' ? 'Ctrl/Cmd+Enter to run · scripts run isolated in a sandbox worker (no network, no file access)' : 'Ctrl/Cmd+Enter to run';
   } else if (info.kind === 'prop') {
     const found = shaderProblems(info.path, info.code);
     const problem = found.map((x) => (x.line ? `line ${x.line}: ${x.message}` : x.message)).join(' · ') || diags[`layer:${info.layer.id}`];
@@ -295,11 +312,11 @@ function StatusLine({ info }: { info: TabInfo }) {
   return (
     <div className={`code-status ${cls}`}>
       {show ? (
-        <button className="ellipsis grow" title={`${text}\nClick to go there`} onClick={show} data-testid="show-problem">
+        <button className="ellipsis grow" title={`${hint ?? text}\nClick to go there`} onClick={show} data-testid="show-problem">
           {text}
         </button>
       ) : (
-        <span className="ellipsis grow" title={typeof text === 'string' ? text : undefined}>
+        <span className="ellipsis grow" title={hint ?? (typeof text === 'string' ? text : undefined)}>
           {text}
         </span>
       )}
@@ -440,22 +457,16 @@ function EditorHost({ info }: { info: TabInfo }) {
     if (info.kind !== 'comp' || !entry.dirty) setModelText(entry, tabCode(info));
   }, [info]);
 
-  // runtime error markers
-  const status = useUI((s) => s.scripts[info.id]);
+  // what went wrong the last time it ran
+  const runs = useUI((s) => s.scripts);
   const exprError = useUI((s) => (info.kind === 'expr' ? s.exprErrors[expressionKey(info)] : null));
   useEffect(() => {
     const entry = models.get(info.id);
     const m = monacoNS;
     if (!entry || !m) return;
-    const err: { message: string; line?: number; column?: number; script?: string } | null | undefined = info.kind === 'expr' ? tabProblem(info) : status?.error;
-    m.editor.setModelMarkers(
-      entry.model,
-      'nexus-runtime',
-      err?.line && (!err.script || info.kind !== 'script' || err.script === info.script.name || err.script === 'script')
-        ? [{ severity: m.MarkerSeverity.Error, message: err.message, startLineNumber: err.line, startColumn: err.column ?? 1, endLineNumber: err.line, endColumn: (err.column ?? 1) + 200 }]
-        : [],
-    );
-  }, [status, exprError, info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+    const found = info.kind === 'script' ? problemsIn(info.script, runs) : info.kind === 'expr' ? [tabProblem(info)] : [];
+    m.editor.setModelMarkers(entry.model, 'nexus-runtime', found.flatMap((p) => (p?.line ? [marker(m, entry.model, p)] : [])));
+  }, [runs, exprError, info.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // run / apply requests (toolbar button, Ctrl+Enter, command palette)
   useEffect(() => {
@@ -541,19 +552,14 @@ function EditorHost({ info }: { info: TabInfo }) {
     if (!m || !id) return;
     if (id.startsWith('prop:')) {
       const found = shaderProblems(id.slice(id.indexOf('|') + 1), entry.model.getValue());
-      const lines = entry.model.getLineCount();
-      m.editor.setModelMarkers(
-        entry.model,
-        'nexus-syntax',
-        found.flatMap((d) => (d.line ? [{ severity: m.MarkerSeverity.Error, message: d.message, startLineNumber: Math.min(d.line, lines), startColumn: 1, endLineNumber: Math.min(d.line, lines), endColumn: 200 }] : [])),
-      );
+      m.editor.setModelMarkers(entry.model, 'nexus-syntax', found.flatMap((d) => (d.line ? [marker(m, entry.model, d)] : [])));
       return;
     }
     const script = useDoc.getState().project.scripts.find((s) => s.id === id);
     const language = script?.language ?? 'javascript';
     void scripts.runtime.check(entry.model.getValue(), language, script?.name ?? 'code').then((d) => {
       if (entry.model.isDisposed()) return;
-      m.editor.setModelMarkers(entry.model, 'nexus-syntax', d?.line ? [{ severity: m.MarkerSeverity.Error, message: d.message, startLineNumber: d.line, startColumn: d.column ?? 1, endLineNumber: d.line, endColumn: (d.column ?? 1) + 200 }] : []);
+      m.editor.setModelMarkers(entry.model, 'nexus-syntax', d?.line ? [marker(m, entry.model, d)] : []);
     });
   }
 

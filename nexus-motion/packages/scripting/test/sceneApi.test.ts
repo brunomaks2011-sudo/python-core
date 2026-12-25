@@ -259,7 +259,36 @@ describe('scene API', () => {
     await expect(run(`scene.create("hexagon")`)).rejects.toThrow(/Unknown layer type "hexagon"/);
     await expect(run(`scene.create("circle").effect("blurr")`)).rejects.toThrow(/Unknown effect "blurr".*blur/);
     const { out } = await run(`scene.create("circle", { colour: "red" })`);
-    expect(out.warnings.join()).toMatch(/"colour" is not a property/);
+    expect(out.warnings).toEqual(['"colour" is not a property of shape layer "Circle 1". Did you mean "color"?']);
+  });
+
+  it('suggests the name that was probably meant', async () => {
+    const told = async (code: string) => {
+      try {
+        return (await run(code)).out.warnings.join();
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    const after = async (code: string) => (await told(code)).replace(/^.*?(?=Did you mean|Use |Known: |Parameters: |Properties: |Kinds: )/s, '');
+    expect(await after(`scene.create("cirlce")`)).toBe('Did you mean "circle"?');
+    expect(await after(`scene.create("rect", { strokWidth: 4 })`)).toBe('Did you mean "strokeWidth"?');
+    expect(await after(`scene.create("rect", { borderRadius: 4 })`)).toBe('Did you mean "cornerRadius"?');
+    expect(await after(`scene.create("rect", { raduis: 4 })`)).toBe('Did you mean "radius"?');
+    expect(await after(`scene.create("rect", { blendmod: "screen" })`)).toBe('Did you mean "blendMode"?');
+    expect(await after(`scene.create("rect", { blendMode: "scren" })`)).toBe('Did you mean "screen"?');
+    expect(await after(`scene.create("rect").animate({ rot: 90 })`)).toBe('Did you mean "rotation"?');
+    expect(await after(`scene.create("text", { align: "centre" })`)).toBe('Did you mean "center"?');
+    expect(await after(`scene.create("rect").effect("glwo")`)).toBe('Did you mean "glow"?');
+    expect(await after(`scene.create("rect").effect("zoom")`)).toBe('Did you mean "zoomBlur"?');
+    expect(await after(`scene.create("rect").effect("glow", { colr: "red" })`)).toBe('Did you mean "color"?');
+    expect(await after(`scene.create("scene3d").object("spere")`)).toBe('Did you mean "sphere"?');
+    expect(await after(`scene.create("scene3d").object("box", { metalnes: 1 })`)).toBe('Did you mean "metalness"?');
+    // nothing like it: all there are
+    expect(await after(`scene.create("rect", { lineWidth: 4 })`)).toMatch(/^Known: x, y, scale, .*strokeWidth/);
+    expect(await after(`scene.create("solid", { radius: 4 })`)).toMatch(/^Known: x, y, scale/);
+    expect(await after(`scene.create("rect").effect("sepia")`)).toMatch(/^(Effects: |.*Effects: ).*glow/);
+    expect(await after(`scene.create("scene3d").object("tree")`)).toMatch(/^Kinds: box, sphere/);
   });
 
   it('checks the values of options', async () => {

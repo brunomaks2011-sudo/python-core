@@ -281,7 +281,7 @@ A plugin itself is a single file and cannot import others.
 
 ## Installing and sharing
 
-- **Install for All Projects…** in the menu of a plugin copies it from the project to your computer. **Install from file…** does the same with a `.js` or `.ts` file; so does dropping the file on the window.
+- **Install for All Projects…** in the menu of a plugin copies it from the project to your computer. **Install…** does the same with a `.js` or `.ts` file; so does dropping the file on the window.
 - **Save as File…** gives you the file to share. A plugin file is its source code: there is nothing to build.
 - A project carries a copy of every plugin that it uses, so it looks the same on other computers. The Plugins panel lists these copies under the project, where you can install them.
 - If there are several copies of a plugin, the script in the open project is used first, and otherwise the one with the higher `version`. Raise the version when you publish a change.

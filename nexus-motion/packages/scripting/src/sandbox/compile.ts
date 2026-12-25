@@ -68,27 +68,22 @@ export function compileBody(js: string, params: string[], name: string, opts: { 
   }
 }
 
+/** The place in a script that a stack trace starts from. `scripts` has their names by the names in stack traces. */
+export function placeIn(stack: string, scripts: ReadonlyMap<string, string> = new Map()): Pick<ScriptDiagnostic, 'line' | 'column' | 'script'> {
+  // the constructor puts two lines before the code
+  const named = /nexus-script\/([\w.-]+)\.js:(\d+):(\d+)/.exec(stack);
+  if (named) return { line: Number(named[2]) - 2, column: Number(named[3]), script: scripts.get(named[1]) ?? named[1] };
+  const bare = /<anonymous>:(\d+):(\d+)/.exec(stack);
+  return bare ? { line: Number(bare[1]) - 2, column: Number(bare[2]) } : {};
+}
+
 /** Map an error thrown by script code to a diagnostic with a line in the user's source. */
 export function diagnose(e: unknown, scripts: Map<string, string> = new Map(), fallbackScript?: string): ScriptDiagnostic {
   const pre = (e as { diagnostic?: ScriptDiagnostic })?.diagnostic;
   if (pre) return pre;
   if (!(e instanceof Error)) return { message: `Uncaught ${typeof e === 'string' ? e : JSON.stringify(e) ?? String(e)}`, script: fallbackScript };
   const stack = e.stack ?? '';
-  let line: number | undefined;
-  let column: number | undefined;
-  let script = fallbackScript;
-  const m = /nexus-script\/([\w.-]+)\.js:(\d+):(\d+)/.exec(stack);
-  if (m) {
-    script = scripts.get(m[1]) ?? m[1];
-    line = Number(m[2]) - 2;
-    column = Number(m[3]);
-  } else {
-    const a = /<anonymous>:(\d+):(\d+)/.exec(stack);
-    if (a) {
-      line = Number(a[1]) - 2;
-      column = Number(a[2]);
-    }
-  }
+  const { line, column, script = fallbackScript } = placeIn(stack, scripts);
   const name = e.name && e.name !== 'Error' && e.name !== 'ScriptError' ? `${e.name}: ` : '';
   const prop = /^Cannot add property (.+), object is not extensible$/.exec(e.message)?.[1];
   const message = prop ? `"${prop}" cannot be assigned. Use set({ ${prop}: … }) for properties of a layer, effect or object` : `${name}${e.message}`;

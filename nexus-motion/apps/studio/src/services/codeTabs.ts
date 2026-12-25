@@ -4,10 +4,11 @@
  */
 import { findComposition, findLayer, getEffectDescriptor, getProp, getPropDescriptor, uid, type Composition, type Layer, type Project, type Script, type ScriptKind } from '@nexus/core';
 import { compileUserShader } from '@nexus/engine';
+import type { ScriptDiagnostic } from '@nexus/scripting';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
-import { ui, useUI } from '../state/ui';
+import { ui, useUI, type ScriptStatus } from '../state/ui';
 import { layout } from './layout';
 import { plugins } from './plugins';
 import { scripts } from './scripts';
@@ -90,6 +91,13 @@ export function tabProblem(t: TabInfo): CodeProblem | null {
   if (t.kind === 'prop') return shaderProblems(t.path, t.code)[0] ?? null;
   if (t.kind === 'expr') return expressionProblem(useUI.getState().exprErrors[expressionKey(t)]);
   return useUI.getState().scripts[t.id]?.error ?? null;
+}
+
+/** What the last runs of all scripts found in the code of this one. A module has no runs of its own. */
+export function problemsIn(script: Script, runs: Record<string, ScriptStatus>): Array<ScriptDiagnostic & { severe: boolean }> {
+  return Object.entries(runs).flatMap(([id, run]) =>
+    [...(run.error ? [{ ...run.error, severe: true }] : []), ...run.warnings.map((w) => ({ ...w, severe: false }))].filter((p) => (p.script ? p.script === script.name : id === script.id)),
+  );
 }
 
 /** Try new code for a tab without changing the project. Null: it works. */

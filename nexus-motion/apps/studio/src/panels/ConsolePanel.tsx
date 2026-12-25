@@ -11,13 +11,18 @@ const LEVELS: ConsoleLevel[] = ['log', 'info', 'warn', 'error', 'debug'];
 /** A line stays as it is while more come after it. */
 const Line = memo(function Line({ entry: e }: { entry: ConsoleEntry }) {
   return (
-    <div className={`console-line ${e.level}${e.scriptId ? ' link' : ''}`} onClick={() => e.scriptId && showLine(e.scriptId, e.line, e.column)} title={e.scriptId ? 'Show in the code panel' : undefined}>
+    <div className={`console-line ${e.level}${e.tab ? ' link' : ''}`} onClick={() => e.tab && showLine(e.tab, e.line, e.column)} title={e.tab ? 'Show in the code panel' : undefined}>
       {e.level === 'error' ? <XCircle size={12} /> : e.level === 'warn' ? <AlertTriangle size={12} /> : e.level === 'info' ? <Info size={12} /> : <span style={{ width: 12 }} />}
       <span className="faint mono">{clock(e.time)}</span>
       <span className="src">{e.source}</span>
       <span className="txt">
         {e.text}
-        {e.line ? <span className="faint"> (line {e.line})</span> : null}
+        {e.line ? (
+          <span className="faint">
+            {' '}
+            ({e.inside ? `${e.inside}, ` : ''}line {e.line})
+          </span>
+        ) : null}
       </span>
     </div>
   );

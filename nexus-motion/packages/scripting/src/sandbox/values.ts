@@ -58,11 +58,50 @@ export function coerce(type: ValueType, v: unknown, what: string): PropValue {
 
 const simple = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 
+/** How many letters have to be changed, added, left out or swapped to get from one word to the other. */
+function distance(a: string, b: string): number {
+  let before: number[] = [];
+  let above = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(above[j] + 1, row[j - 1] + 1, above[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    [before, above] = [above, row];
+  }
+  return above[b.length];
+}
+
+/** The names that are most like this one: with few letters different, or else with the same beginning. */
+function similar(name: string, known: Iterable<string>): string[] {
+  const word = simple(name.slice(0, 40));
+  const far = (k: string): number => {
+    const other = simple(k);
+    const d = distance(word, other);
+    if (d <= Math.max(1, Math.floor(word.length / 3)) && word.length > 1) return d;
+    return other.startsWith(word) || (other.length > 3 && word.startsWith(other)) ? 100 : Infinity;
+  };
+  const all = [...new Set(known)].map((k) => ({ k, d: far(k) }));
+  const least = Math.min(...all.map((x) => x.d));
+  return least === Infinity ? [] : all.filter((x) => x.d === least).slice(0, 3).map((x) => x.k);
+}
+
+/**
+ * What a message says after "there is no such name": the names that were probably meant, or
+ * all there are, introduced by `what`. Names in `also` are only used for the first.
+ */
+export function instead(name: string, all: readonly string[], what: string, also: readonly string[] = []): string {
+  const near = similar(name, [...all, ...also]).map((k) => JSON.stringify(k));
+  if (near.length) return `Did you mean ${near.join(', ').replace(/, ([^,]*)$/, ' or $1')}?`;
+  return `${what} ${all.slice(0, 60).join(', ') || '(none)'}`;
+}
+
 /** One of the values a property offers, by value or label. Case and hyphens do not matter. */
 export function chooseOption(options: ReadonlyArray<{ value: string; label: string }>, v: unknown, what: string): string {
   const s = String(v);
   const found = options.find((o) => o.value === s) ?? options.find((o) => simple(o.value) === simple(s) || simple(o.label) === simple(s));
-  if (!found) throw new ScriptError(`${what}: ${describe(v)} is not an option. Use ${options.map((o) => o.value).join(', ')}`);
+  if (!found) throw new ScriptError(`${what}: ${describe(v)} is not an option. ${instead(s, options.map((o) => o.value), 'Use')}`);
   return found.value;
 }
 

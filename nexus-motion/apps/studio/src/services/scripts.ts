@@ -3,15 +3,17 @@
  * merges the results into the project without destroying visual edits.
  */
 import { findComposition, generateCompositionCode, getPropDescriptor, mergeScriptLayers, sameData, uid, type Composition, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
-import { changedControls, mentionsPlugin, mergeControls, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
+import { changedControls, mentionsPlugin, mergeControls, type RunLog, type RunResult, type SceneOutput, type ScriptDiagnostic } from '@nexus/scripting';
 import type { Draft } from 'immer';
 import type { EditPhase } from '../components/fields';
 import { doc, useDoc, type Recipe } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
-import { ui, type ConsoleLevel } from '../state/ui';
+import { ui } from '../state/ui';
+import { logCode, logLine } from './codeLog';
 import { plugins } from './plugins';
 import { runtime } from './runtime';
 import { counted } from './format';
+import { followHistory } from './scriptHistory';
 
 const LIVE_DELAY_MS = 350;
 
@@ -21,10 +23,6 @@ export interface MacroContext {
   time: number;
   name: string;
   language: Script['language'];
-}
-
-export function logLevel(l: RunLog['level']): ConsoleLevel {
-  return l === 'warn' || l === 'error' || l === 'info' ? l : 'log';
 }
 
 /** Apply scene output to a draft composition. */
@@ -74,6 +72,10 @@ class ScriptService {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private running = new Map<string, AbortController>();
   private scrub: Scrub | null = null;
+
+  constructor() {
+    followHistory();
+  }
 
   prewarm(): void {
     this.runtime.prewarm();
@@ -141,30 +143,26 @@ class ScriptService {
     const ac = new AbortController();
     this.running.set(scriptId, ac);
     ui.setScript(scriptId, { running: true });
-    const res = await this.runtime.runScene(project, script, {
-      signal: ac.signal,
-      onLog: (l) => ui.log(logLevel(l.level), l.text, script.name, { scriptId }),
-    });
+    const res = await this.runtime.runScene(project, script, { signal: ac.signal, onLog: (l) => logLine(l, script.name, scriptId) });
     if (this.running.get(scriptId) === ac) this.running.delete(scriptId);
-    if (!res.ok) {
-      if (res.cancelled) return false;
-      ui.setScript(scriptId, { running: false, ok: false, error: res.error, durationMs: res.durationMs, lastRun: Date.now() });
-      const where = res.error.line ? ` (${res.error.script ?? script.name}:${res.error.line}${res.error.column ? `:${res.error.column}` : ''})` : '';
-      ui.log('error', `${res.error.message}${where}`, script.name, { scriptId, line: res.error.line, column: res.error.column });
-      if (!opts.live) ui.toast(`${script.name}: ${res.error.message}`, 'error');
-      return false;
-    }
+    if (!res.ok && res.cancelled) return false;
     if (opts.joins && !sameCode(project, doc.project)) {
       // undone or edited in the meantime: whatever changed the code has its own run
       ui.setScript(scriptId, { running: false });
       return false;
     }
+    if (!res.ok) {
+      ui.setScript(scriptId, { running: false, ok: false, error: res.error, durationMs: res.durationMs, lastRun: Date.now() });
+      logCode('error', res.error, script.name, scriptId);
+      if (!opts.live) ui.toast(`${script.name}: ${res.error.message}`, 'error');
+      return false;
+    }
     const out = res.value;
     let stats = { added: 0, updated: 0, removed: 0 };
     doc.apply(opts.live ? 'Edit script' : `Run ${script.name}`, (p) => void (stats = applyRun(p, scriptId, out)), { joins: opts.joins });
-    this.succeeded(script, out, res.durationMs);
+    this.succeeded(script, out, res);
     if (!opts.live) {
-      ui.log('info', `${script.name}: ${counted(out.layers.length, 'layer')} (${stats.added} added, ${stats.updated} updated, ${stats.removed} removed) in ${Math.round(res.durationMs)} ms`, script.name, { scriptId });
+      ui.log('info', `${script.name}: ${counted(out.layers.length, 'layer')} (${stats.added} added, ${stats.updated} updated, ${stats.removed} removed) in ${Math.round(res.durationMs)} ms`, script.name, { tab: scriptId });
       if (useEditor.getState().compId !== script.compositionId && script.compositionId) editor.openComp(script.compositionId);
     }
     return true;
@@ -185,9 +183,13 @@ class ScriptService {
     for (const id of new Set(made.map((l) => l.script!.scriptId))) void this.runScene(id, { joins });
   }
 
-  private succeeded(script: Script, out: SceneOutput, durationMs: number): void {
-    for (const w of out.warnings) ui.log('warn', w, script.name, { scriptId: script.id });
-    ui.setScript(script.id, { running: false, ok: true, error: null, warnings: out.warnings, durationMs, lastRun: Date.now(), layers: out.layers.length });
+  private succeeded(script: Script, out: SceneOutput, { logs, durationMs }: { logs: RunLog[]; durationMs: number }): void {
+    // where they come from is known from the messages in the console
+    const warnings = out.warnings.map((message): ScriptDiagnostic => {
+      const { line, column, script } = logs.find((l) => l.level === 'warn' && l.text === message) ?? {};
+      return { message, line, column, script };
+    });
+    ui.setScript(script.id, { running: false, ok: true, error: null, warnings, durationMs, lastRun: Date.now(), layers: out.layers.length });
   }
 
   /* ------------------------------------------------------------ controls */
@@ -248,7 +250,7 @@ class ScriptService {
         }
         s.out = res.value;
         this.previewScrub(s);
-        if (value === s.value) this.succeeded(script, res.value, res.durationMs);
+        if (value === s.value) this.succeeded(script, res.value, res);
       }
     } finally {
       s.running = false;
@@ -275,7 +277,7 @@ class ScriptService {
   /** Run a macro on the open project without applying it. */
   async tryMacro(code: string, ctx: MacroContext, opts: { signal?: AbortSignal; scriptId?: string; quiet?: boolean } = {}): Promise<{ res: RunResult<Project>; base: Project }> {
     const { res, base, logs } = await this.onProject((p, onLog) => this.runtime.runMacro(p, code, ctx, { signal: opts.signal, onLog }));
-    if (!opts.quiet) for (const l of logs) ui.log(logLevel(l.level), l.text, ctx.name, { scriptId: opts.scriptId });
+    if (!opts.quiet) for (const l of logs) logLine(l, ctx.name, opts.scriptId);
     return { res, base };
   }
 
@@ -297,7 +299,7 @@ class ScriptService {
     const { res } = await this.tryMacro(code, this.macroContext(name, opts.language), { scriptId: opts.scriptId });
     if (!res.ok) {
       if (opts.scriptId) ui.setScript(opts.scriptId, { running: false, ok: false, error: res.error, durationMs: res.durationMs, lastRun: Date.now() });
-      ui.log('error', `${res.error.message}${res.error.line ? ` (line ${res.error.line})` : ''}`, name, { scriptId: opts.scriptId, line: res.error.line, column: res.error.column });
+      logCode('error', res.error, name, opts.scriptId);
       ui.toast(`${name}: ${res.error.message}`, 'error');
       return false;
     }
@@ -320,9 +322,11 @@ class ScriptService {
     await plugins.ready();
     const comp = findComposition(doc.project, compId);
     if (!comp) return false;
-    const res = await this.runtime.runDeclarative(doc.project, code, compId, { onLog: (l) => ui.log(logLevel(l.level), l.text, `${comp.name} (code)`) });
+    const source = `${comp.name} (code)`;
+    const tab = `comp-code:${compId}`;
+    const res = await this.runtime.runDeclarative(doc.project, code, compId, { onLog: (l) => logLine({ ...l, script: source }, source, tab) });
     if (!res.ok) {
-      ui.log('error', `${res.error.message}${res.error.line ? ` (line ${res.error.line})` : ''}`, `${comp.name} (code)`, { line: res.error.line, column: res.error.column });
+      logCode('error', { ...res.error, script: source }, source, tab);
       ui.toast(`Composition code: ${res.error.message}`, 'error');
       return false;
     }
@@ -331,7 +335,7 @@ class ScriptService {
       const i = p.compositions.findIndex((c) => c.id === compId);
       if (i >= 0) p.compositions[i] = { ...next, id: compId, folder: comp.folder ?? null } as Composition;
     });
-    ui.log('info', `Applied code to ${comp.name}: ${counted(next.layers.length, 'layer')}`, `${comp.name} (code)`);
+    ui.log('info', `Applied code to ${comp.name}: ${counted(next.layers.length, 'layer')}`, source);
     return true;
   }
 

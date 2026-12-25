@@ -123,7 +123,7 @@ export function commitScene(v: SceneValue, opts: { title: string; label: string 
     applyRun(p, scriptId, structuredClone(v.out));
     layers = findComposition(p as Project, compId)!.layers.filter((l) => l.script?.scriptId === scriptId).length;
   });
-  ui.setScript(scriptId, { running: false, ok: true, error: null, warnings: v.out.warnings, durationMs: v.durationMs, lastRun: Date.now(), layers });
+  ui.setScript(scriptId, { running: false, ok: true, error: null, warnings: v.out.warnings.map((message) => ({ message })), durationMs: v.durationMs, lastRun: Date.now(), layers });
   return { scriptId, compId, layers, undo: lastStep() };
 }
 
