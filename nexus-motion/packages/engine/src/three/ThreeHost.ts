@@ -28,6 +28,8 @@ export interface ThreeAddons {
 }
 
 export interface PostFX {
+  /** Behind everything: red, green, blue and opacity as they are shown, 0 to 1. */
+  background: readonly [number, number, number, number];
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
@@ -36,6 +38,44 @@ export interface PostFX {
   dofAperture: number;
 }
 
+/**
+ * The end of the post effects. Unlike the pass of three.js it keeps the opacity of the
+ * picture, lets glow shine on what is behind the layer, and shows the background in exactly
+ * the color that was chosen, like without post effects.
+ */
+const FINISH = `
+precision highp float;
+uniform sampler2D tDiffuse; // the objects, colors multiplied with their opacity
+uniform sampler2D tGlow;
+uniform float glow;
+uniform vec4 background;
+#include <tonemapping_pars_fragment>
+#include <colorspace_pars_fragment>
+varying vec2 vUv;
+
+vec3 shown(vec3 light) {
+#if defined(ACES_FILMIC_TONE_MAPPING)
+  light = ACESFilmicToneMapping(light);
+#elif defined(AGX_TONE_MAPPING)
+  light = AgXToneMapping(light);
+#elif defined(NEUTRAL_TONE_MAPPING)
+  light = NeutralToneMapping(light);
+#endif
+  return clamp(sRGBTransferOETF(vec4(light, 1.0)).rgb, 0.0, 1.0);
+}
+
+void main() {
+  vec4 objects = texture2D(tDiffuse, vUv);
+  vec4 bloom = texture2D(tGlow, vUv);
+  vec3 light = bloom.rgb * bloom.a * glow;
+  float a = clamp(objects.a, 0.0, 1.0);
+  vec3 solid = shown((a > 0.0 ? objects.rgb / a : vec3(0.0)) + light);
+  // beside the objects, light hides what is behind it as much as it is bright
+  vec3 halo = shown(light);
+  vec4 color = vec4(mix(halo, solid, a), mix(max(halo.r, max(halo.g, halo.b)), 1.0, a));
+  gl_FragColor = color + vec4(background.rgb * background.a, background.a) * (1.0 - color.a);
+}`;
+
 export class ThreeHost {
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE_NS.WebGLRenderer;
@@ -43,6 +83,7 @@ export class ThreeHost {
   private renderPass: RenderPass | null = null;
   private bloom: UnrealBloomPass | null = null;
   private bokeh: BokehPass | null = null;
+  private finish: OutputPass | null = null;
   private envCache = new Map<string, THREE_NS.Texture>();
 
   private constructor(
@@ -123,23 +164,17 @@ export class ThreeHost {
     const r = this.renderer;
     if (this.canvas.width !== width || this.canvas.height !== height) r.setSize(width, height, false);
     r.setPixelRatio(1);
-    const usePost = fx.bloomStrength > 0.001 || fx.dof;
-    if (!usePost) {
+    const [red, green, blue, opacity] = fx.background;
+    r.setClearColor(new this.T.Color().setRGB(red, green, blue, this.T.SRGBColorSpace), opacity);
+    if (fx.bloomStrength <= 0.001 && !fx.dof) {
       r.render(scene, camera);
       return this.canvas;
     }
-    const A = this.addons;
-    if (!this.composer) {
-      this.composer = new A.EffectComposer(r);
-      this.renderPass = new A.RenderPass(scene, camera);
-      this.bloom = new A.UnrealBloomPass(new this.T.Vector2(width, height), 0, 0.4, 0.8);
-      this.bokeh = new A.BokehPass(scene, camera, { focus: 7, aperture: 0.004, maxblur: 0.02 });
-      this.composer.addPass(this.renderPass);
-      this.composer.addPass(this.bokeh);
-      this.composer.addPass(this.bloom);
-      this.composer.addPass(new A.OutputPass());
-    }
-    this.composer.setSize(width, height);
+    const composer = (this.composer ??= this.passes(scene, camera));
+    composer.setSize(width, height);
+    // the passes exchange their buffers; only one of them has smooth edges
+    composer.writeBuffer = composer.renderTarget1;
+    composer.readBuffer = composer.renderTarget2;
     this.renderPass!.scene = scene;
     this.renderPass!.camera = camera;
     this.bokeh!.scene = scene;
@@ -153,8 +188,47 @@ export class ThreeHost {
     this.bloom!.strength = fx.bloomStrength;
     this.bloom!.radius = fx.bloomRadius;
     this.bloom!.threshold = fx.bloomThreshold;
-    this.composer.render();
+    const fu = this.finish!.uniforms as Record<string, { value: unknown }>;
+    fu.glow.value = this.bloom!.enabled ? 1 : 0;
+    fu.tGlow.value = this.bloom!.renderTargetsHorizontal[0].texture;
+    (fu.background.value as THREE_NS.Vector4).set(red, green, blue, opacity);
+    composer.render();
     return this.canvas;
+  }
+
+  private passes(scene: THREE_NS.Scene, camera: THREE_NS.PerspectiveCamera): EffectComposer {
+    const { T, addons: A, renderer: r } = this;
+    const composer = new A.EffectComposer(r);
+    composer.renderTarget2.samples = 4;
+
+    this.renderPass = new A.RenderPass(scene, camera);
+    // only the objects, on nothing. Glass still sees the background, which is the clear color
+    this.renderPass.render = (_renderer, _write, read) => {
+      const color = r.getClearColor(new T.Color());
+      const alpha = r.getClearAlpha();
+      r.setRenderTarget(read);
+      r.setClearColor(0x000000, 0);
+      r.clear();
+      r.setClearColor(color, alpha);
+      r.autoClear = false;
+      r.render(this.renderPass!.scene, this.renderPass!.camera);
+      r.autoClear = true;
+    };
+
+    this.bokeh = new A.BokehPass(scene, camera, { focus: 7, aperture: 0.004, maxblur: 0.02 });
+    const blur = this.bokeh.materialBokeh;
+    blur.fragmentShader = blur.fragmentShader.replace('gl_FragColor.a = 1.0;', '');
+
+    this.bloom = new A.UnrealBloomPass(new T.Vector2(1, 1), 0, 0.4, 0.8);
+    // it would write into the opacity: the last pass adds the glow instead
+    this.bloom.blendMaterial.visible = false;
+
+    this.finish = new A.OutputPass();
+    Object.assign(this.finish.uniforms, { tGlow: { value: null }, glow: { value: 0 }, background: { value: new T.Vector4() } });
+    this.finish.material.fragmentShader = FINISH;
+
+    for (const pass of [this.renderPass, this.bokeh, this.bloom, this.finish]) composer.addPass(pass);
+    return composer;
   }
 
   dispose(): void {

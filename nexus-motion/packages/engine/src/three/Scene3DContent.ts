@@ -6,7 +6,7 @@
 import { Sprite, Texture } from 'pixi.js';
 import type * as THREE_NS from 'three';
 import type { Font } from 'three/addons/loaders/FontLoader.js';
-import { degToRad, hash01, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
+import { degToRad, hash01, parseColor, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
 import type { ContentFrame, LayerContent, Rect } from '../layers/types';
 import { ThreeHost } from './ThreeHost';
 
@@ -21,9 +21,29 @@ export function getThreeHost(): Promise<ThreeHost> {
   return hostPromise;
 }
 
+/** Objects that look alike use the same geometry and material: scripts like to make hundreds of them. */
+class Shared<T extends { dispose(): void }> {
+  private readonly all = new Map<string, { item: T; users: number }>();
+
+  take(key: string, make: () => T): T {
+    let s = this.all.get(key);
+    if (!s) this.all.set(key, (s = { item: make(), users: 0 }));
+    s.users++;
+    return s.item;
+  }
+
+  release(key: string): void {
+    const s = this.all.get(key);
+    if (!s || --s.users > 0) return;
+    s.item.dispose();
+    this.all.delete(key);
+  }
+}
+
 interface Entry {
   kind: string;
   object: THREE_NS.Object3D;
+  /** What its geometry was made from; for meshes also the key among the shared ones. */
   geoKey: string;
   matKey: string;
   mixer?: THREE_NS.AnimationMixer;
@@ -41,6 +61,8 @@ export class Scene3DContent implements LayerContent {
   private camera: THREE_NS.PerspectiveCamera | null = null;
   private ambient: THREE_NS.AmbientLight | null = null;
   private entries = new Map<string, Entry>();
+  private readonly geometries = new Shared<THREE_NS.BufferGeometry>();
+  private readonly materials = new Shared<THREE_NS.Material>();
   private size: Vec2 = [1920, 1080];
   private presetLights: THREE_NS.Object3D[] = [];
   private preset = '';
@@ -74,8 +96,7 @@ export class Scene3DContent implements LayerContent {
     const preset = String(p.environment ?? 'studio');
     if (preset !== this.preset) {
       this.preset = preset;
-      for (const l of this.presetLights) scene.remove(l);
-      this.presetLights = [];
+      this.dropPresetLights();
       scene.environment = H.environment(preset);
       const addDir = (color: string, intensity: number, pos: [number, number, number]) => {
         const d = new T.DirectionalLight(color, intensity);
@@ -105,7 +126,6 @@ export class Scene3DContent implements LayerContent {
     }
     this.ambient!.color.set(String(p.ambientColor ?? '#ffffff'));
     this.ambient!.intensity = num(p.ambientIntensity, 0.35);
-    const bg = String(p.background ?? '#00000000');
     if (p.fog === true) {
       const fog = (scene.fog as THREE_NS.FogExp2 | null) ?? new T.FogExp2(0x000000, 0.05);
       fog.color.set(String(p.fogColor ?? '#0b0d12'));
@@ -138,13 +158,7 @@ export class Scene3DContent implements LayerContent {
       seen.add(o.id);
       this.syncObject(o, t, frame);
     }
-    for (const [id, e] of this.entries) {
-      if (!seen.has(id)) {
-        e.object.removeFromParent();
-        disposeObject(e.object);
-        this.entries.delete(id);
-      }
-    }
+    for (const [id, e] of this.entries) if (!seen.has(id)) this.remove(id, e);
     // hierarchy
     for (const o of objects) {
       const e = this.entries.get(o.id)!;
@@ -160,9 +174,6 @@ export class Scene3DContent implements LayerContent {
     const tm = String(p.toneMapping ?? 'aces');
     r.toneMapping = tm === 'agx' ? T.AgXToneMapping : tm === 'neutral' ? T.NeutralToneMapping : tm === 'none' ? T.NoToneMapping : T.ACESFilmicToneMapping;
     r.toneMappingExposure = num(p.exposure, 1);
-    const bgc = new T.Color(bg.slice(0, 7));
-    const bga = bg.length === 9 ? parseInt(bg.slice(7, 9), 16) / 255 : 1;
-    r.setClearColor(bgc, bga);
     const res = Math.min(frame.services.exporting ? 2 : 1.5, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
     let w = Math.max(2, Math.round(this.size[0] * res));
     let h = Math.max(2, Math.round(this.size[1] * res));
@@ -173,6 +184,7 @@ export class Scene3DContent implements LayerContent {
       h = Math.round(h * k);
     }
     const out = H.render(scene, camera, w, h, {
+      background: parseColor(String(p.background ?? '#00000000')),
       bloomStrength: num(p.bloomStrength, 0),
       bloomRadius: num(p.bloomRadius, 0.4),
       bloomThreshold: num(p.bloomThreshold, 0.75),
@@ -212,15 +224,19 @@ export class Scene3DContent implements LayerContent {
         mapTex.needsUpdate = true;
       }
     }
+    const withMap = <M extends THREE_NS.Material>(m: M): M => {
+      if (mapTex) m.addEventListener('dispose', () => mapTex.dispose());
+      return m;
+    };
     switch (kind) {
       case 'basic':
-        return new T.MeshBasicMaterial({ ...common, color, map: mapTex });
+        return withMap(new T.MeshBasicMaterial({ ...common, color, map: mapTex }));
       case 'normal':
         return new T.MeshNormalMaterial({ ...common, flatShading: p.flatShading === true });
       case 'toon':
-        return new T.MeshToonMaterial({ ...common, color, map: mapTex, emissive: new T.Color(String(p.emissive ?? '#000000')), emissiveIntensity: num(p.emissiveIntensity, 1) });
+        return withMap(new T.MeshToonMaterial({ ...common, color, map: mapTex, emissive: new T.Color(String(p.emissive ?? '#000000')), emissiveIntensity: num(p.emissiveIntensity, 1) }));
       case 'physical':
-        return new T.MeshPhysicalMaterial({
+        return withMap(new T.MeshPhysicalMaterial({
           ...common,
           color,
           map: mapTex,
@@ -233,9 +249,9 @@ export class Scene3DContent implements LayerContent {
           emissive: new T.Color(String(p.emissive ?? '#000000')),
           emissiveIntensity: num(p.emissiveIntensity, 1),
           flatShading: p.flatShading === true,
-        });
+        }));
       default:
-        return new T.MeshStandardMaterial({
+        return withMap(new T.MeshStandardMaterial({
           ...common,
           color,
           map: mapTex,
@@ -244,7 +260,7 @@ export class Scene3DContent implements LayerContent {
           emissive: new T.Color(String(p.emissive ?? '#000000')),
           emissiveIntensity: num(p.emissiveIntensity, 1),
           flatShading: p.flatShading === true,
-        });
+        }));
     }
   }
 
@@ -307,10 +323,7 @@ export class Scene3DContent implements LayerContent {
     const p = o.props;
     let e = this.entries.get(o.id);
     if (!e || e.kind !== o.kind) {
-      if (e) {
-        e.object.removeFromParent();
-        disposeObject(e.object);
-      }
+      if (e) this.remove(o.id, e);
       e = { kind: o.kind, object: this.createObject(o), geoKey: '', matKey: '' };
       this.entries.set(o.id, e);
     }
@@ -358,14 +371,14 @@ export class Scene3DContent implements LayerContent {
     if (face) frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, face.error ?? null);
     const geoKey = JSON.stringify([o.kind, p.size, p.bevel, p.radius, p.segments, p.radiusTop, p.radiusBottom, p.height, p.tube, p.p, p.q, p.detail, p.length, p.text, p.depth, p.align, p.font, face?.version]);
     if (geoKey !== e.geoKey) {
-      mesh.geometry?.dispose();
-      mesh.geometry = this.geometry(o, face?.font ?? null) ?? new T.BoxGeometry(1, 1, 1);
+      mesh.geometry = this.geometries.take(geoKey, () => this.geometry(o, face?.font ?? null) ?? new T.BoxGeometry(1, 1, 1));
+      this.geometries.release(e.geoKey);
       e.geoKey = geoKey;
     }
     const matKey = JSON.stringify([p.material, p.color, p.metalness, p.roughness, p.emissive, p.emissiveIntensity, p.opacity, p.transmission, p.wireframe, p.flatShading, p.map, frame.services.assets.epoch]);
     if (matKey !== e.matKey) {
-      (mesh.material as THREE_NS.Material | undefined)?.dispose();
-      mesh.material = this.material(o, frame);
+      mesh.material = this.materials.take(matKey, () => this.material(o, frame));
+      this.materials.release(e.matKey);
       e.matKey = matKey;
     }
     mesh.castShadow = p.castShadow !== false;
@@ -391,8 +404,28 @@ export class Scene3DContent implements LayerContent {
       case 'particles3d':
         return new T.Points(new T.BufferGeometry(), new T.PointsMaterial({ size: 0.05, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
       default:
-        return new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardMaterial());
+        return new T.Mesh();
     }
+  }
+
+  private dropPresetLights(): void {
+    for (const l of this.presetLights) {
+      l.removeFromParent();
+      (l as THREE_NS.Light).dispose?.();
+    }
+    this.presetLights = [];
+  }
+
+  private remove(id: string, e: Entry): void {
+    e.object.removeFromParent();
+    this.entries.delete(id);
+    if ((e.object as THREE_NS.Mesh).isMesh) {
+      this.geometries.release(e.geoKey);
+      this.materials.release(e.matKey);
+    } else if ((e.object as THREE_NS.Light).isLight) {
+      (e.object as THREE_NS.SpotLight).target?.removeFromParent();
+      (e.object as THREE_NS.Light).dispose();
+    } else if (e.kind !== 'group') disposeObject(e.object); // what is in a group stands for itself
   }
 
   private syncPoints(e: Entry, o: EvaluatedObject3D, t: number) {
@@ -518,8 +551,8 @@ export class Scene3DContent implements LayerContent {
   }
 
   destroy(): void {
-    for (const e of this.entries.values()) disposeObject(e.object);
-    this.entries.clear();
+    for (const [id, e] of this.entries) this.remove(id, e);
+    this.dropPresetLights();
     this.texture?.destroy(true);
     this.view.destroy();
   }

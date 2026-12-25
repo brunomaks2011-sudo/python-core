@@ -234,5 +234,47 @@ export default {
         await app.studio((s) => s.run('edit.undo'));
       }
     },
+
+    'shows what is behind a 3D layer that glows or has depth of field': async (app) => {
+      await app.blank({ width: 640, height: 360 });
+      const show = (background, effects) =>
+        app.studio(
+          async (s, { background, effects }) => {
+            const id = s.actions.newScript(
+              'scene',
+              {
+                name: 'Glow',
+                live: false,
+                code: `scene.background("#3366CC");
+const space = scene.create("scene3d", { width: 640, height: 360, background: "${background}", toneMapping: "neutral", ...${JSON.stringify(effects)} });
+space.object("sphere", { radius: 0.9, material: "basic", color: "#FFFFFF" });`,
+              },
+              { open: false },
+            );
+            await s.scripts.runScene(id);
+            const frame = await s.engine.exactFrame(0);
+            const flat = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+            const g = flat.getContext('2d');
+            g.drawImage(frame, 0, 0);
+            const at = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3);
+            // a corner, right beside the ball, and the middle of the ball
+            const seen = { corner: at(4, 4), beside: at(320, 78), ball: at(320, 180) };
+            await s.actions.deleteItems([id], { made: true });
+            return seen;
+          },
+          { background, effects },
+        );
+      const GLOW = { bloomStrength: 0.9, bloomThreshold: 0.6, bloomRadius: 0.3 };
+      const plain = await show('#00000000', {});
+      nearAll(plain.corner, [0x33, 0x66, 0xcc], 1);
+      for (const [name, effects] of Object.entries({ glow: GLOW, 'depth of field': { dof: true }, both: { ...GLOW, dof: true } })) {
+        const clear = await show('#00000000', effects);
+        nearAll(clear.corner, [0x33, 0x66, 0xcc], 12);
+        assert.ok(clear.ball.every((v) => v > 200), `${name}: the ball stays white (${clear.ball})`);
+        const dark = await show('#0C0B14', effects);
+        nearAll(dark.corner, [0x0c, 0x0b, 0x14], 12);
+        if (effects.bloomStrength) for (const seen of [clear, dark]) assert.ok(seen.beside[0] > seen.corner[0] + 40, `${name}: light around the ball (${seen.beside})`);
+      }
+    },
   },
 };
