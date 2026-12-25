@@ -18,6 +18,7 @@ declare module 'gifenc' {
     first?: boolean;
   }
   export interface Encoder {
+    writeHeader(): void;
     writeFrame(index: Uint8Array, width: number, height: number, opts?: FrameOptions): void;
     finish(): void;
     bytes(): Uint8Array;

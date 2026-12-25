@@ -1,5 +1,5 @@
 /** Pictures, sound and video: one form, and the jobs it started. */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type DragEvent } from 'react';
 import { AudioLines, CircleAlert, Film, Image as ImageIcon, LoaderCircle, Play, Plus, RotateCw, Sparkles, Square, Wand2, X } from 'lucide-react';
 import { dataUrl, type ModelInfo } from '@nexus/ai';
 import type { Asset } from '@nexus/core';
@@ -8,6 +8,7 @@ import { useDoc } from '../../state/doc';
 import { useEditor } from '../../state/editor';
 import { Select, Toggle } from '../../components/fields';
 import { ui } from '../../state/ui';
+import { dragItems } from '../../services/drags';
 import { attachBlob } from '../../services/ai/images';
 import { isReady, modelInfo, useChoice, useConnect } from '../../services/ai/connect';
 import { showTab } from '../../services/ai/hub';
@@ -273,19 +274,20 @@ function Result({ asset, t, canPlace }: { asset: Asset; t: MediaTask; canPlace: 
       gone = true;
     };
   }, [asset]);
+  const drag = { draggable: true, onDragStart: (e: DragEvent) => dragItems(e, [asset.id]) };
   const place = () => {
     if (placeAsset(asset.id, t.form.preset)) ui.status(`Added ${asset.name}`);
   };
   return (
     <div className="job-asset">
-      <div className="job-media">
-        {asset.kind === 'image' && url ? <img src={url} alt={asset.name} /> : null}
+      <div className="job-media" {...(asset.kind === 'image' || (asset.kind === 'video' && !playing) ? drag : null)}>
+        {asset.kind === 'image' && url ? <img src={url} alt={asset.name} draggable={false} /> : null}
         {asset.kind === 'video' && url ? (
           playing ? (
             <video src={url} controls autoPlay loop onKeyDown={(e) => e.stopPropagation()} />
           ) : (
             <button className="job-play" onClick={() => setPlaying(true)} title="Play">
-              {asset.thumbnail ? <img src={asset.thumbnail} alt="" /> : null}
+              {asset.thumbnail ? <img src={asset.thumbnail} alt="" draggable={false} /> : null}
               <Play size={20} fill="currentColor" />
             </button>
           )
@@ -293,7 +295,7 @@ function Result({ asset, t, canPlace }: { asset: Asset; t: MediaTask; canPlace: 
         {asset.kind === 'audio' && url ? <audio src={url} controls onKeyDown={(e) => e.stopPropagation()} /> : null}
       </div>
       <div className="row">
-        <span className="ellipsis grow" title={asset.name}>
+        <span className="ellipsis grow" title={`${asset.name}. Drag it to the picture or the timeline.`} {...drag}>
           {asset.name}
         </span>
         <button className="btn small" disabled={!canPlace} onClick={place} title={asset.kind === 'image' ? 'Add it to the open composition' : 'Add it at the playhead'} data-testid="place-asset">

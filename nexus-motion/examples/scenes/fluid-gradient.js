@@ -1,5 +1,5 @@
 // title: Fluid gradient
-// about: Flowing colours from a shader, repeats without a seam
+// about: Flowing colors from a shader, repeats without a seam
 const { seconds, colorA, colorB, colorC, colorD } = controls({
   seconds: { value: 8, min: 2, max: 60, step: 1, unit: "s", label: "Loop length" },
   colorA: "#12082B",

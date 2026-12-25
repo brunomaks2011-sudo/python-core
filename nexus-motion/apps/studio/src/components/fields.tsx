@@ -237,7 +237,7 @@ export function ColorField({ value, onEdit, showHex = true }: { value: string; o
           onBlur={() => {
             const t = hex.trim();
             if (!t || t === value) return;
-            // the # may be left out; what is no colour is put back
+            // the # may be left out; what is no color is put back
             const css = [t, `#${t}`].find(isColorString);
             if (css) onEdit(normalizeColor(css), 'set');
             else setHex(value);

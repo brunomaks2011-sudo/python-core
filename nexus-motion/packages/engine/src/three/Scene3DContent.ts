@@ -3,7 +3,7 @@
  * shared ThreeHost and exposes the result as a Pixi texture so 3D composites with 2D layers,
  * effects, masks and blend modes like any other layer.
  */
-import { Sprite, Texture } from 'pixi.js';
+import { ImageSource, Sprite, Texture } from 'pixi.js';
 import type * as THREE_NS from 'three';
 import type { Font } from 'three/addons/loaders/FontLoader.js';
 import { degToRad, hash01, parseColor, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
@@ -54,8 +54,6 @@ interface Entry {
 
 export class Scene3DContent implements LayerContent {
   readonly view = new Sprite(Texture.EMPTY);
-  private canvas = document.createElement('canvas');
-  private ctx = this.canvas.getContext('2d')!;
   private texture: Texture | null = null;
   private scene: THREE_NS.Scene | null = null;
   private camera: THREE_NS.PerspectiveCamera | null = null;
@@ -66,7 +64,7 @@ export class Scene3DContent implements LayerContent {
   private size: Vec2 = [1920, 1080];
   private presetLights: THREE_NS.Object3D[] = [];
   private preset = '';
-  /** Everything that the picture on the canvas was made from. */
+  /** Everything that the picture was made from. */
   private drawn = '';
   /** Of the graphics driver, when the objects were made. */
   private restarts = 0;
@@ -171,12 +169,15 @@ export class Scene3DContent implements LayerContent {
       this.syncObject(o, t, frame);
     }
     for (const [id, e] of this.entries) if (!seen.has(id)) this.remove(id, e);
-    // hierarchy
-    for (const o of objects) {
-      const e = this.entries.get(o.id)!;
-      const parent = o.parentId ? this.entries.get(o.parentId)?.object : scene;
-      const want = parent ?? scene;
-      if (e.object.parent !== want) want.add(e.object);
+    // hierarchy. All that go elsewhere let go first, because two objects can change places
+    const places = objects.map((o) => ({ object: this.entries.get(o.id)!.object, parent: (o.parentId && this.entries.get(o.parentId)?.object) || scene }));
+    for (const { object, parent } of places) if (object.parent !== parent) scene.add(object);
+    for (const { object, parent } of places) {
+      if (object.parent === parent) continue;
+      // objects that follow each other in a circle would hang in the air: one of them stays in the scene
+      let up: THREE_NS.Object3D | null = parent;
+      while (up && up !== object) up = up.parent;
+      if (!up) parent.add(object);
     }
 
     // render
@@ -213,20 +214,25 @@ export class Scene3DContent implements LayerContent {
       dofFocus: num(p.dofFocus, 7),
       dofAperture: num(p.dofAperture, 0.004),
     });
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w;
-      this.canvas.height = h;
-      this.texture?.destroy(true);
-      this.texture = null;
-    }
-    this.ctx.clearRect(0, 0, w, h);
-    this.ctx.drawImage(out, 0, 0);
-    if (!this.texture) {
-      this.texture = Texture.from(this.canvas);
-      this.view.texture = this.texture;
-    } else this.texture.source.update();
+    this.keep(out, frame);
     this.view.scale.set(this.size[0] / w, this.size[1] / h);
     this.drawn = drawn;
+  }
+
+  /**
+   * All 3D layers are drawn on the same canvas, so the picture is copied right away, from one
+   * graphics context to the other. The page does not have to wait until it is finished.
+   */
+  private keep(picture: HTMLCanvasElement, frame: ContentFrame): void {
+    const { width, height } = picture;
+    const old = this.texture?.source;
+    if (old?.pixelWidth === width && old.pixelHeight === height) return old.update();
+    this.texture?.destroy(true);
+    const source = new ImageSource({ resource: picture as unknown as ImageBitmap, width, height });
+    source.autoGarbageCollect = false; // it cannot be copied again later
+    this.texture = new Texture({ source });
+    this.view.texture = this.texture;
+    frame.services.renderer.texture.initSource(source);
   }
 
   private material(o: EvaluatedObject3D, frame: ContentFrame): THREE_NS.Material {

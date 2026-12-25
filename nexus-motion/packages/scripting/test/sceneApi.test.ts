@@ -72,7 +72,7 @@ describe('scene API', () => {
     // a line through the middle, as only its start is given
     expect(props('points')).toMatchObject({ gradientAngle: 30, gradientFit: false, gradientStart: [-50, 10], gradientEnd: [50, -10] });
     expect(props('none').fillType).toBe('solid');
-    // every second colour of nine
+    // every second color of nine
     expect(props('many')).toMatchObject({ gradientCount: 5, fill: '#000000', fill2: '#000000', fill5: '#000000' });
     expect(logs).toEqual([expect.stringMatching(/warn:.*up to 5 colors.*9 of "many"/)]);
   });
@@ -273,6 +273,30 @@ describe('scene API', () => {
     expect(out.warnings[0]).toMatch(/revealStyle: "centre" is not an option\. Use type, fade/);
     expect(out.warnings[1]).toMatch(/no property "shininess"/);
     await expect(run(`scene.create("text").animate({ align: "top" })`)).rejects.toThrow(/align: "top" is not an option\. Use left, center, right/);
+  });
+
+  it('lets 3D objects follow others of their layer, but not in a circle', async () => {
+    const { out, logs } = await run(`
+      const space = scene.create("scene3d", { name: "Space" });
+      const arm = space.object("group", { name: "Arm" });
+      const hand = space.object("box", { name: "Hand", parent: arm });
+      const ring = space.object("torus", { name: "Ring", parent: "Hand" });
+      const told = (f) => { try { f(); return "nothing"; } catch (e) { return e.message; } };
+      const other = scene.create("scene3d").object("box", { name: "Far" });
+      console.log(told(() => arm.set({ parent: ring })), "|", told(() => arm.set({ parent: arm })), "|", told(() => arm.set({ parent: other })), "|", told(() => arm.set({ parent: "Nobody" })));
+      ring.set({ parent: null });
+      ring.set({ parent: arm.id });
+      space.object("box", { name: "Lost", parent: "Nobody" });
+    `);
+    const [arm, hand, ring, lost] = out.layers.find((l) => l.name === 'Space')!.objects!;
+    expect([arm.parentId ?? null, hand.parentId, ring.parentId, lost.parentId ?? null]).toEqual([null, arm.id, arm.id, null]);
+    expect(logs[0].split(' | ')).toEqual([
+      'Arm cannot follow Ring, because Ring already follows Arm',
+      'Arm cannot follow Arm, because an object cannot follow itself',
+      'Arm cannot follow Far, because that is not an object of Space',
+      'Arm cannot follow "Nobody", because that is not an object of Space',
+    ]);
+    expect(out.warnings).toEqual(['Lost cannot follow "Nobody", because that is not an object of Space']);
   });
 
   it('gives 3D models their file where the inspector looks for it', async () => {

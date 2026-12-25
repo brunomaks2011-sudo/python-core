@@ -51,7 +51,7 @@ describe('mergeScriptLayers', () => {
       // new layers come between them, never under a background or over the top
       run('new a b c low');
       expect(names(comp)).toBe('FRONT new a LOGO b c low BACK');
-      // the neighbour above is gone, so the one above that counts
+      // the neighbor above is gone, so the one above that counts
       run('new b c');
       expect(names(comp)).toBe('FRONT new LOGO b c BACK');
       run('x');

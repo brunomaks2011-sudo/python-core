@@ -139,6 +139,8 @@ Addresses on the internet are refused. A project must not be able to tell anothe
 
 **To take a project elsewhere,** use **File ▸ Collect Project and Media…** on the desktop, which copies everything into one folder, or **File ▸ Export Project File (.nexus)…** in the browser, which includes the media in the file (files up to 64 MB each).
 
+**Pictures and videos made in the studio,** by AI services for example, are kept by the app until the project is saved. Then the desktop app copies them into the folder `<project name> media` next to it. What no project, version or recovery copy uses is removed from the app's own storage, on the desktop after a week.
+
 **When a file is missing,** the desktop app looks for its name next to the project, in `media`, and in the folder `<project name> media`.
 
 ## Opening

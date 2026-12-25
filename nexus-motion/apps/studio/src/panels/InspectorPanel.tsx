@@ -12,6 +12,7 @@ import {
   OBJECT3D_KINDS,
   OBJECT3D_LABELS,
   blendModeLabel,
+  canParentObject,
   effectRegistry,
   findComposition,
   findLayer,
@@ -552,7 +553,7 @@ function ObjectsSection({ layer }: { layer: Layer }) {
                   <label>Parent</label>
                   <Select
                     value={o.parentId ?? ''}
-                    options={[{ value: '', label: 'Scene' }, ...objects.filter((x) => x.id !== o.id && (x.kind === 'group' || !x.kind.includes('Light'))).map((x) => ({ value: x.id, label: x.name }))]}
+                    options={[{ value: '', label: 'Scene' }, ...objects.filter((x) => !x.kind.includes('Light') && canParentObject(objects, o.id, x.id)).map((x) => ({ value: x.id, label: x.name }))]}
                     onChange={(v) => A.updateObject3D(layer.id, o.id, { parentId: v || null })}
                   />
                 </div>

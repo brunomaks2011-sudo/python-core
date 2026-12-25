@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -60,6 +60,8 @@ interface VersionEntry {
 }
 
 const MAX_RECENT = 30;
+/** Pictures and videos from AI services cost money: they stay for a week even if nothing uses them. */
+const KEEP_UNUSED = 7 * 24 * 3600 * 1000;
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);
 
@@ -287,6 +289,36 @@ export class ProjectFiles {
     if (!(await exists(path))) await writeAtomic(path, bytes);
     this.opts.access.allowMedia(path);
     return { uri: pathToFileURL(path).href, bytes: bytes.byteLength };
+  }
+
+  /**
+   * Remove media from the data folder that nothing uses: of projects that were never saved, and
+   * of those that were, because they have copies of their own. The recovery copy and versions
+   * still need theirs, and so does everything that was opened since the app started.
+   */
+  async removeStrayMedia(now = Date.now()): Promise<string[]> {
+    /** By the end of the name that store() gives: it is unique, and the same in every address. */
+    const old = new Map<string, string>();
+    for (const name of await readdir(this.mediaDir).catch(() => [] as string[])) {
+      const end = /-[0-9a-f]{12}\.\w+$/.exec(name)?.[0];
+      const path = join(this.mediaDir, name);
+      const info = end && (await stat(path).catch(() => null));
+      if (info && info.isFile() && now - info.mtimeMs > KEEP_UNUSED) old.set(end, path);
+    }
+    const look = (json: string) => {
+      for (const end of old.keys()) if (json.includes(end)) old.delete(end);
+    };
+    if (old.size) look(await readFile(this.recoveryPath, 'utf8').catch(() => ''));
+    const versions = join(this.opts.dataDir, 'versions');
+    for (const dir of old.size ? await readdir(versions).catch(() => [] as string[]) : []) {
+      for (const file of await readdir(join(versions, dir)).catch(() => [] as string[])) {
+        // a version that cannot be read could need any of them
+        if (file.endsWith('.gz')) look((await unzip(await readFile(join(versions, dir, file)))).toString('utf8'));
+      }
+    }
+    const removed = [...old.values()].filter((path) => !this.opts.access.mayShow(path));
+    await Promise.all(removed.map((path) => rm(path, { force: true })));
+    return removed;
   }
 
   /** Media of a project the app stored itself (absolute references). */

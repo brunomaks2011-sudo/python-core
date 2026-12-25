@@ -1,5 +1,6 @@
 /** Messages between the host (UI thread) and the sandbox worker. */
 import type { Composition, Project, PropValue, Script, ScriptControl } from '@nexus/core';
+import type { ProjectChanges } from './changes';
 import type { ActivePlugin, CommandKind, PluginSource } from './plugins';
 import type { ScriptDiagnostic } from './sandbox/compile';
 import type { CompExpressionResult } from './sandbox/expressions';
@@ -27,7 +28,7 @@ export type WorkerRequest =
   | { id: number; type: 'declarative'; project: Project; compId: string; code: string }
   | { id: number; type: 'check'; code: string; language: Script['language']; name: string }
   /** `plugins` is left out when they are the ones sent before. */
-  | { id: number; type: 'setProject'; project: Project; version: number; plugins?: ActivePlugin[] }
+  | { id: number; type: 'setProject'; changes: ProjectChanges; version: number; plugins?: ActivePlugin[] }
   | { id: number; type: 'evaluate'; version: number; requests: Array<{ compId: string; time: number }>; skip?: string[]; only?: string[] }
   /** Without `on`, only the syntax. */
   | { id: number; type: 'checkExpression'; code: string; on?: { project: Project; compId: string; layerId: string; path: string; times: number[]; plugins?: ActivePlugin[] } };

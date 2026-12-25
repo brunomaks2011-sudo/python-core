@@ -150,7 +150,7 @@ export default {
       await place(app, asset);
       for (const [t, rgb] of [[20, [0, 0, 255]], [2, [255, 0, 0]], [12.5, [0, 255, 0]], [23.5, [0, 0, 255]]]) {
         await app.time(t);
-        nearAll((await middle(app)).slice(0, 3), rgb, 24, `colour at ${t} s`);
+        nearAll((await middle(app)).slice(0, 3), rgb, 24, `color at ${t} s`);
       }
     },
 

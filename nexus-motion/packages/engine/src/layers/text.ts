@@ -58,6 +58,7 @@ interface Piece {
 
 export class TextContent implements LayerContent {
   readonly view = new Container();
+  flat = false;
   private rows: Container[] = [];
   private masks: Graphics[] = [];
   private placed: Placed[] = [];
@@ -177,7 +178,7 @@ export class TextContent implements LayerContent {
   }
 
   private showLines(shown: string[], viewRes: number): void {
-    const { lines, lineHeight, baseline, pen, em } = this.layout!;
+    const { lines, lineHeight, baseline, pen, box, em } = this.layout!;
     const key = `lines|${this.epoch}|${viewRes}`;
     if (key !== this.builtKey) {
       this.builtKey = key;
@@ -209,6 +210,7 @@ export class TextContent implements LayerContent {
         return pieces;
       });
     }
+    this.flat = this.pieces.every((pieces) => pieces.length < 2) && (lines.length < 2 || lineHeight >= box + (pen.stroke?.width ?? 0));
     this.pieces.forEach((pieces, i) => {
       const line = shown[i] ?? '';
       for (const { text, at, show } of pieces) show(line.slice(at, at + text.length));
@@ -254,6 +256,7 @@ export class TextContent implements LayerContent {
         });
       }
     }
+    this.flat = false;
     const n = this.placed.length;
     const overlap = num(p.revealOverlap, 0.6);
     const amount = num(p.revealAmount, 1);

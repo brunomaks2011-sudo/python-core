@@ -8,7 +8,7 @@ import { useEditor } from '../state/editor';
 import { ui } from '../state/ui';
 import { platform } from '../platform';
 import { cancelRender, chooseOutput, probeCapabilities, removeJob, renderJob, renderQueue, resetJob, updateJob, useRender } from '../services/render';
-import { formatBytes } from './ProjectPanel';
+import { formatBytes } from '../services/format';
 
 function fmtTime(s: number) {
   if (!Number.isFinite(s) || s <= 0) return '–';

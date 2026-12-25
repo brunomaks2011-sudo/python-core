@@ -68,30 +68,31 @@ export interface ExpressionSite {
   code: string;
 }
 
-/** Every enabled expression in a composition. */
-export function expressionSites(comp: Composition): ExpressionSite[] {
+/** Every enabled expression of a layer. */
+export function layerExpressions(l: Layer): ExpressionSite[] {
   const out: ExpressionSite[] = [];
-  for (const l of comp.layers) {
-    const add = (path: string, p: AnimProp | undefined | null) => {
-      if (p && hasExpression(p)) out.push({ layerId: l.id, path, code: p.expression! });
-    };
-    // separated position replaces the combined track (and vice versa)
-    for (const [k, p] of Object.entries(l.transform)) {
-      if (l.separatePosition ? k === 'position' : k === 'positionX' || k === 'positionY') continue;
-      add(`transform.${k}`, p);
-    }
-    for (const [k, p] of Object.entries(l.props)) add(`props.${k}`, p);
-    for (const e of l.effects) for (const [k, p] of Object.entries(e.params)) add(`effects.${e.id}.${k}`, p);
-    for (const m of l.masks) {
-      add(`masks.${m.id}.path`, m.path);
-      add(`masks.${m.id}.feather`, m.feather);
-      add(`masks.${m.id}.opacity`, m.opacity);
-    }
-    for (const o of l.objects ?? []) for (const [k, p] of Object.entries(o.props)) add(`objects.${o.id}.${k}`, p);
-    if (l.timeRemap?.enabled) add('timeRemap', l.timeRemap);
+  const add = (path: string, p: AnimProp | undefined | null) => {
+    if (p && hasExpression(p)) out.push({ layerId: l.id, path, code: p.expression! });
+  };
+  // separated position replaces the combined track (and vice versa)
+  for (const [k, p] of Object.entries(l.transform)) {
+    if (l.separatePosition ? k === 'position' : k === 'positionX' || k === 'positionY') continue;
+    add(`transform.${k}`, p);
   }
+  for (const [k, p] of Object.entries(l.props)) add(`props.${k}`, p);
+  for (const e of l.effects) for (const [k, p] of Object.entries(e.params)) add(`effects.${e.id}.${k}`, p);
+  for (const m of l.masks) {
+    add(`masks.${m.id}.path`, m.path);
+    add(`masks.${m.id}.feather`, m.feather);
+    add(`masks.${m.id}.opacity`, m.opacity);
+  }
+  for (const o of l.objects ?? []) for (const [k, p] of Object.entries(o.props)) add(`objects.${o.id}.${k}`, p);
+  if (l.timeRemap?.enabled) add('timeRemap', l.timeRemap);
   return out;
 }
+
+/** Every enabled expression in a composition. */
+export const expressionSites = (comp: Composition): ExpressionSite[] => comp.layers.flatMap(layerExpressions);
 
 class PosterizeSignal {
   constructor(readonly fps: number) {}

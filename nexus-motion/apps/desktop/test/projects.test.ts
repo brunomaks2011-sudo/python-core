@@ -1,5 +1,5 @@
 import { createAsset, createProject, parseProject, serializeProject, type Project } from '@nexus/core';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -207,6 +207,60 @@ describe('media', () => {
     expect(await files.collect(json)).toMatchObject({ name: join(docs, 'Demo 2') });
     answer = null;
     expect(await files.collect(json)).toBeNull();
+  });
+});
+
+describe('media that nothing uses', () => {
+  const DAY = 24 * 3600 * 1000;
+
+  it('is removed after a week, but not what a version, the recovery copy or this session needs', async () => {
+    const first = start();
+    const keep = async (name: string, days: number) => {
+      const path = fileURLToPath((await first.files.store(name, bytes(...Buffer.from(name)))).uri);
+      const then = new Date(Date.now() - days * DAY);
+      await utimes(path, then, then);
+      return path;
+    };
+    const stray = await keep('stray.png', 8);
+    const fresh = await keep('fresh.png', 6);
+    const versioned = await keep('a (1) ä.png', 90);
+    const recovered = await keep('recovered.png', 90);
+    const shown = await keep('shown.png', 90);
+    const saved = await keep('saved.png', 90);
+    const foreign = join(root, 'data', 'media', 'by-hand.png');
+    await writeFile(foreign, 'not from the app');
+    await utimes(foreign, new Date(0), new Date(0));
+    await first.files.saveVersion({ projectId: 'p1', json: projectWith(versioned), label: 'Autosave' });
+    await first.files.writeRecovery({ json: projectWith(recovered), id: null, path: null });
+    answer = join(docs, 'film.nexus');
+    await first.files.save({ json: projectWith(saved), path: null, name: 'film' });
+    // all of them were made since this app was started
+    expect(await first.files.removeStrayMedia()).toEqual([]);
+
+    const next = start();
+    next.access.allowMedia(shown);
+    expect((await next.files.removeStrayMedia()).sort()).toEqual([saved, stray].sort());
+    expect((await readdir(join(root, 'data', 'media'))).sort()).toEqual([foreign, fresh, recovered, shown, versioned].map((p) => basename(p)).sort());
+    // the saved project has a copy of its own
+    const opened = (await next.files.load(answer))!;
+    expect(opened.missing).toEqual([]);
+    expect(await readFile(pathsIn(opened.json)[0], 'utf8')).toBe('saved.png');
+  });
+
+  it('stays when a version cannot be read', async () => {
+    const first = start();
+    const path = fileURLToPath((await first.files.store('old.png', PNG)).uri);
+    await utimes(path, new Date(0), new Date(0));
+    await first.files.saveVersion({ projectId: 'p1', json: projectWith(path), label: 'Autosave' });
+    const [dir] = await readdir(join(root, 'data', 'versions'));
+    const [file] = (await readdir(join(root, 'data', 'versions', dir))).filter((f) => f.endsWith('.gz'));
+    await writeFile(join(root, 'data', 'versions', dir, file), 'damaged');
+    await expect(start().files.removeStrayMedia()).rejects.toThrow();
+    expect(await readFile(path)).toEqual(Buffer.from(PNG));
+  });
+
+  it('is no problem without any', async () => {
+    expect(await start('empty').files.removeStrayMedia()).toEqual([]);
   });
 });
 

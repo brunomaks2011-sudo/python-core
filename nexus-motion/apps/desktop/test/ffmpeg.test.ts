@@ -10,7 +10,7 @@ const base: Omit<EncodeJob, 'output'> = { width: 64, height: 32, fps: 30, contai
 const args = (j: Partial<EncodeJob>, audio: string | null = null) => encodeArgs({ ...base, ...j }, audio, '/out/file.part').join(' ');
 
 describe('arguments', () => {
-  it('describe the raw frames and the colours', () => {
+  it('describe the raw frames and the colors', () => {
     const a = args({});
     expect(a).toContain('-f rawvideo -pixel_format rgba -video_size 64x32 -framerate 30 -i pipe:0');
     expect(a).toContain('-c:v libx264 -preset medium -crf 18');
@@ -86,7 +86,7 @@ describe.runIf(hasFfmpeg)('encoding', () => {
     expect(v).toMatchObject({ codec_name: 'h264', width: 64, height: 32, nb_read_frames: '12', r_frame_rate: '30000/1001', pix_fmt: 'yuv420p', color_space: 'bt709', color_range: 'tv' });
     expect(a.codec_name).toBe('aac');
     expect(await readdir(dir)).toEqual(['a b.mp4']);
-    // the colour survives the conversion
+    // the color survives the conversion
     const px = execFileSync('ffmpeg', ['-v', 'error', '-i', output, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     expect(Math.abs(px[0] - 255) + px[1] + px[2]).toBeLessThan(12);
   });

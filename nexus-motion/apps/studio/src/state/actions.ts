@@ -8,6 +8,7 @@ import {
   Mat,
   OBJECT3D_LABELS,
   canParent,
+  canParentObject,
   cloneLayers,
   cloneValue,
   createComposition,
@@ -98,10 +99,16 @@ const live = () => ({ expressions: engineHost.expressions.resolver });
 function eachLayer(p: D, ids: string[], fn: (l: Layer, comp: Composition) => void, compId?: string) {
   const comp = compOf(p, compId);
   if (!comp) return;
+  const byId = ids.length > 1 ? new Map(comp.layers.map((l) => [l.id, l])) : null;
   for (const id of ids) {
-    const l = findLayer(comp, id);
+    const l = byId ? byId.get(id) : findLayer(comp, id);
     if (l) fn(l, comp);
   }
+}
+
+/** A change of the same kind to several layers, as one undo step. */
+export function editLayers(label: string, ids: string[], opts: { merge?: string }, change: (l: Layer) => void): void {
+  doc.apply(label, (p) => eachLayer(p, ids, change), opts);
 }
 
 /** Keyframe selection key helpers. */
@@ -323,18 +330,24 @@ export function duplicateLayers(ids = useEditor.getState().selection.layers): vo
   const created: string[] = [];
   doc.apply('Duplicate', (p) => {
     const c = compOf(p);
-    if (c) created.push(...coreDuplicateLayers(c, ids, (l) => nextName(c, l.name)).map((l) => l.id));
+    if (!c) return;
+    const free = freeNames(c);
+    created.push(...coreDuplicateLayers(c, ids, (l) => free(l.name)).map((l) => l.id));
   });
   editor.selectLayers(created);
 }
 
-/** `name` with the next free number: a copy of "Box" is "Box 2". */
-function nextName(comp: Composition, name: string, first = 2): string {
-  const base = name.replace(/\s+\d+$/, '');
-  let n = first;
-  const names = new Set(comp.layers.map((l) => l.name));
-  while (names.has(`${base} ${n}`)) n++;
-  return `${base} ${n}`;
+/** Gives out names with the next free number: a copy of "Box" is "Box 2", the next one "Box 3". */
+function freeNames(comp: Composition): (name: string, first?: number) => string {
+  const taken = new Set(comp.layers.map((l) => l.name));
+  const next = new Map<string, number>();
+  return (name, first = 2) => {
+    const base = name.replace(/\s+\d+$/, '');
+    let n = next.get(base) ?? first;
+    while (taken.has(`${base} ${n}`)) n++;
+    next.set(base, n + 1);
+    return `${base} ${n}`;
+  };
 }
 
 export type LayerFieldPatch = Partial<Pick<Layer, 'name' | 'visible' | 'solo' | 'locked' | 'shy' | 'muted' | 'label' | 'blendMode' | 'motionBlur' | 'notes' | 'collapsed'>>;
@@ -439,7 +452,7 @@ export function groupLayers(ids = useEditor.getState().selection.layers): string
   let id: string | null = null;
   doc.apply('Group layers', (p) => {
     const c = compOf(p);
-    if (c) id = coreGroupLayers(c, ids, { name: nextName(c, 'Group', 1), pivot }, editor.time(), live())?.id ?? null;
+    if (c) id = coreGroupLayers(c, ids, { name: freeNames(c)('Group', 1), pivot }, editor.time(), live())?.id ?? null;
   });
   if (!id) return null;
   editor.selectLayers([id]);
@@ -986,7 +999,8 @@ export function updateObject3D(layerId: string, objectId: string, patch: { name?
   doc.apply('Edit 3D object', (p) =>
     eachLayer(p, [layerId], (l) => {
       const o = l.objects?.find((x) => x.id === objectId);
-      if (o) Object.assign(o, patch);
+      if (!o || (patch.parentId && !canParentObject(l.objects!, objectId, patch.parentId))) return;
+      Object.assign(o, patch);
       markScriptOverride(l, 'layer.objects');
     }),
   );

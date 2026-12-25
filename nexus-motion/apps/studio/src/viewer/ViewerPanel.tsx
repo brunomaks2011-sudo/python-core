@@ -826,7 +826,7 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
         </g>,
       );
     }
-    // anchor point: only a mark unless the anchor tool is active, so dragging a layer by its centre moves it
+    // anchor point: only a mark unless the anchor tool is active, so dragging a layer by its center moves it
     const a = toScreen(g.anchor as Vec2);
     const grabAnchor = tool === 'anchor' && !layer.locked && selectedLayers.length === 1;
     els.push(

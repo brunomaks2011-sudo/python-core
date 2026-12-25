@@ -92,7 +92,7 @@ const KNOWN_TYPES = ['shape', 'text', 'solid', 'image', 'video', 'audio', 'null'
 export function layerReference(): string {
   const extra = layerTypeRegistry.all().filter((t) => !KNOWN_TYPES.includes(t.type));
   return `Shapes: circle, ellipse, rect, square, polygon, star, path, line. All of them take these properties:
-- shorthand: radius (circle radius, rect corner radius, polygon/star outer radius), width, height, sides, color or fill, stroke: "#color" or {color, width, dash, gap}, gradient: ["#a", "#b", …] or {type: "linear"|"radial", colors: [2 to 5 colors, evenly spread], angle: degrees} which fits the shape (start: [x,y], end: [x,y] in pixels from the middle place it by hand). gradient also works on text, images and groups. Animate gradientAngle, or gradientOffset from 0 to 2 for colours that travel in a seamless loop, points: [[x,y], ...] with closed: true|false for freeform path/line (coordinates relative to the layer centre), d: "SVG path data" (one subpath)
+- shorthand: radius (circle radius, rect corner radius, polygon/star outer radius), width, height, sides, color or fill, stroke: "#color" or {color, width, dash, gap}, gradient: ["#a", "#b", …] or {type: "linear"|"radial", colors: [2 to 5 colors, evenly spread], angle: degrees} which fits the shape (start: [x,y], end: [x,y] in pixels from the middle place it by hand). gradient also works on text, images and groups. Animate gradientAngle, or gradientOffset from 0 to 2 for colors that travel in a seamless loop, points: [[x,y], ...] with closed: true|false for freeform path/line (coordinates relative to the layer center), d: "SVG path data" (one subpath)
 - full property names: ${layerProps('shape', ['shape'])}
 - trimStart/trimEnd (0..1) draw a stroke on; repeatCount, repeatOffset, repeatRotation, repeatScale make radial or linear arrays inside one layer.
 text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. Text can be measured only by estimate: a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one; set fitWidth to the available width and longer text shrinks to it. Text animates by letters, words or lines within one layer: choose revealStyle ("type" is a typewriter), revealMode and revealOrder, then animate reveal from 0 to 1 with easing "linear" (every part eases by itself; 0.8 to 1.5 s suits a headline), and back to 0 to let it leave. revealClip with "rise" or "drop" hides the letters behind the edge of their line, the classic title look. One text layer per piece is only needed when pieces go to different places.
@@ -115,8 +115,8 @@ export function generatorReference(): string {
 }
 
 export const SHADER_REFERENCE = `GLSL ES 3.00 (WebGL2). Leave out #version, precision and the output declaration.
-Layer or background shader: void mainImage(out vec4 fragColor, in vec2 fragCoord), Shadertoy style: fragCoord in pixels, origin bottom-left, with iTime, iResolution, iFrame. Output straight colour with alpha.
-Effect on a layer: vec4 effect(vec2 uv), uv 0..1 with the origin at the top left; read the layer with sampleTexture(uv), which returns premultiplied colour. Return premultiplied colour and keep alpha sensible (transparent stays transparent unless the effect needs otherwise).
+Layer or background shader: void mainImage(out vec4 fragColor, in vec2 fragCoord), Shadertoy style: fragCoord in pixels, origin bottom-left, with iTime, iResolution, iFrame. Output straight color with alpha.
+Effect on a layer: vec4 effect(vec2 uv), uv 0..1 with the origin at the top left; read the layer with sampleTexture(uv), which returns premultiplied color. Return premultiplied color and keep alpha sensible (transparent stays transparent unless the effect needs otherwise).
 Built-in uniforms, already declared: uTime (seconds), uResolution (size of the layer in px), uProgress (0..1 through the layer), iTime, iResolution, iFrame.
 Built-in functions, already defined: float nxHash12(vec2), vec2 nxHash22(vec2) (0..1), float nxValueNoise(vec2) (0..1), float nxSimplex(vec3) (-1..1), float nxFbm(vec3 p, int octaves) (about -1..1).
 Declare your own uniforms with an annotation; each becomes a property people can edit, keyframe and link:
@@ -125,7 +125,7 @@ uniform vec3 uColorA; // @param label="Color A" type=color default=#00E5FF
 uniform float uAngle; // @param type=angle default=45
 uniform vec2 uCenter; // @param default=0.5,0.5
 uniform int uMode; // @param label="Mode" options="Soft,Hard" default=0   → a menu, the shader gets the position in the list
-Uniforms can be float, int, bool, vec2, vec3 (vec4 for colour with alpha). No textures, no buffers, no multi-pass. Loops need constant bounds.`;
+Uniforms can be float, int, bool, vec2, vec3 (vec4 for color with alpha). No textures, no buffers, no multi-pass. Loops need constant bounds.`;
 
 const CONTROLS = `const { title, accent, dots, look } = controls({ title: "Hello", accent: "#00E5FF", dots: { value: 12, min: 3, max: 60, step: 1, label: "Number of dots" }, look: { options: ["soft", "hard"] } }) declares values that the user can change in the inspector without touching the code, and returns what they are now. Give the value itself, or {value, min, max, step, unit, label, options, type: "text" (several lines) | "angle" | "percent" | "font", group}. Call it once, at the top.`;
 
@@ -140,15 +140,15 @@ const HANDLE = `A layer handle has:
 - expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"). scale is a multiplier, opacity 0..1.
 - effect(type, params) → handle with animate, key, keys, set, expression
 - x, y, z, position, anchor, scale, rotation, opacity (read or assign) and get(prop, time?). Everything else is changed with set(); assigning another property is an error.
-- mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's centre
+- mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's center
 - matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), trim(start, end)
-- parent(layer): follow it from now on without moving. With parent: layer in create(), x and y are relative to the parent's centre (default 0, 0). Position, rotation and scale are inherited, opacity is not.
+- parent(layer): follow it from now on without moving. With parent: layer in create(), x and y are relative to the parent's center (default 0, 0). Position, rotation and scale are inherited, opacity is not.
 - object(kind, props) on scene3d layers → handle with animate, key, keys, set, expression`;
 
 const EASING = () => `Easings: ${listEasingNames().join(', ')}; also "cubic-bezier(x1,y1,x2,y2)", "steps(n)", "spring(stiffness, damping, mass)" or a function of t.`;
 
 const CONVENTIONS = `Conventions
-- Positions are composition pixels, origin top left. x, y is the centre of a layer (text: see align). Rotation in degrees clockwise. scale 1 = 100% (number or [x, y]). opacity 0..1. Colours "#RRGGBB" or "#RRGGBBAA".
+- Positions are composition pixels, origin top left. x, y is the center of a layer (text: see align). Rotation in degrees clockwise. scale 1 = 100% (number or [x, y]). opacity 0..1. Colors "#RRGGBB" or "#RRGGBBAA".
 - Times are seconds in the composition. "delay" in animate() is the absolute start time, not relative to anything. "repeat" is the number of extra plays.
 - Later layers are drawn on top of earlier ones.
 - Every layer takes: name, x, y, z, scale, rotation, opacity, start, end, duration, parent, group, blendMode, motionBlur, matte.
@@ -172,7 +172,7 @@ ${layerReference()}
 3D objects for scene3d (units are metres-like, camera looks at the origin; y is up)
 ${objectReference()}
 
-Effects (animate their numbers and colours too; repeatEdges: true keeps the frame closed when the effect moves or blurs a picture that fills it)
+Effects (animate their numbers and colors too; repeatEdges: true keeps the frame closed when the effect moves or blurs a picture that fills it)
 ${effectReference()}
 
 Blend modes: ${BLEND_MODES.join(', ')}
@@ -212,7 +212,7 @@ export const PLUGIN_REFERENCE = `export default definePlugin({
 /** Per-property expressions. */
 export const EXPRESSION_REFERENCE = `An expression is JavaScript evaluated for one property on every frame; its last value is the result. The API follows After Effects: time, value, index, inPoint, outPoint, fps, frame, thisLayer, thisComp, thisProperty, thisComp.layer("Name").position (or rotation, scale, opacity, effect("Glow")("outerStrength"), props.fontSize), parent, wiggle(freq, amp, octaves), loopOut("cycle"|"pingpong"|"offset"|"continue"), loopIn(...), valueAtTime(t), key(n), nearestKey(t), numKeys, velocity, linear / ease / easeIn / easeOut(t, tMin, tMax, v1, v2), clamp, lerp, random, seedRandom(seed, timeless), noise(x or [x,y,z]), posterizeTime(fps), lookAt, length, normalize, add, sub, mul, div, degreesToRadians, timeToFrames, hslToRgb, hexToRgb, layer.toComp(point).
 Sound of the first layer with sound, or of audio("file or layer name"): audio().level("all"|"bass"|"mid"|"treble"|0..1 for low to high tones, time, fallSeconds) from 0 to 1, audio().pulse(fadeSeconds) is 1 on every beat and fades, audio().beat() counts the beats with their fraction, audio().beats are their times.
-Differences from After Effects: scale is a multiplier ([1, 1] = 100%), opacity is 0..1, colours are [r, g, b, a] in 0..1. Expressions must be fast and depend only on time and other properties.`;
+Differences from After Effects: scale is a multiplier ([1, 1] = 100%), opacity is 0..1, colors are [r, g, b, a] in 0..1. Expressions must be fast and depend only on time and other properties.`;
 
 /** The macro API (edits what is already in the project). */
 export function macroReference(): string {

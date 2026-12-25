@@ -1,10 +1,10 @@
 /**
  * Effects that the built-in set does not have.
  *
- * An effect is a shader with `vec4 effect(vec2 uv)`: the colour of one pixel. A few things
+ * An effect is a shader with `vec4 effect(vec2 uv)`: the color of one pixel. A few things
  * to know when you write one:
  *  - uv runs from 0 to 1 across the layer, wherever the layer is and however it is turned.
- *  - Colours are premultiplied. Multiply what you add by its alpha.
+ *  - Colors are premultiplied. Multiply what you add by its alpha.
  *  - uv * uResolution counts in pixels of the layer, and nxPx(vec2(10.0, 0.0)) is a step of
  *    ten of them. Both are the same at every preview quality.
  *  - Uniforms with an @param comment are the settings. All of them can be animated.
@@ -57,7 +57,7 @@ vec4 effect(vec2 uv) {
   vec2 unit = nxPx(vec2(uSize / float(R)));
   vec4 color = vec4(0.0);
   float total = 0.0;
-  // of the four squares around the pixel, the most even ones give the colour
+  // of the four squares around the pixel, the most even ones give the color
   for (int s = 0; s < 4; s++) {
     vec2 side = vec2(s == 0 || s == 2 ? -1.0 : 1.0, s < 2 ? -1.0 : 1.0);
     vec4 sum = vec4(0.0);

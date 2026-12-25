@@ -1,11 +1,27 @@
 /** Console: script logs, runtime errors (click to jump to the line), engine and AI messages. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, Search, AlertTriangle, XCircle, Info } from 'lucide-react';
-import { ui, useUI, type ConsoleLevel } from '../state/ui';
+import { ui, useUI, type ConsoleEntry, type ConsoleLevel } from '../state/ui';
 import { expressionTab, showLine, tabInfo, tabProblem } from '../services/codeTabs';
+import { clock } from '../services/format';
 import { doc } from '../state/doc';
 
 const LEVELS: ConsoleLevel[] = ['log', 'info', 'warn', 'error', 'debug'];
+
+/** A line stays as it is while more come after it. */
+const Line = memo(function Line({ entry: e }: { entry: ConsoleEntry }) {
+  return (
+    <div className={`console-line ${e.level}${e.scriptId ? ' link' : ''}`} onClick={() => e.scriptId && showLine(e.scriptId, e.line, e.column)} title={e.scriptId ? 'Show in the code panel' : undefined}>
+      {e.level === 'error' ? <XCircle size={12} /> : e.level === 'warn' ? <AlertTriangle size={12} /> : e.level === 'info' ? <Info size={12} /> : <span style={{ width: 12 }} />}
+      <span className="faint mono">{clock(e.time)}</span>
+      <span className="src">{e.source}</span>
+      <span className="txt">
+        {e.text}
+        {e.line ? <span className="faint"> (line {e.line})</span> : null}
+      </span>
+    </div>
+  );
+});
 
 export function ConsolePanel() {
   const entries = useUI((s) => s.console);
@@ -71,20 +87,7 @@ export function ConsolePanel() {
         data-testid="console"
       >
         {shown.map((e) => (
-          <div
-            key={e.id}
-            className={`console-line ${e.level}${e.scriptId ? ' link' : ''}`}
-            onClick={() => e.scriptId && showLine(e.scriptId, e.line, e.column)}
-            title={e.scriptId ? 'Show in the code panel' : undefined}
-          >
-            {e.level === 'error' ? <XCircle size={12} /> : e.level === 'warn' ? <AlertTriangle size={12} /> : e.level === 'info' ? <Info size={12} /> : <span style={{ width: 12 }} />}
-            <span className="faint mono">{new Date(e.time).toLocaleTimeString([], { hour12: false })}</span>
-            <span className="src">{e.source}</span>
-            <span className="txt">
-              {e.text}
-              {e.line ? <span className="faint"> (line {e.line})</span> : null}
-            </span>
-          </div>
+          <Line key={e.id} entry={e} />
         ))}
         {!shown.length ? <div className="empty">No output. console.log() in scripts and expressions appears here.</div> : null}
       </div>

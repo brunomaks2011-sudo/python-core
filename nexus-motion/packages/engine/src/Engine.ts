@@ -86,6 +86,7 @@ export class Engine {
         return self.exporting;
       },
       offline: !!opts.offline,
+      still: new WeakMap(),
       // a render that takes a while keeps the effects it began with, whatever happens to plugins
       effects: opts.offline ? { ...EFFECT_IMPLS } : EFFECT_IMPLS,
     };
@@ -140,6 +141,7 @@ export class Engine {
     if (!lost) this.invalidate();
   }
 
+  /** The project must not be changed in place afterwards: an edited one is a new object, in which only what was edited is new. */
   setProject(project: Project): void {
     this.project = project;
     this.assets.setProject(project);
@@ -250,6 +252,20 @@ export class Engine {
     } finally {
       this.exporting = false;
     }
+  }
+
+  /**
+   * The graphics driver answers. Browsers tell about a crash (`lost`) a moment later than it
+   * happens, and until then pictures that are read from the canvas are simply empty. If this
+   * is true after a picture was read, the picture is good.
+   */
+  alive(): boolean {
+    if (this.lost) return false;
+    const gl = (this.renderer as Partial<WebGLRenderer>).gl;
+    if (!gl) return true;
+    // the driver itself has to answer this; if it is gone, one of these two comes back
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    return status !== 0 && status !== gl.FRAMEBUFFER_UNSUPPORTED;
   }
 
   /** Resolves when the GPU has finished the frame. Needs `preserveDrawingBuffer`: the canvas must outlive this task. */

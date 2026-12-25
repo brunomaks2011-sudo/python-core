@@ -14,6 +14,7 @@ import { openHub } from '../services/ai/hub';
 import { pickImage } from '../services/ai/media';
 import { pickAndImport, replaceMedia } from '../services/assets';
 import { dragItems, dragKind, dropped, importDropped, take } from '../services/drags';
+import { formatBytes, formatDuration } from '../services/format';
 import { layout } from '../services/layout';
 import { installPlugin, newPlugin } from '../services/pluginTools';
 import { deleteItems, newFolder, removeUnusedFiles } from '../services/projectItems';
@@ -24,21 +25,6 @@ import { ASSET_ICONS, SCRIPT_ICONS } from '../components/icons';
 import { Section, useOpen } from '../components/fields';
 
 const KIND_LABEL: Record<AssetKind, string> = { image: 'Images', video: 'Video', audio: 'Audio', model: '3D Models', font: 'Fonts', other: 'Other' };
-
-export function formatDuration(s: number | undefined): string {
-  if (s == null || !Number.isFinite(s)) return '';
-  const m = Math.floor(s / 60);
-  const sec = s - m * 60;
-  return m ? `${m}:${sec.toFixed(0).padStart(2, '0')}` : `${sec.toFixed(sec < 10 ? 2 : 1)}s`;
-}
-
-export function formatBytes(n: number | undefined): string {
-  if (!n) return '';
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
-}
 
 interface View {
   select: (id: string, e: React.MouseEvent) => void;

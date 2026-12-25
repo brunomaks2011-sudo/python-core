@@ -39,7 +39,7 @@ describe('collectAudioClips', () => {
     expect(clip.end).toBeCloseTo(5);
   });
 
-  it('honours mute and solo', () => {
+  it('honors mute and solo', () => {
     const { project, main, tone } = setup();
     const a = createLayer('audio', main, { source: { assetId: tone.id } });
     const b = createLayer('audio', main, { source: { assetId: tone.id } });

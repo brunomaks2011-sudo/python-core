@@ -115,7 +115,7 @@ export function drumsWav({ bpm = 120, beats = 16, offset = 0.25, tail = 0 } = {}
   });
 }
 
-/** A PNG of one colour. */
+/** A PNG of one color. */
 export function png(w, h, [r, g, b]) {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;

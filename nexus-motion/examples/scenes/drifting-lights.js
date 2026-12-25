@@ -15,7 +15,7 @@ scene.background(background);
 const { width: W, height: H } = scene;
 const u = Math.min(W, H) / 1080;
 
-// two slow clouds of colour, drawn by a small shader
+// two slow clouds of color, drawn by a small shader
 scene.create("shader", {
   name: "Clouds",
   code: `

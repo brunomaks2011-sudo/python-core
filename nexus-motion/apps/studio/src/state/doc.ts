@@ -7,11 +7,8 @@
  * immutable (immer), so history entries share structure and cost little memory.
  */
 import { create } from 'zustand';
-import { produce, setAutoFreeze, type Draft } from 'immer';
+import { produce, type Draft } from 'immer';
 import { createProject, type AIProjectConfig, type Asset, type Project } from '@nexus/core';
-
-// Projects are large; freezing every produced tree costs more than it protects.
-setAutoFreeze(false);
 
 export interface HistoryEntry {
   project: Project;

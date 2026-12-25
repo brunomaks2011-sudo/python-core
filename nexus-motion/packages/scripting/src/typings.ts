@@ -344,7 +344,7 @@ declare class LayerHandle {
   z: number;
   get position(): [number, number];
   set position(value: Vec2Like);
-  /** The point the layer turns and scales around, from its centre. */
+  /** The point the layer turns and scales around, from its center. */
   get anchor(): [number, number];
   set anchor(value: Vec2Like);
   rotation: number;
@@ -363,7 +363,7 @@ declare class LayerHandle {
   /** Attach an expression (evaluated every frame), e.g. expression("rotation", "time * 90"). */
   expression(prop: string, code: string): this;
   effect<T extends EffectType>(type: T, params?: EffectParamsMap[T] & { name?: string; enabled?: boolean }): EffectHandle;
-  /** Show only a part of the layer. x and y are relative to its centre; on a group they are composition coordinates and default to the middle of its members. */
+  /** Show only a part of the layer. x and y are relative to its center; on a group they are composition coordinates and default to the middle of its members. */
   mask(spec: { rect?: Vec2Like; ellipse?: Vec2Like; circle?: number; points?: readonly PointLike[]; d?: string; path?: PathValue; x?: number; y?: number; radius?: number; mode?: "add" | "subtract" | "intersect" | "none"; inverted?: boolean; feather?: number; opacity?: number; name?: string }): this;
   matte(source: LayerHandle | string, mode?: MatteMode): this;
   /** Follow another layer from now on without moving; null lets go. Its opacity is not inherited. */

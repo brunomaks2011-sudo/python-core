@@ -426,22 +426,13 @@ export function nudge(dx: number, dy: number): void {
   if (!comp || !ids.length) return;
   const t = editor.time();
   const ev = new CompositionEvaluator(null, comp);
-  doc.apply(
-    'Nudge',
-    (p) => {
-      const c = p.compositions.find((x) => x.id === comp.id) as Composition | undefined;
-      if (!c) return;
-      for (const id of ids) {
-        const l = c.layers.find((x) => x.id === id);
-        const orig = findLayer(comp, id);
-        if (!l || !orig || l.locked) continue;
-        const pos = ev.transform(orig, t).position;
-        if (l.separatePosition) {
-          setLayerProp(l, 'transform.positionX', pos[0] + dx, t);
-          setLayerProp(l, 'transform.positionY', pos[1] + dy, t);
-        } else setLayerProp(l, 'transform.position', [pos[0] + dx, pos[1] + dy], t);
-      }
-    },
-    { merge: 'nudge' },
-  );
+  A.editLayers('Nudge', ids, { merge: 'nudge' }, (l) => {
+    const orig = findLayer(comp, l.id);
+    if (!orig || l.locked) return;
+    const pos = ev.transform(orig, t).position;
+    if (l.separatePosition) {
+      setLayerProp(l, 'transform.positionX', pos[0] + dx, t);
+      setLayerProp(l, 'transform.positionY', pos[1] + dy, t);
+    } else setLayerProp(l, 'transform.position', [pos[0] + dx, pos[1] + dy], t);
+  });
 }

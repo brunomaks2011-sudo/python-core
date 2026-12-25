@@ -7,7 +7,6 @@
 import {
   AudioBufferSource,
   BufferTarget,
-  CanvasSource,
   canEncodeVideo,
   getFirstEncodableAudioCodec,
   Mp4OutputFormat,
@@ -15,12 +14,13 @@ import {
   Output,
   Quality,
   StreamTarget,
+  VideoSample,
+  VideoSampleSource,
   WebMOutputFormat,
   type AudioCodec,
   type StreamTargetChunk,
   type VideoCodec,
 } from 'mediabunny';
-import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { zipSync } from 'fflate';
 import { findComposition, type ExportFormat, type ExpressionResolver, type Project } from '@nexus/core';
 import { nextTask } from '../gl/wait';
@@ -28,6 +28,7 @@ import { Engine } from '../Engine';
 import { AssetCache, type AssetUrlResolver } from '../assets/AssetCache';
 import { encodeWav } from '../assets/sound';
 import { AudioEngine } from '../audio/AudioEngine';
+import { GifWriter } from './gif';
 
 export type ExportQuality = 'low' | 'medium' | 'high' | 'very-high';
 
@@ -165,8 +166,10 @@ export class ExportAbortedError extends Error {
 }
 
 interface FrameSink {
-  /** Called after the engine canvas holds frame `index`. */
-  frame(index: number, time: number): Promise<void>;
+  /** Take the picture that the engine's canvas shows, at once. Taking another one replaces it. */
+  take(index: number): void;
+  /** Encode the picture that was taken last. */
+  keep(index: number): Promise<void>;
   finish(): Promise<Omit<ExportResult, 'frames' | 'width' | 'height' | 'fps' | 'warnings'>>;
   abort(): Promise<void>;
 }
@@ -235,7 +238,7 @@ function qualityOf(s: ExportSettings): Quality {
   return new Quality(s.quality ?? 'high');
 }
 
-/** Pick an encodable codec, honouring the user's preference first. */
+/** Pick an encodable codec, honoring the user's preference first. */
 async function pickVideoCodec(
   preferred: VideoCodec | 'auto' | undefined,
   candidates: VideoCodec[],
@@ -334,13 +337,25 @@ export class Exporter {
         if (hooks.prepareExpressions && i % EXPRESSION_BATCH === 0) expressions = await hooks.prepareExpressions(plan.times.slice(i, i + EXPRESSION_BATCH));
         const time = plan.times[i];
         const options = { quality: plan.scale, size: [plan.width, plan.height] as [number, number], transparent, motionBlur: settings.motionBlur ?? true, expressions };
-        let incomplete: boolean | undefined;
-        do {
-          ({ incomplete } = await engine.renderExact(settings.compId, time, options));
+        for (;;) {
+          const { incomplete } = await engine.renderExact(settings.compId, time, options);
           await engine.settled();
-        } while (engine.lost); // the graphics driver was restarted meanwhile: draw it again
-        if (incomplete) warnings.push(`Media did not finish loading for the frame at ${time.toFixed(2)} s`);
-        await sink.frame(i, time);
+          let problem: unknown;
+          try {
+            sink.take(i);
+          } catch (e) {
+            problem = e;
+          }
+          if (engine.alive()) {
+            if (problem) throw problem;
+            if (incomplete) warnings.push(`Media did not finish loading for the frame at ${time.toFixed(2)} s`);
+            break;
+          }
+          // the graphics driver was restarted meanwhile: draw it again
+          await nextTask();
+          if (signal?.aborted) throw new ExportAbortedError();
+        }
+        await sink.keep(i);
         const now = performance.now();
         if (now - lastYield > 24) {
           progress('rendering', i + 1, (i + 1) / ((now - t0) / 1000));
@@ -414,7 +429,7 @@ export class Exporter {
       format,
       target: file ? new StreamTarget(new WritableStream<StreamTargetChunk>({ write: (c) => file.write(c.data, c.position) }), { chunked: true, chunkSize: STREAM_CHUNK }) : memory!,
     });
-    const video = new CanvasSource(engine.canvas, {
+    const video = new VideoSampleSource({
       codec,
       quality,
       keyFrameInterval: 2,
@@ -442,9 +457,21 @@ export class Exporter {
       await audioSource.add(soundtrack);
       audioSource.close();
     }
-    const dt = 1 / plan.fps;
+    const duration = 1 / plan.fps;
+    let taken: VideoSample | null = null;
+    const drop = () => {
+      taken?.close();
+      taken = null;
+    };
     return {
-      frame: (i) => video.add(i * dt, dt),
+      take: (i) => {
+        drop();
+        taken = new VideoSample(engine.canvas, { timestamp: i * duration, duration });
+      },
+      keep: async () => {
+        await video.add(taken!);
+        drop();
+      },
       finish: async () => {
         await output.finalize();
         const written = await file?.close();
@@ -461,6 +488,7 @@ export class Exporter {
         };
       },
       abort: async () => {
+        drop();
         await output.cancel().catch(() => {});
         await file?.abort();
       },
@@ -470,37 +498,20 @@ export class Exporter {
   private async gifSink(engine: Engine, s: ExportSettings, plan: ReturnType<typeof planExport>, warnings: string[]): Promise<FrameSink> {
     if (plan.fps > 50) warnings.push('GIF supports at most 50 fps; frame timing is rounded.');
     if (plan.width * plan.height > 1280 * 720) warnings.push('Large GIFs encode slowly and produce big files; consider a smaller width.');
-    const gif = GIFEncoder();
+    const gif = await GifWriter.create();
     const rb = new Readback(plan.width, plan.height);
     const colors = Math.max(2, Math.min(256, s.gifColors ?? 256));
-    const alpha = !!s.transparent;
-    // GIF delays are in 1/100 s: distribute rounding error so long animations keep their duration.
-    let acc = 0;
+    // Delays are in 1/100 s: distribute the rounding error, so that long animations keep their duration.
+    let shown = 0;
     return {
-      frame: async (i) => {
-        rb.capture(engine.canvas);
-        const rgba = rb.pixels();
-        const format = alpha ? 'rgba4444' : 'rgb565';
-        const palette = quantize(rgba, colors, alpha ? { format, oneBitAlpha: true } : { format });
-        const index = applyPalette(rgba, palette, format);
-        const exact = (i + 1) * (100 / plan.fps);
-        const delayCs = Math.max(2, Math.round(exact - acc));
-        acc += delayCs;
-        const transparentIndex = alpha ? palette.findIndex((c) => c[3] === 0) : -1;
-        gif.writeFrame(index, plan.width, plan.height, {
-          palette,
-          delay: delayCs * 10,
-          repeat: s.gifRepeat ?? 0,
-          transparent: transparentIndex >= 0,
-          transparentIndex: Math.max(0, transparentIndex),
-          dispose: alpha ? 2 : -1,
-        });
+      take: () => rb.capture(engine.canvas),
+      keep: async (i) => {
+        const delay = Math.max(2, Math.round(((i + 1) * 100) / plan.fps - shown));
+        shown += delay;
+        await gif.add({ rgba: rb.pixels(), width: plan.width, height: plan.height, colors, alpha: !!s.transparent, delay }, s.gifRepeat ?? 0);
       },
-      finish: async () => {
-        gif.finish();
-        return { data: gif.bytes(), mime: 'image/gif', extension: 'gif', videoCodec: 'gif' };
-      },
-      abort: async () => {},
+      finish: async () => ({ data: await gif.finish(), mime: 'image/gif', extension: 'gif', videoCodec: 'gif' }),
+      abort: async () => gif.destroy(),
     };
   }
 
@@ -512,9 +523,11 @@ export class Exporter {
     const digits = Math.max(4, String(plan.total).length);
     const comp = plan.comp;
     return {
-      frame: async (i) => {
+      take: () => {
         rb.capture(engine.canvas);
         if (!png) rb.flatten(comp.background);
+      },
+      keep: async (i) => {
         const bytes = await rb.encode(png ? 'image/png' : 'image/jpeg', png ? undefined : (s.jpegQuality ?? 0.92));
         const name = `${base}_${String(i).padStart(digits, '0')}.${png ? 'png' : 'jpg'}`;
         if (hooks.writeFile) await hooks.writeFile(name, bytes);
@@ -545,8 +558,8 @@ export class Exporter {
     });
     const rb = new Readback(plan.width, plan.height);
     return {
-      frame: async () => {
-        rb.capture(engine.canvas);
+      take: () => rb.capture(engine.canvas),
+      keep: async () => {
         const px = rb.pixels();
         await session.write(new Uint8Array(px.buffer, px.byteOffset, px.byteLength));
       },

@@ -17,7 +17,7 @@ async function scene(code: string): Promise<{ comp: Composition; layer: (name: s
 
 function view(comp: Composition, warnings: string[] = []) {
   const layer = (name: string) => comp.layers.find((l) => l.name === name)!;
-  /** Where the centre of a layer is on screen. */
+  /** Where the center of a layer is on screen. */
   const at = (name: string, t = 0) => Mat.apply(new CompositionEvaluator(null, comp).worldMatrix(layer(name), t), [0, 0]).map((v) => Math.round(v * 1000) / 1000 + 0);
   return { comp, layer, at, warnings };
 }

@@ -20,7 +20,7 @@ import type { Mat2D } from '../math/matrix';
 import type { Vec2 } from '../math/vec';
 import { createComposition, createLayer, descriptorDefault, propDefaults, type LayerInit } from '../model/factory';
 import { findLayer, getPropDescriptor, layerIndex } from '../model/query';
-import type { AnimProp, Composition, Layer, Project, PropValue } from '../model/types';
+import type { AnimProp, Composition, Layer, Object3D, Project, PropValue } from '../model/types';
 import { cloneLayer, layerKeyframeTimes, markScriptOverride, setSeparatePosition } from './ops';
 
 const DEG = 180 / Math.PI;
@@ -136,6 +136,16 @@ export function canParent(comp: Composition, layerId: string, parentId: string):
   for (let cur = byId.get(parentId); cur && !seen.has(cur.id); cur = byId.get(cur.parentId ?? '') ?? byId.get(cur.groupId ?? '')) {
     if (cur.id === layerId) return false;
     seen.add(cur.id);
+  }
+  return true;
+}
+
+/** The same for the objects of a 3D layer. */
+export function canParentObject(objects: readonly Object3D[], objectId: string, parentId: string): boolean {
+  const seen = new Set<string>();
+  for (let id: string | null | undefined = parentId; id && !seen.has(id); id = objects.find((o) => o.id === id)?.parentId) {
+    if (id === objectId) return false;
+    seen.add(id);
   }
   return true;
 }

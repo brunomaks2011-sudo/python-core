@@ -25,7 +25,7 @@ describe('gradients', () => {
     near(gradientSpan('radial', { x: 10, y: 20, width: 60, height: 40 }).flat(), [40, 40, 70, 40]);
   });
 
-  it('spread their colours evenly', () => {
+  it('spread their colors evenly', () => {
     const colors = ['#ff0000', '#00ff00', '#0000ff'].map((c) => parseColor(c));
     near(gradientColor(colors, 0), [1, 0, 0, 1]);
     near(gradientColor(colors, 0.25), [0.5, 0.5, 0, 1]);
@@ -34,7 +34,7 @@ describe('gradients', () => {
     near(gradientColor(colors, 7), [0, 0, 1, 1]);
   });
 
-  it('come back mirrored when their colours are moved along, and 2 is a full round', () => {
+  it('come back mirrored when their colors are moved along, and 2 is a full round', () => {
     const colors: RGBA[] = [[0, 0, 0, 1], [1, 1, 1, 1]];
     for (const t of [0, 0.2, 0.5, 0.9]) {
       const plain = gradientColor(colors, t)[0];

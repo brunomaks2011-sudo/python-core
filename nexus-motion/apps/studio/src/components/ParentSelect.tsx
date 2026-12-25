@@ -10,10 +10,13 @@ import * as A from '../state/actions';
 export function ParentSelect({ comp, layer, ids, className = 'select' }: { comp: Composition; layer: Layer; ids: string[]; className?: string }) {
   const [open, setOpen] = useState(false);
   const options = useMemo(() => {
-    const indexed = comp.layers.map((l, i) => ({ l, label: `${i + 1}. ${l.name}` }));
-    if (!open) return indexed.filter((o) => o.l.id === layer.parentId);
+    const option = (l: Layer, i: number) => ({ l, label: `${i + 1}. ${l.name}` });
+    if (!open) {
+      const parent = comp.layers.findIndex((l) => l.id === layer.parentId);
+      return parent < 0 ? [] : [option(comp.layers[parent], parent)];
+    }
     const followers = transformDescendants(comp, layer.id);
-    return indexed.filter((o) => o.l.id !== layer.id && !followers.has(o.l.id));
+    return comp.layers.map(option).filter((o) => o.l.id !== layer.id && !followers.has(o.l.id));
   }, [comp, layer.id, layer.parentId, open]);
   return (
     <select

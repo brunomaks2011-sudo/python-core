@@ -19,6 +19,8 @@ const tries = {
   names: () => ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport", "importScripts", "Worker", "SharedWorker", "BroadcastChannel", "MessageChannel", "indexedDB", "caches", "navigator", "postMessage", "close", "FontFace", "fonts", "OffscreenCanvas", "createImageBitmap", "webkitRequestFileSystemSync", "webkitResolveLocalFileSystemURL", "location", "document", "window", "process", "require_", "chrome"].filter((n) => globalThis[n] !== undefined),
   import: () => import("${url}/import"),
   importWithComment: () => import/* */("${url}/comment"),
+  importAfterOldComment: () => Function('return import<' + '!-- \\n("${url}/old-comment")')(),
+  importAfterReturn: () => Function('return import// \\r("${url}/return")')(),
   importInText: () => { let p; const text = \`\${(p = import("${url}/template"))}\`; return p; },
   function: () => Function('return import("${url}/function")')(),
   functionWithComment: () => (() => {}).constructor('return import/**/("${url}/function-comment")')(),
@@ -60,9 +62,16 @@ export default {
         assert.equal(of.parentClass, 'ok []');
         delete of.names;
         delete of.parentClass;
-        assert.equal(Object.keys(of).length, 15);
+        assert.equal(Object.keys(of).length, 17);
         for (const [name, end] of Object.entries(of)) if (name !== 'changing') assert.match(end, /^stopped /, `${name}: ${end}`);
         assert.equal(of.changing, 'ok 1', 'the code that was checked is the code that runs');
+
+        // a comment that hides from the compiler that code follows
+        const hidden = await app.studio(async (s, code) => {
+          await s.scripts.runMacro(code, { name: 'Hidden', language: 'javascript' });
+          return s.uiState().console.map((e) => e.text);
+        }, `1 <!-- \`\nimport("${server.url}/hidden")\n//\``);
+        assert.ok(hidden.some((t) => t.includes('import() is not available')), hidden.slice(-3).join('\n'));
 
         // the same for expressions, which run in a worker that stays
         await app.studio((s, url) => {

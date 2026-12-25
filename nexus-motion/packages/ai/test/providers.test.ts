@@ -136,7 +136,7 @@ describe('OpenAI adapter', () => {
     const { ctx, calls } = fakeContext([
       sse([
         { data: { type: 'response.created' } },
-        { data: { type: 'response.reasoning_summary_text.delta', delta: '**Choosing colours**\n\nI will' } },
+        { data: { type: 'response.reasoning_summary_text.delta', delta: '**Choosing colors**\n\nI will' } },
         { data: { type: 'response.output_text.delta', delta: 'Hi ' } },
         { data: { type: 'response.output_text.delta', delta: 'you' } },
         { data: { type: 'response.completed', response: { model: 'gpt-x', status: 'completed', usage: { input_tokens: 5, output_tokens: 7 } } } },
@@ -144,7 +144,7 @@ describe('OpenAI adapter', () => {
     ]);
     const r = req({ messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'AA' }, { type: 'text', text: 'see' }] }] });
     expect(await openai.chat!(r, ctx)).toMatchObject({ text: 'Hi you', stop: 'end', model: 'gpt-x', usage: { input: 5, output: 7 } });
-    expect(r.events).toContainEqual({ type: 'thinking', text: 'Choosing colours' });
+    expect(r.events).toContainEqual({ type: 'thinking', text: 'Choosing colors' });
     expect(calls[0].body).toMatchObject({ instructions: 'SYS', stream: true, store: false, reasoning: { effort: 'medium' } });
     expect((calls[0].body as { input: Array<{ content: unknown[] }> }).input[0].content).toEqual([{ type: 'input_image', image_url: 'data:image/png;base64,AA', detail: 'auto' }, { type: 'input_text', text: 'see' }]);
   });

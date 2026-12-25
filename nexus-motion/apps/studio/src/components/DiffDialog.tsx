@@ -27,7 +27,7 @@ export function DiffDialog({ d }: { d: Extract<DialogId, { id: 'diff' }> }) {
         useInlineViewWhenSpaceIsLimited: true,
         hideUnchangedRegions: { enabled: true },
       });
-      // plain-text neighbours of the real files: the language service must not see duplicates
+      // plain-text neighbors of the real files: the language service must not see duplicates
       models = [m.editor.createModel(d.before, d.language), m.editor.createModel(d.after, d.language)];
       e.setModel({ original: models[0], modified: models[1] });
       e.onDidUpdateDiff(() => {

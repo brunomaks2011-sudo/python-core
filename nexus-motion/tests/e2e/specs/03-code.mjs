@@ -34,13 +34,13 @@ export default {
       // visual edit on a generated layer
       await app.studio((s) => s.actions.setProp([s.editor.comp().layers[0].id], 'props.fill', '#00ff66'));
       assert.equal(await app.studio((s) => s.project().scripts[0].code), code, 'the visual edit leaves the script text alone');
-      // now edit the script: size changes come through, the overridden colour stays
+      // now edit the script: size changes come through, the overridden color stays
       await typeScript(app, SCENE.replace('width: 200', 'width: 420'));
       const layer = await app.waitFor((s) => {
         const l = s.editor.comp().layers.find((x) => x.name === 'Box');
         return l && JSON.stringify(l.props).includes('420') ? l : null;
       }, null, 'the new width');
-      assert.equal(String(layer.props.fill.value).toLowerCase(), '#00ff66', 'visual colour kept');
+      assert.equal(String(layer.props.fill.value).toLowerCase(), '#00ff66', 'visual color kept');
       assert.ok(layer.script.overrides.includes('props.fill'));
       // the stack: a layer of my own between two of the script, then one of the script moved by hand
       const stack = () => app.layers().then((all) => all.map((l) => l.name));

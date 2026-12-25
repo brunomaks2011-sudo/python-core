@@ -119,7 +119,7 @@ export function StyleGuide() {
   return (
     <div className="panel-body intro">
       <h3>Style guide</h3>
-      <p>Colours, type, pace and tone of this project. Every new AI conversation follows it. It is saved with the project.</p>
+      <p>Colors, type, pace and tone of this project. Every new AI conversation follows it. It is saved with the project.</p>
       <textarea
         className="input"
         style={{ width: '100%', minHeight: 180, fontFamily: 'var(--font)' }}

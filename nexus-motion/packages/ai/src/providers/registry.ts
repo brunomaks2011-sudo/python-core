@@ -1,4 +1,4 @@
-/** Provider registry. Plugins add services with `registerProvider`. */
+/** The AI services that the app knows. Another one is added with `registerProvider`, see docs/ARCHITECTURE.md. */
 import { Registry, type AITask } from '@nexus/core';
 import type { AIProvider, MediaJob, MediaOutput, ModelInfo, ProviderContext } from '../types';
 import { AIError } from '../errors';
@@ -22,7 +22,7 @@ export const getProvider = (id: string): AIProvider | undefined => providerRegis
 
 export function requireProvider(id: string): AIProvider {
   const p = getProvider(id);
-  if (!p) throw new AIError('not_found', `Unknown AI service “${id}”. A plugin that provided it may be missing.`);
+  if (!p) throw new AIError('not_found', `Unknown AI service “${id}”. This version of the app does not have it.`);
   return p;
 }
 

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createComposition, createLayer, createProject, type Project } from '@nexus/core';
+import { createAsset, createComposition, createLayer, createProject, type Composition, type Layer, type Project } from '@nexus/core';
+import { changesSince, withChanges } from '../src/changes';
 import { ExpressionService } from '../src/host/expressionService';
 import { WorkerChannel } from '../src/host/channel';
+import { projectForSandbox } from '../src/host/runtime';
 import { ExpressionEngine, exprKey } from '../src/sandbox/expressions';
 import type { WorkerRequest } from '../src/protocol';
 
@@ -23,7 +25,10 @@ class FakeWorker extends EventTarget {
 /** A worker that calculates for real, except that expressions with "forever" never come to an end. */
 class Calculator extends FakeWorker {
   private readonly engine = new ExpressionEngine();
+  private project: Project | null = null;
   frames: number[] = [];
+  /** What came with each change of the project: names of layers. */
+  copied: string[][] = [];
   constructor() {
     super();
     queueMicrotask(() => this.emit({ type: 'ready' }));
@@ -35,7 +40,9 @@ class Calculator extends FakeWorker {
   private answer(m: WorkerRequest) {
     const done = (value: unknown) => this.emit({ type: 'result', id: m.id, ok: true, value, durationMs: 0 });
     if (m.type === 'setProject') {
-      this.engine.setProject(m.project);
+      const changes = structuredClone(m.changes);
+      this.copied.push(changes.compositions.flatMap((c) => (typeof c === 'string' ? [] : c.layers.flatMap((l) => (typeof l === 'string' ? [] : l.name)))));
+      this.engine.setProject((this.project = withChanges(this.project, changes)));
       done({ version: m.version });
     } else if (m.type === 'evaluate') {
       this.engine.setSkip(m.skip ?? []);
@@ -59,6 +66,11 @@ function projectWith(expression: string | null): Project {
   if (!p.compositions.length) p.compositions.push(comp);
   return p;
 }
+
+/** The project with a change in its first composition. Everything else stays the same object, as in the studio. */
+const withComp = (p: Project, change: (c: Composition) => Partial<Composition>): Project => ({ ...p, compositions: p.compositions.map((c, i) => (i ? c : { ...c, ...change(c) })) });
+const withExpression = (p: Project, index: number, expression: string): Project =>
+  withComp(p, (c) => ({ layers: c.layers.map((l, i): Layer => (i === index ? { ...l, transform: { ...l.transform, rotation: { ...l.transform.rotation, expression } } } : l)) }));
 
 const within = <T>(p: Promise<T>, ms = 500): Promise<T | 'hung'> => Promise.race([p, new Promise<'hung'>((r) => setTimeout(() => r('hung'), ms))]);
 
@@ -142,7 +154,7 @@ describe('expressions while they are edited', () => {
       expect(await within(service.flush().then(() => 'done'), 2000)).toBe('done');
       return get();
     };
-    return { service, workers, edit, values };
+    return { service, workers, edit, values, now: () => now };
   };
 
   it('switches one off that never ends, until it is edited', async () => {
@@ -171,5 +183,65 @@ describe('expressions while they are edited', () => {
     expect([...service.errors.values()]).toEqual(problems);
     expect(workers.flatMap((w) => w.frames)).toEqual([1, 2]);
     service.dispose();
+  });
+
+  it('shows the last values until the new ones are there', async () => {
+    const { service, edit, now } = setup();
+    expect(await edit('time * 10')).toEqual([10, 3]);
+    const next = withExpression(now(), 0, 'time * 20');
+    service.setProject(next);
+    const [comp] = next.compositions;
+    const get = (t: number) => comp.layers.map((l) => service.resolver(comp.id, l.id, 'transform.rotation', t));
+    expect(get(1)).toEqual([10, 3]);
+    await service.flush();
+    expect(get(1)).toEqual([20, 3]);
+    // a frame that nobody has seen yet
+    expect(get(5)).toEqual([20, 3]);
+    await service.flush();
+    expect(get(5)).toEqual([100, 15]);
+    service.dispose();
+  });
+
+  it('sends the worker only the layers that have changed', async () => {
+    const { service, workers, edit, now } = setup();
+    await edit('time * 10');
+    expect(workers[0].copied).toEqual([[expect.any(String), 'Other']]);
+    let project = now();
+    const change = async (next: Project) => {
+      project = next;
+      service.setProject(project);
+      const [comp] = project.compositions;
+      const get = () => comp.layers.map((l) => service.resolver(comp.id, l.id, 'transform.rotation', 1));
+      get();
+      await service.flush();
+      return get();
+    };
+    expect(await change(withExpression(project, 1, 'time * 7'))).toEqual([10, 7]);
+    expect(await change({ ...project, name: 'Renamed' })).toEqual([10, 7]);
+    expect(await change(withComp(project, (c) => ({ layers: [...c.layers].reverse() })))).toEqual([7, 10]);
+    expect(await change(withComp(project, (c) => ({ layers: c.layers.slice(0, 1) })))).toEqual([7]);
+    expect(workers).toHaveLength(1);
+    expect(workers[0].copied.slice(1)).toEqual([['Other'], [], [], []]);
+    service.dispose();
+  });
+});
+
+describe('changes of a project', () => {
+  it('make the same project again', () => {
+    const before = projectWith('time');
+    before.assets.push(createAsset({ kind: 'image', name: 'Picture', uri: './media/a.png', thumbnail: 'data:image/png;base64,AAAA' }));
+    before.compositions.push(createComposition({ name: 'Second' }));
+    const changed = withComp(before, (c) => ({ width: 640, layers: [...c.layers, createLayer('text', c, { name: 'New' })] }));
+    const now = { ...changed, assets: [...changed.assets, createAsset({ kind: 'audio', name: 'Sound', uri: './media/a.mp3' })] };
+    const changes = changesSince(before, now);
+    expect(changes.compositions[1]).toBe(before.compositions[1].id);
+    expect(changes.assets[0]).toBe(before.assets[0].id);
+    // the worker has copies
+    const there = withChanges(null, structuredClone(changesSince(null, before)));
+    const result = withChanges(there, structuredClone(changes));
+    expect(result).toEqual(projectForSandbox(now));
+    expect(JSON.stringify(result)).not.toContain('AAAA');
+    expect(result.compositions[1]).toBe(there.compositions[1]);
+    expect(() => withChanges(null, changes)).toThrow('does not know');
   });
 });

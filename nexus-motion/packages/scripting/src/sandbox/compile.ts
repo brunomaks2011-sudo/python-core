@@ -56,10 +56,10 @@ export type CompiledFn = (...args: unknown[]) => unknown;
 
 /** Compile a transpiled body into a function taking the given parameter names. */
 export function compileBody(js: string, params: string[], name: string, opts: { async?: boolean } = {}): CompiledFn {
-  // sucrase rewrites real dynamic imports to require(); anything left is an attempt to
-  // smuggle one through a string
-  const stripped = js.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
-  if (loadsCode(stripped)) throw Object.assign(new Error('import() is not available in scripts'), { diagnostic: { message: 'import() is not available in scripts', script: name } });
+  // sucrase rewrites real dynamic imports to require(), so what is left stands in a text and does
+  // no harm. But it does not know comments that begin with <!--, and could take code for text.
+  const code = /<!--|-->/.test(js) ? js : js.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+  if (loadsCode(code)) throw Object.assign(new Error('import() is not available in scripts'), { diagnostic: { message: 'import() is not available in scripts', script: name } });
   const Ctor = opts.async ? AsyncCtor : FunctionCtor;
   try {
     return new Ctor(...params, `${js}\n//# sourceURL=nexus-script/${safeName(name)}.js`) as CompiledFn;

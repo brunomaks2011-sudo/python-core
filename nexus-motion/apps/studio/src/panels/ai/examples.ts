@@ -7,7 +7,7 @@ export const INTRO: Record<ChatMode, { title: string; about: string; placeholder
     placeholder: 'What should happen on screen?',
     examples: [
       'Logo sting for “NORTHLIGHT”: thin lines draw a compass star, then the name fades in below',
-      'Kinetic typography: “MAKE IT MOVE”, one word at a time, bold colours, hard cuts',
+      'Kinetic typography: “MAKE IT MOVE”, one word at a time, bold colors, hard cuts',
       'Bar chart of four quarters (24, 38, 31, 52) with counting numbers and a short headline',
       'Seamless loop: low sun over a neon grid with slow drifting stars',
     ],
@@ -22,7 +22,7 @@ export const INTRO: Record<ChatMode, { title: string; about: string; placeholder
     title: 'Describe a look',
     about: 'Get shaders for the selected layers, generated pictures, or systems of many layers. Their settings appear in the Properties panel and can be keyframed.',
     placeholder: 'Which look do you want?',
-    examples: ['Heat haze that gets stronger towards the bottom', 'Slow aurora in teal and violet as a background', 'Old VHS tape with tracking errors and colour bleed', 'A swarm of small glowing rings that orbit the centre'],
+    examples: ['Heat haze that gets stronger towards the bottom', 'Slow aurora in teal and violet as a background', 'Old VHS tape with tracking errors and color bleed', 'A swarm of small glowing rings that orbit the center'],
   },
   code: {
     title: 'Ask about your code',

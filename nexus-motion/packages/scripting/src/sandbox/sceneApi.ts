@@ -11,6 +11,7 @@
  */
 import {
   canParent,
+  canParentObject,
   createEffect,
   createLayer,
   createMask,
@@ -373,7 +374,7 @@ export class ObjectHandle {
     for (const [k, v] of Object.entries(props)) {
       if (k === 'name') this.object.name = String(v);
       else if (k === 'visible') this.object.visible = !!v;
-      else if (k === 'parent') this.object.parentId = v instanceof ObjectHandle ? v.id : v === null ? null : String(v);
+      else if (k === 'parent') this.object.parentId = v === null ? null : this.parentFrom(v).id;
       else if (k === 'asset') {
         const { id } = this.b.resolveAsset(v, ['model', 'image']);
         if (this.object.props.asset) this.object.props.asset = { value: id };
@@ -382,6 +383,16 @@ export class ObjectHandle {
       else this.b.setStatic(this.owner, this.b.objectTarget(this, k), v);
     }
     return this;
+  }
+  /** Another object of the same layer: a handle, a name or an id. */
+  private parentFrom(v: unknown): Object3D {
+    const objects = this.owner.layer.objects ?? [];
+    const parent = v instanceof ObjectHandle ? objects.find((o) => o === v.object) : (objects.find((o) => o.id === v) ?? objects.find((o) => o.name === v));
+    if (!parent) throw new ScriptError(`${this.object.name} cannot follow ${v instanceof ObjectHandle ? v.object.name : describe(v)}, because that is not an object of ${this.owner.layer.name}`);
+    if (!canParentObject(objects, this.id, parent.id)) {
+      throw new ScriptError(`${this.object.name} cannot follow ${parent.name}, because ${parent === this.object ? 'an object cannot follow itself' : `${parent.name} already follows ${this.object.name}`}`);
+    }
+    return parent;
   }
   animate(opts: Record<string, unknown>): Tween {
     return this.b.animate(this, opts);
@@ -1000,7 +1011,7 @@ export class SceneBuilder {
     }
   }
 
-  /** A shape is filled with the gradient, everything else gets it as an effect that covers its colours. */
+  /** A shape is filled with the gradient, everything else gets it as an effect that covers its colors. */
   private applyGradient(h: LayerHandle, v: unknown): void {
     const { layer } = h;
     const onShape = layer.type === 'shape';
@@ -1114,7 +1125,7 @@ export class SceneBuilder {
     const desc = getLayerType(h.layer.type);
     if (desc && !desc.masks) throw new ScriptError(`${h.layer.type} layers cannot have masks`);
     let path: PathValue;
-    // layer space: centred on the layer, composition coordinates for a group
+    // layer space: centered on the layer, composition coordinates for a group
     const mid = h.layer.type === 'group' ? (h.layer.transform.anchor.value as number[]) : [0, 0];
     const cx = Number(spec.x ?? mid[0]);
     const cy = Number(spec.y ?? mid[1]);

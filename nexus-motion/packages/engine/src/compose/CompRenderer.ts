@@ -174,7 +174,7 @@ class LayerNode {
     const ev = ctx.ev;
     const t = ctx.time;
     const tr = ev.transform(layer, t);
-    const world = ev.renderMatrix(layer, t);
+    const world = ev.renderMatrix(layer, t, tr);
     const rel = parentInv ? Mat.multiply(parentInv, world) : world;
     const frame = this.frameFor(layer, ctx, world);
     frame.depth = depth;
@@ -232,7 +232,7 @@ class LayerNode {
     }
     if (!moving) this.outer.setFromMatrix(toPixi(rel));
 
-    const needStack = filters.length > 0 || layer.blendMode !== 'normal' || moving || (opacity < 0.9999 && multiPart);
+    const needStack = filters.length > 0 || layer.blendMode !== 'normal' || moving || (opacity < 0.9999 && multiPart && !this.content.flat);
     if (needStack) {
       this.stack ??= new StackFilter();
       const place = { host: this.root, matrix: rel, rect: bounds, scale: ef.pixelScale };
@@ -519,7 +519,7 @@ export class CompRenderer implements NestedComp {
         this.bg.rect(0, 0, comp.width, comp.height).fill({ color: (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255), alpha: c[3] });
       }
     }
-    const ev = new CompositionEvaluator(frame.project, comp, { expressions: frame.expressions });
+    const ev = new CompositionEvaluator(frame.project, comp, { expressions: frame.expressions, still: this.services.still });
     const ctx: Ctx = { ...frame, comp, ev };
     const mattes = matteSourceIds(comp);
     const renderable = ev.renderableLayers(frame.time, mattes);

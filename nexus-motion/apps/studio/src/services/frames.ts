@@ -109,7 +109,7 @@ export async function inspectScene(project: Project, compId: string, opts: { lay
       frames.push({ time, url: shot.toDataURL('image/jpeg', 0.82) });
     }
     if (flat === frameTimes.length && comp.layers.some((l) => l.visible && l.type !== 'audio')) {
-      warnings.push(`Nothing can be seen: the picture is one flat colour at ${frameTimes.map((t) => `${round(t)} s`).join(', ')}.`);
+      warnings.push(`Nothing can be seen: the picture is one flat color at ${frameTimes.map((t) => `${round(t)} s`).join(', ')}.`);
     }
 
     const cut = new Map<string, string>();
@@ -144,7 +144,7 @@ export async function inspectScene(project: Project, compId: string, opts: { lay
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
-/** Every pixel has (almost) the same colour. */
+/** Every pixel has (almost) the same color. */
 function isFlat(src: HTMLCanvasElement): boolean {
   const c = document.createElement('canvas');
   c.width = 64;

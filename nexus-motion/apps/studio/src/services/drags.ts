@@ -70,6 +70,11 @@ export function installFileDrops(): () => void {
     e.preventDefault();
     e.dataTransfer!.dropEffect = v === 'import' ? 'copy' : 'none';
   };
+  // browsers let people drag every picture and every link, and pictures come back as files from outside
+  const start = (e: DragEvent) => {
+    const t = e.target;
+    if (t instanceof HTMLImageElement || t instanceof HTMLAnchorElement) e.preventDefault();
+  };
   const drop = (e: DragEvent) => {
     const v = verdict(e);
     if (!v) return;
@@ -78,9 +83,11 @@ export function installFileDrops(): () => void {
     ui.close('welcome');
     void importDropped([...e.dataTransfer!.files]);
   };
+  window.addEventListener('dragstart', start);
   window.addEventListener('dragover', over);
   window.addEventListener('drop', drop);
   return () => {
+    window.removeEventListener('dragstart', start);
     window.removeEventListener('dragover', over);
     window.removeEventListener('drop', drop);
   };

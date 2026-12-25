@@ -51,7 +51,7 @@ export const PRESETS: PresetInfo[] = [
   { id: 'image', label: 'Image', kind: 'image', about: 'A picture of anything', placeholder: 'A glass sphere on black sand at dusk, cinematic light' },
   { id: 'background', label: 'Background', kind: 'image', about: 'A calm plate that leaves room for text and graphics', placeholder: 'Deep blue paper mountains in layers, soft fog', wrap: 'A background plate for motion graphics: calm composition with open space for text and graphics in front, nothing important near the edges, no text, no watermark.' },
   { id: 'texture', label: 'Texture', kind: 'image', about: 'Even, tileable material for shaders, 3D objects and overlays', placeholder: 'Brushed copper with fine scratches', wrap: 'Seamless tileable texture, seen straight on, even lighting without shadows or vignette, detail spread evenly over the picture, no text.' },
-  { id: 'cutout', label: 'Cutout', kind: 'image', about: 'One subject on a transparent background', placeholder: 'A paper aeroplane, folded from a map', wrap: 'One isolated subject, complete and centred, on a transparent background, without a ground shadow.' },
+  { id: 'cutout', label: 'Cutout', kind: 'image', about: 'One subject on a transparent background', placeholder: 'A paper airplane, folded from a map', wrap: 'One isolated subject, complete and centered, on a transparent background, without a ground shadow.' },
   { id: 'vector', label: 'Vector', kind: 'image', about: 'An SVG drawing, written by the code model', placeholder: 'A minimal line icon of a lighthouse' },
   { id: 'sound', label: 'Sound', kind: 'audio', about: 'Sound effects and music, depending on the model', placeholder: 'A deep whoosh that ends in a soft metallic hit' },
 ];

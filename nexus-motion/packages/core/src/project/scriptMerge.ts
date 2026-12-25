@@ -162,7 +162,7 @@ export function recordScriptOverrides(before: Pick<Project, 'compositions'>, aft
 
 /**
  * The stack after a run. Layers of the script are in the order the script gives them. What was put between
- * them by hand stays below the same neighbour, or at the top or the bottom if that is where it was.
+ * them by hand stays below the same neighbor, or at the top or the bottom if that is where it was.
  */
 function mergeOrder(before: Layer[], made: Layer[]): Layer[] {
   const byId = new Map(made.map((l) => [l.id, l]));
@@ -172,12 +172,12 @@ function mergeOrder(before: Layer[], made: Layer[]): Layer[] {
   const top: Layer[] = [];
   const bottom: Layer[] = [];
   const below = new Map<string, Layer[]>();
-  let neighbour: Layer[] | null = null;
+  let neighbor: Layer[] | null = null;
   for (const l of before) {
     if (ids.has(l.id)) {
-      below.set(l.id, (neighbour = []));
+      below.set(l.id, (neighbor = []));
       left--;
-    } else (!left ? bottom : (neighbour ?? top)).push(byId.get(l.id) ?? l);
+    } else (!left ? bottom : (neighbor ?? top)).push(byId.get(l.id) ?? l);
   }
   return [...top, ...ordered.flatMap((l) => [l, ...(below.get(l.id) ?? [])]), ...bottom];
 }

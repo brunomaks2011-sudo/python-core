@@ -5,7 +5,8 @@
  * The worker only ever receives plain project data and returns plain data. It has no
  * DOM, no storage, no network and cannot post arbitrary messages (see lockdown.ts).
  */
-import { declarativeApi, getPropForEdit, type Composition } from '@nexus/core';
+import { declarativeApi, getPropForEdit, type Composition, type Project } from '@nexus/core';
+import { withChanges } from '../changes';
 import { controlValues } from '../controls';
 import type { WorkerRequest, WorkerResponse } from '../protocol';
 import { checkSyntax, diagnose, runScript, setCompileIntrinsics } from './compile';
@@ -25,6 +26,7 @@ setCompileIntrinsics(intrinsics.Function, intrinsics.AsyncFunction);
 
 const post = (msg: WorkerResponse) => intrinsics.post(msg);
 const engine = new ExpressionEngine();
+let project: Project | null = null;
 let engineVersion = -1;
 let enginePlugins: PluginSet | null = null;
 
@@ -119,7 +121,8 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
     case 'check':
       return checkSyntax(msg.code, msg.language, msg.name);
     case 'setProject':
-      engine.setProject(msg.project);
+      project = withChanges(project, msg.changes);
+      engine.setProject(project);
       if (msg.plugins) {
         enginePlugins?.dispose();
         enginePlugins = new PluginSet(msg.plugins);

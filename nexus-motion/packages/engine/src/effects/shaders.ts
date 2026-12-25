@@ -276,7 +276,7 @@ void main() {
   t = nxMirrored(vec2(clamp(t, 0.0, 1.0) - uOffset, 0.0)).x * (uCount - 1.0);
   int i = int(min(floor(t), uCount - 2.0));
   vec4 c = mix(stop(i), stop(i + 1), t - float(i)) * uMix;
-  // less than one step of a colour, so that slow gradients show no bands
+  // less than one step of a color, so that slow gradients show no bands
   float grain = (nxHash12(floor(nxPixel())) - 0.5) / 255.0;
   finalColor = vec4(clamp(src.rgb * (1.0 - c.a) + (c.rgb + grain) * src.a, 0.0, src.a), src.a);
 }`,

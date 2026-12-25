@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatColor, isColorString, lerpColor, normalizeColor, parseColor } from '../src';
 
-describe('colours', () => {
+describe('colors', () => {
   it.each([
     ['#0af', '#00aaff'], ['#0AF8', '#00aaff88'], [' #00E5FF ', '#00e5ff'], ['#11223344', '#11223344'],
     ['red', '#ff0000'], ['Green', '#008000'], ['lime', '#00ff00'], ['RebeccaPurple', '#663399'], ['transparent', '#00000000'],
@@ -25,7 +25,7 @@ describe('colours', () => {
     expect([0, 1].map((t) => lerpColor('#ff0000', '#0000ff00', t))).toEqual(['#ff0000', '#0000ff00']);
   });
 
-  it('hands out copies, so nobody can change a cached colour', () => {
+  it('hands out copies, so nobody can change a cached color', () => {
     parseColor('red')[1] = 1;
     expect(parseColor('red')).toEqual([1, 0, 0, 1]);
   });

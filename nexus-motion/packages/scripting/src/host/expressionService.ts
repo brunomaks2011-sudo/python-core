@@ -2,23 +2,23 @@
  * ExpressionService — evaluates expressions in a long-lived sandbox worker and serves
  * the results synchronously to the renderer through the core ExpressionResolver.
  *
- *  - Values are cached per composition frame; a miss returns undefined (the renderer
- *    falls back to keyframed values), queues the frame, and `onUpdate` fires when the
- *    values arrive so the view re-renders.
+ *  - Values are cached per composition frame; a miss returns what was shown last (so
+ *    nothing jumps while the project is edited), queues the frame, and `onUpdate` fires
+ *    when the values arrive so the view re-renders.
  *  - Misses are batched per microtask, and playback can `prefetch` upcoming frames.
  *  - Exact renders (export) call `flush()` and wait (Engine.renderExact does this).
  *  - An expression that hangs the worker is found by probing, disabled until its code
  *    changes, and reported; the worker is restarted.
  */
-import type { Composition, ExpressionResolver, Project, PropValue } from '@nexus/core';
-import { expressionSites, exprKey } from '../sandbox/expressions';
+import type { Composition, ExpressionResolver, Layer, Project, PropValue } from '@nexus/core';
+import { exprKey, layerExpressions, type ExpressionSite } from '../sandbox/expressions';
+import { changesSince } from '../changes';
 import type { EvaluateResult } from '../protocol';
 import type { ActivePlugin } from '../plugins';
 import { WorkerChannel, type WorkerFactory } from './channel';
-import { projectForSandbox } from './runtime';
 
 export type AsyncExpressionResolver = ExpressionResolver & {
-  /** Resolves when every queued frame has been evaluated. */
+  /** Resolves when every queued frame has been evaluated: from then on its values are exact. */
   flush(): Promise<void>;
   /** True while frames are queued or being evaluated. */
   pending(): boolean;
@@ -40,6 +40,24 @@ export interface ExpressionServiceOptions {
 
 type FrameReq = { compId: string; time: number };
 
+/** Expressions of each composition. Projects are not changed in place, so they are looked for once. */
+const sitesOfComps = new WeakMap<Composition, ExpressionSite[]>();
+const sitesOfLayers = new WeakMap<Layer, ExpressionSite[]>();
+
+function sitesOf(comp: Composition): ExpressionSite[] {
+  let sites = sitesOfComps.get(comp);
+  if (!sites) {
+    sites = [];
+    for (const l of comp.layers) {
+      let own = sitesOfLayers.get(l);
+      if (!own) sitesOfLayers.set(l, (own = layerExpressions(l)));
+      sites.push(...own);
+    }
+    sitesOfComps.set(comp, sites);
+  }
+  return sites;
+}
+
 const tkey = (t: number) => Math.round(t * 1e4) / 1e4;
 const frameKey = (compId: string, t: number) => `${compId}@${tkey(t)}`;
 
@@ -52,7 +70,11 @@ export class ExpressionService {
   private uploaded = -1;
   private plugins: ActivePlugin[] = [];
   private sentPlugins: ActivePlugin[] | null = null;
+  /** What the worker has. */
+  private known: Project | null = null;
   private cache = new Map<string, Record<string, PropValue>>();
+  /** The values of each composition that were asked for last. */
+  private shown = new Map<string, Record<string, PropValue>>();
   private queue = new Map<string, FrameReq>();
   /** Frames that the worker is busy with. */
   private sent = new Set<string>();
@@ -76,9 +98,9 @@ export class ExpressionService {
     const resolver = ((compId: string, layerId: string, path: string, t: number) => {
       if (!this.compsWithExpr.has(compId)) return undefined;
       const entry = this.cache.get(frameKey(compId, t));
-      if (entry) return entry[exprKey(layerId, path)];
-      this.enqueue(compId, t);
-      return undefined;
+      if (entry) this.shown.set(compId, entry);
+      else this.enqueue(compId, t);
+      return this.shown.get(compId)?.[exprKey(layerId, path)];
     }) as AsyncExpressionResolver;
     resolver.flush = () => this.flush();
     resolver.pending = () => this.queue.size > 0 || this.inflight !== null;
@@ -103,7 +125,7 @@ export class ExpressionService {
     /** Compositions with an expression that is not the same as before. */
     const edited = new Set<string>();
     for (const c of project.compositions) {
-      const sites = expressionSites(c);
+      const sites = sitesOf(c);
       if (sites.length) next.add(c.id);
       for (const s of sites) {
         const key = `${c.id}|${exprKey(s.layerId, s.path)}`;
@@ -123,6 +145,7 @@ export class ExpressionService {
     }
     for (const k of [...this.errorMap.keys()]) if (!codes.has(k)) changed = this.errorMap.delete(k) || changed;
     if (changed) this.opts.onErrors?.(this.errorMap);
+    for (const id of [...this.shown.keys()]) if (!next.has(id)) this.shown.delete(id);
     if (!next.size) {
       // nothing to evaluate: release the worker
       this.channel?.terminate('no expressions');
@@ -212,6 +235,7 @@ export class ExpressionService {
   private ensureChannel(): WorkerChannel {
     if (!this.channel || !this.channel.alive) {
       this.channel = new WorkerChannel(this.opts.createWorker);
+      this.known = null;
       this.uploaded = -1;
       this.sentPlugins = null;
     }
@@ -221,9 +245,12 @@ export class ExpressionService {
   private async upload(ch: WorkerChannel, version: number): Promise<boolean> {
     if (this.uploaded === version) return true;
     await ch.ready;
-    const { plugins } = this;
-    const res = await ch.request<'setProject'>({ type: 'setProject', project: projectForSandbox(this.project!), version, plugins: plugins === this.sentPlugins ? undefined : plugins }, { timeoutMs: 15_000 });
+    const { plugins, known } = this;
+    const project = this.project!;
+    this.known = null; // unknown until the worker has answered
+    const res = await ch.request<'setProject'>({ type: 'setProject', changes: changesSince(known, project), version, plugins: plugins === this.sentPlugins ? undefined : plugins }, { timeoutMs: 15_000 });
     if (!res.ok) return false;
+    this.known = project;
     this.sentPlugins = plugins;
     this.uploaded = version;
     return true;
@@ -271,7 +298,7 @@ export class ExpressionService {
       this.cache.set(frameKey(r.compId, r.time), r.values);
       const comp = this.project?.compositions.find((c) => c.id === r.compId);
       if (!comp) continue;
-      for (const s of expressionSites(comp)) {
+      for (const s of sitesOf(comp)) {
         const local = exprKey(s.layerId, s.path);
         const key = `${r.compId}|${local}`;
         if (this.skip.has(key)) continue;
@@ -297,7 +324,7 @@ export class ExpressionService {
       const comp = this.project?.compositions.find((c: Composition) => c.id === compId);
       const time = batch.find((b) => b.compId === compId)!.time;
       if (!comp) continue;
-      const sites = expressionSites(comp).slice(0, 64);
+      const sites = sitesOf(comp).slice(0, 64);
       for (const s of sites) {
         if (version !== this.version) return;
         const local = exprKey(s.layerId, s.path);
@@ -317,7 +344,7 @@ export class ExpressionService {
       // every expression alone is fine: the combination is too slow; disable the whole batch's comps
       for (const compId of comps) {
         const comp = this.project?.compositions.find((c) => c.id === compId);
-        for (const s of comp ? expressionSites(comp) : []) {
+        for (const s of comp ? sitesOf(comp) : []) {
           const key = `${compId}|${exprKey(s.layerId, s.path)}`;
           this.skip.set(key, true);
           this.errorMap.set(key, 'Expressions in this composition are too slow to evaluate and were disabled.');

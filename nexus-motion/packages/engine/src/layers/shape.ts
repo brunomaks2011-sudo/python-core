@@ -53,13 +53,20 @@ const colorNum = (c: string) => {
 
 export class ShapeContent implements LayerContent {
   readonly view = new Graphics();
+  flat = false;
   private key = '';
+  private last: ContentFrame['props'] | null = null;
+  private lastScale = 0;
   private gradient: ShapeGradient | null = null;
   private localBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
   update(frame: ContentFrame): void {
     const p = frame.props;
-    const key = JSON.stringify(p, (k, v) => (k === 'path' && v && typeof v === 'object' ? JSON.stringify(v) : v)) + `|${Math.round(frame.worldScale * frame.viewScale * 8)}`;
+    const scale = Math.round(frame.worldScale * frame.viewScale * 8);
+    if (p === this.last && scale === this.lastScale) return;
+    this.last = p;
+    this.lastScale = scale;
+    const key = `${JSON.stringify(p)}|${scale}`;
     if (key === this.key) return;
     this.key = key;
     this.rebuild(p, frame.worldScale * frame.viewScale);
@@ -118,6 +125,7 @@ export class ShapeContent implements LayerContent {
       const pts = flattenPath(path, tol);
       pieces = trimmed ? trimPolyline(pts, path.closed, Math.min(trimStart, trimEnd), Math.max(trimStart, trimEnd), trimOffset) : [path.closed && pts.length ? [...pts, pts[0]] : pts];
     }
+    this.flat = !strokeOn && count === 1 && (pieces?.length ?? 1) === 1;
     const off = vec(p.repeatOffset, [0, 0]);
     const rot = degToRad(num(p.repeatRotation, 0));
     const scl = vec(p.repeatScale, [1, 1]);

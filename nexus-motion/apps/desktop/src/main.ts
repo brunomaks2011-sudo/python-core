@@ -511,4 +511,6 @@ void app.whenReady().then(async () => {
   requested ??= projectIn(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd());
   if (requested) access.pick(requested);
   await createWindow();
+  // when the window is there and has read what it needs
+  setTimeout(() => void projects.removeStrayMedia().catch((e: unknown) => console.error('Tidying up media failed:', e)), 20_000);
 });

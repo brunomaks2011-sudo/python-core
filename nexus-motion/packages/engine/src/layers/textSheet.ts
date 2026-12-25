@@ -8,14 +8,14 @@ import { letters } from './reveal';
 
 /** Longest side of a sheet (px); graphics cards refuse very large textures. */
 export const MAX_SHEET = 4096;
-/** Empty texels around every run, so that neighbours never shine through. */
+/** Empty texels around every run, so that neighbors never shine through. */
 const MARGIN = 2;
 
 export interface Pen {
   /** CSS font. */
   font: string;
   letterSpacing: number;
-  /** CSS colour. */
+  /** CSS color. */
   fill: string;
   stroke: { color: string; width: number } | null;
 }

@@ -1,4 +1,4 @@
-/** Gradients of a few evenly spread colours. */
+/** Gradients of a few evenly spread colors. */
 import { mixColors, type RGBA } from './color';
 import { degToRad, type Vec2 } from './vec';
 
@@ -21,7 +21,7 @@ export function gradientSpan(kind: GradientKind, box: { x: number; y: number; wi
 }
 
 /**
- * The colour of a gradient at `t` (0..1). `offset` moves the colours along; what leaves at one end
+ * The color of a gradient at `t` (0..1). `offset` moves the colors along; what leaves at one end
  * comes back mirrored at the other, so 2 is a full round.
  */
 export function gradientColor(colors: readonly RGBA[], t: number, offset = 0): RGBA {

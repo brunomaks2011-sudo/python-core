@@ -17,6 +17,7 @@ import {
   type Project,
   type Script,
 } from '@nexus/core';
+import { assetForSandbox, forSandbox } from '../changes';
 import { mentionsPlugin, PLUGIN_CODE_LIMIT, readManifest, type ActivePlugin, type PluginManifest, type PluginSource } from '../plugins';
 import type { CommandCall, PluginFile } from '../protocol';
 import type { ScriptDiagnostic } from '../sandbox/compile';
@@ -55,15 +56,9 @@ export interface CommandOutput {
   message?: string;
 }
 
-/** Data sent to workers: thumbnails, AI history and carried plugins are not needed there. */
+/** The whole project, for a worker that starts from nothing. */
 export function projectForSandbox(project: Project): Project {
-  return {
-    ...project,
-    assets: project.assets.map(({ thumbnail: _t, ai: _ai, ...a }) => a),
-    ai: { routing: {}, history: [] },
-    renderQueue: [],
-    plugins: {},
-  };
+  return { ...project, ...forSandbox(project), assets: project.assets.map(assetForSandbox) };
 }
 
 function repairComposition(comp: Composition): Composition {

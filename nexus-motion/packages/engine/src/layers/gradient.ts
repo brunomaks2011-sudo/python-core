@@ -53,7 +53,8 @@ function paintOf(kind: GradientKind, colors: string[], offset: number, old: Pain
 function newPaint(kind: GradientKind): Paint {
   const [width, height] = kind === 'radial' ? [DISC, DISC] : [STRIP, 1];
   const pixels = new Uint8Array(width * height * 4);
-  const source = new BufferImageSource({ resource: pixels, width, height, format: 'rgba8unorm', alphaMode: 'no-premultiply-alpha', scaleMode: 'linear', addressMode: 'clamp-to-edge' });
+  // `draw` has multiplied the colors by their alpha already
+  const source = new BufferImageSource({ resource: pixels, width, height, format: 'rgba8unorm', alphaMode: 'premultiplied-alpha', scaleMode: 'linear', addressMode: 'clamp-to-edge' });
   return { key: '', kind, pixels, texture: new Texture({ source }), users: 0 };
 }
 

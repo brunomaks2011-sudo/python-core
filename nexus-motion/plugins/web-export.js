@@ -11,7 +11,7 @@ function movement(layer, fps) {
   return layer.sample(["x", "y", "rotation", "scale", "opacity"], times).map(({ scale: [scaleX, scaleY], ...rest }) => ({ ...rest, scaleX, scaleY }));
 }
 
-/** Leave out what lies on a straight line between its neighbours (Douglas-Peucker). */
+/** Leave out what lies on a straight line between its neighbors (Douglas-Peucker). */
 export function simplify(samples) {
   const keep = new Set([0, samples.length - 1]);
   const parts = [[0, samples.length - 1]];

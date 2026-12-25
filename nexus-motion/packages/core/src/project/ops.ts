@@ -267,7 +267,7 @@ export function layerKeyframeTimes(layer: Layer): number[] {
   return [...new Set(times.map((t) => Math.round(t * 1e6) / 1e6))].sort((a, b) => a - b);
 }
 
-/** Remove keyframes that equal their neighbours (cleanup after scripts / AI). */
+/** Remove keyframes that equal their neighbors (cleanup after scripts / AI). */
 export function simplifyKeyframes(layer: Layer, path: string): void {
   const prop = getPropForEdit(layer, path);
   if (!prop?.keyframes || prop.keyframes.length < 3) return;

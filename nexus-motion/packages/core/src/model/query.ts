@@ -28,9 +28,20 @@ export function layerCanSound(layer: Pick<Layer, 'type'>): boolean {
   return layer.type === 'audio' || layer.type === 'video' || layer.type === 'precomp' || layer.type === 'group';
 }
 
+const indexes = new WeakMap<readonly Layer[], Map<string, Layer>>();
+
 export function findLayer(comp: Composition, id: string | null | undefined): Layer | undefined {
   if (!id) return undefined;
-  return comp.layers.find((l) => l.id === id);
+  const { layers } = comp;
+  // the studio freezes its projects: lists that never change are worth an index
+  if (layers.length < 16 || !Object.isFrozen(layers)) return layers.find((l) => l.id === id);
+  let index = indexes.get(layers);
+  if (!index) {
+    index = new Map();
+    for (const l of layers) if (!index.has(l.id)) index.set(l.id, l);
+    indexes.set(layers, index);
+  }
+  return index.get(id);
 }
 
 export function findLayerAnywhere(project: Project, id: string): { comp: Composition; layer: Layer } | undefined {

@@ -332,7 +332,7 @@ describe('precompose', () => {
     const nested = precompose(p, c, [a.id], 'Pre');
     const pre = c.layers.find((l) => l.name === 'Pre')!;
     expect(pre.groupId).toBe(g.id);
-    // nested composition pixels map through the precomp layer (its content is centred on it)
+    // nested composition pixels map through the precomp layer (its content is centered on it)
     const m = Mat.multiply(world(c, pre), Mat.multiply(Mat.translate(-500, -300), world(nested, a)));
     expectSame([[0, 0], [100, 0], [0, 50]].map((pt) => Mat.apply(m, pt as [number, number])), before);
   });

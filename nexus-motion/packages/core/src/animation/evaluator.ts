@@ -10,7 +10,7 @@ import * as M from '../math/matrix';
 import type { Mat2D } from '../math/matrix';
 import type { Vec2 } from '../math/vec';
 import { degToRad } from '../math/vec';
-import { evaluateProp, hasExpression } from './keyframes';
+import { evaluateProp, hasExpression, isAnimated } from './keyframes';
 import { getPropDescriptor, getPropType, findLayer } from '../model/query';
 import { withinLimits, type PropertyDescriptor } from '../registry/descriptors';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
@@ -36,7 +36,7 @@ export interface EvaluatedEffect {
   id: string;
   type: string;
   enabled: boolean;
-  params: Record<string, PropValue>;
+  params: Readonly<Record<string, PropValue>>;
 }
 
 export interface EvaluatedMask {
@@ -55,7 +55,7 @@ export interface EvaluatedObject3D {
   visible: boolean;
   parentId: string | null;
   assetId: string | null;
-  props: Record<string, PropValue>;
+  props: Readonly<Record<string, PropValue>>;
 }
 
 export interface CameraState {
@@ -69,6 +69,29 @@ export interface CameraState {
 
 export interface EvaluatorOptions {
   expressions?: ExpressionResolver;
+  /** Keeps what does not move from frame to frame. Only for projects that are never changed in place. */
+  still?: StillValues;
+}
+
+/** Properties, divided into those that have the same value at every time, and the others. */
+interface Division {
+  still: Record<string, PropValue>;
+  moving: { key: string; prop: AnimProp; descriptor?: PropertyDescriptor }[];
+}
+
+/** The division of the properties of each layer, effect and object. */
+export type StillValues = WeakMap<Record<string, AnimProp>, Division>;
+
+function divide(props: Record<string, AnimProp>, descriptors: PropertyDescriptor[]): Division {
+  const table = byKey(descriptors);
+  const division: Division = { still: {}, moving: [] };
+  for (const [key, prop] of Object.entries(props)) {
+    const descriptor = table.get(key);
+    if (isAnimated(prop) || hasExpression(prop)) division.moving.push({ key, prop, descriptor });
+    else division.still[key] = descriptor ? withinLimits(prop.value, descriptor) : prop.value;
+  }
+  Object.freeze(division.still);
+  return division;
 }
 
 const tables = new WeakMap<PropertyDescriptor[], Map<string, PropertyDescriptor>>();
@@ -140,12 +163,15 @@ export class CompositionEvaluator {
     return evaluateProp(prop, this.localTime(layer, compTime), type);
   }
 
-  /** All values of a layer, an effect or a 3D object, within their limits. */
-  private evalAll(layer: Layer, prefix: string, props: Record<string, AnimProp>, descriptors: PropertyDescriptor[], compTime: number): Record<string, PropValue> {
-    const table = byKey(descriptors);
-    const out: Record<string, PropValue> = {};
-    for (const [key, prop] of Object.entries(props)) {
-      const d = table.get(key);
+  /** All values of a layer, an effect or a 3D object, within their limits. The same object as before when nothing moves. */
+  private evalAll(layer: Layer, prefix: string, props: Record<string, AnimProp>, descriptors: PropertyDescriptor[], compTime: number, unused?: string[]): Readonly<Record<string, PropValue>> {
+    let division = this.options.still?.get(props);
+    if (!division) this.options.still?.set(props, (division = divide(props, descriptors)));
+    const { still, moving } = (division ??= divide(props, descriptors));
+    if (!moving.length) return still;
+    const out = { ...still };
+    for (const { key, prop, descriptor: d } of moving) {
+      if (unused?.includes(key)) continue;
       const v = this.evalAnim(layer, `${prefix}.${key}`, prop, compTime, d?.type ?? 'number');
       out[key] = d ? withinLimits(v, d) : v;
     }
@@ -162,12 +188,12 @@ export class CompositionEvaluator {
   }
 
   transform(layer: Layer, compTime: number): EvaluatedTransform {
-    const t = layer.transform;
-    const table = byKey(TRANSFORM_PROPS);
-    const num = (k: string, d: number) => (t[k] ? (withinLimits(this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'number'), table.get(k)!) as number) : d);
-    const vec = (k: string, d: Vec2) => (t[k] ? (withinLimits(this.evalAnim(layer, `transform.${k}`, t[k], compTime, 'vec2'), table.get(k)!) as Vec2) : d);
+    const separate = layer.separatePosition && !!layer.transform.positionX && !!layer.transform.positionY;
+    const t = this.evalAll(layer, 'transform', layer.transform, TRANSFORM_PROPS, compTime, separate ? ['position'] : ['positionX', 'positionY']);
+    const num = (k: string, d: number) => (t[k] ?? d) as number;
+    const vec = (k: string, d: Vec2) => (t[k] ?? d) as Vec2;
     let position: Vec2;
-    if (layer.separatePosition && t.positionX && t.positionY) position = [num('positionX', 0), num('positionY', 0)];
+    if (separate) position = [num('positionX', 0), num('positionY', 0)];
     else position = vec('position', [this.comp.width / 2, this.comp.height / 2]);
     return {
       anchor: vec('anchor', [0, 0]),
@@ -182,7 +208,7 @@ export class CompositionEvaluator {
   }
 
   /** Content props evaluated (keyed by descriptor key). */
-  props(layer: Layer, compTime: number): Record<string, PropValue> {
+  props(layer: Layer, compTime: number): Readonly<Record<string, PropValue>> {
     return this.evalAll(layer, 'props', layer.props, layerPropDescriptors(layer), compTime);
   }
 
@@ -230,11 +256,11 @@ export class CompositionEvaluator {
   }
 
   /** Composition-space matrix of a layer including parents and groups (without camera). */
-  worldMatrix(layer: Layer, compTime: number, guard: Set<string> = new Set()): Mat2D {
+  worldMatrix(layer: Layer, compTime: number, guard: Set<string> = new Set(), tr?: EvaluatedTransform): Mat2D {
     const key = `${layer.id}@${compTime}`;
     const hit = this.worldCache.get(key);
     if (hit) return hit;
-    const local = this.localMatrix(layer, compTime);
+    const local = this.localMatrix(layer, compTime, tr);
     let world = local;
     const parent = this.transformParent(layer);
     if (parent && !guard.has(parent.id)) {
@@ -301,9 +327,9 @@ export class CompositionEvaluator {
     return m;
   }
 
-  /** Final composition-space matrix used for rendering (world + camera when applicable). */
-  renderMatrix(layer: Layer, compTime: number): Mat2D {
-    const world = this.worldMatrix(layer, compTime);
+  /** Final composition-space matrix used for rendering (world + camera when applicable). `tr`: the transform, if it is known. */
+  renderMatrix(layer: Layer, compTime: number, tr?: EvaluatedTransform): Mat2D {
+    const world = this.worldMatrix(layer, compTime, undefined, tr);
     if (layer.type === 'adjustment' || layer.type === 'camera') return world;
     const view = this.viewMatrix(compTime, this.worldDepth(layer, compTime));
     return view ? M.multiply(view, world) : world;

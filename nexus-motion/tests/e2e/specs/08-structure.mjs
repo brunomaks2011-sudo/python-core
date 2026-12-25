@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { nearAll, samePicture } from '../lib.mjs';
 
-/** Three rotated, scaled boxes off centre: anything that moves them shows. */
+/** Three rotated, scaled boxes off center: anything that moves them shows. */
 async function boxes(app) {
   await app.blank();
   await app.studio((s) => {
@@ -110,7 +110,7 @@ export default {
       for (const i of [0, 3, 4, 5]) nearAll(cut[i], bg, 3, `outside the mask (${i})`);
       await app.studio((s) => s.actions.addEffect('fill', [s.editor.comp().layers[0].id]));
       const [l, r] = await app.sample([[340, 360], [940, 360]]);
-      nearAll(l, r, 3, 'one colour covers both members');
+      nearAll(l, r, 3, 'one color covers both members');
       assert.ok(Math.abs(l[0] - 255) + l[1] > 60 || l[2] > 60, `the overlay replaced the red (${l})`);
     },
 

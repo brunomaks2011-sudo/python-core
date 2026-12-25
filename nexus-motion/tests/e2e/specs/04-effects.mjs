@@ -233,6 +233,45 @@ export default {
       assert.ok(a[1] > b[1] + 60, `from cyan to violet (${a} to ${b})`);
     },
 
+    'half transparent shapes and texts mix with what is behind them': async (app) => {
+      await app.blank({ width: 320, height: 180 });
+      await app.studio((s) => s.actions.updateComposition(s.editor.comp().id, { background: '#203040' }));
+      const pink = { size: [100, 100], fill: '#ff00aa', fill2: '#ff00aa' };
+      const halfPink = { size: [100, 100], fill: '#ff00aa80', fill2: '#ff00aa80' };
+      const cases = [
+        [pink, 0.5],
+        [{ ...pink, fillType: 'linear' }, 0.5],
+        [{ ...pink, fillType: 'radial' }, 0.5],
+        [{ ...pink, fillType: 'linear', fillOpacity: 0.5 }, 1],
+        [halfPink, 1],
+        [{ ...halfPink, fillType: 'linear' }, 1],
+        // these are drawn as a whole before they are made transparent
+        [{ ...pink, fillType: 'linear', strokeEnabled: true, strokeWidth: 60, stroke: '#ff00aa' }, 0.5],
+        [{ ...pink, repeatCount: 3 }, 0.5],
+      ];
+      for (const [props, opacity] of cases) {
+        await app.studio(
+          (s, [props, opacity]) => {
+            s.actions.deleteLayers(s.editor.comp().layers.map((l) => l.id));
+            s.actions.addLayer('shape', { name: 'Box', props: { shape: 'rectangle', ...props }, transform: { position: [160, 90], opacity } });
+          },
+          [props, opacity],
+        );
+        const [middle, side, ground] = await app.sample([[160, 90], [205, 90], [10, 10]]);
+        nearAll(ground, [32, 48, 64, 255], 1);
+        nearAll(middle, [144, 24, 117, 255], 2, JSON.stringify([props, opacity]));
+        if (!props.strokeEnabled) nearAll(side, [144, 24, 117, 255], 2);
+      }
+      // lines of text that touch must not show through each other
+      await app.studio((s) => {
+        s.actions.deleteLayers(s.editor.comp().layers.map((l) => l.id));
+        s.actions.addLayer('text', { name: 'Blocks', props: { text: '\u2588\u2588\n\u2588\u2588', fontSize: 60, lineHeight: 0.6, fill: '#ff00aa' }, transform: { position: [160, 90], opacity: 0.5 } });
+      });
+      const column = await app.sample([50, 60, 70, 80, 90, 100, 110, 120].map((y) => [160, y]));
+      for (const c of column) assert.ok(c[0] <= 146, `one layer of paint: ${JSON.stringify(column)}`);
+      assert.ok(column.some((c) => c[0] > 140), 'text is there');
+    },
+
     'compiles a custom shader live and reports its errors': async (app) => {
       app.allowErrors(/shader|GLSL|compile/i);
       await box(app);
@@ -284,6 +323,35 @@ export default {
         assert.ok((await app.coverage()) > 0.002, `${type} draws something`);
         await app.studio((s) => s.run('edit.undo'));
       }
+    },
+
+    'keeps the pictures of several 3D layers apart': async (app) => {
+      await app.blank({ width: 480, height: 270 });
+      await app.studio(async (s) => {
+        const code = `const space = (name, x, size, color, props = {}) =>
+  scene.create("scene3d", { name, x, y: 135, size, cameraPosition: [0, 0, 6], environment: "none", toneMapping: "none", ...props })
+    .object("box", { name: "Box", size: [3, 3, 3], material: "basic", color });
+space("Red", 80, [120, 120], "#ff0000");
+space("Green", 240, [120, 120], "#00ff00");
+space("Blue", 400, [100, 160], "#0000ff", { orbit: true, orbitSpeed: 1 });`;
+        await s.scripts.runScene(s.actions.newScript('scene', { name: 'Spaces', live: false, code }, { open: false }));
+      });
+      const names = async () => (await app.sample([[80, 135], [240, 135], [400, 135]])).map(([r, g, b]) => (r > 180 ? 'red' : g > 180 ? 'green' : b > 180 ? 'blue' : `${[r, g, b]}`)).join(' ');
+      const setRed = (path, value) =>
+        app.studio(
+          (s, [path, value]) => {
+            const red = s.editor.comp().layers.find((l) => l.name === 'Red');
+            s.actions.setProp([red.id], path.replace('BOX', red.objects[0].id), value);
+          },
+          [path, value],
+        );
+      assert.equal(await names(), 'red green blue');
+      await app.time(1); // only the last one moves
+      assert.equal(await names(), 'red green blue', 'after a second');
+      await setRed('props.size', [100, 100]);
+      assert.equal(await names(), 'red green blue', 'after a change of the size');
+      await setRed('objects.BOX.color', '#0000ff');
+      assert.equal(await names(), 'blue green blue', 'after a change of the color');
     },
 
     'shows what is behind a 3D layer that glows or has depth of field': async (app) => {

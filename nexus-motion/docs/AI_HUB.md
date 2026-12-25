@@ -98,7 +98,7 @@ Suggested code is tried out first. Then you compare it with yours, and **Apply**
 
 **Improve prompt** turns a rough idea into a full description. Up to four pictures can be made at once, and reference pictures show the style.
 
-Requests run in the background, so you can go on working. Results become files of the project and remember their prompt.
+Requests run in the background, so you can go on working. Results become files of the project and remember their prompt. **Add** puts one into the composition, or drag it to the picture or the timeline.
 
 ## Video
 

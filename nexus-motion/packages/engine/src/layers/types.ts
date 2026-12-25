@@ -1,5 +1,5 @@
 import type { Container, Renderer } from 'pixi.js';
-import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue } from '@nexus/core';
+import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue, StillValues } from '@nexus/core';
 import type { AssetCache } from '../assets/AssetCache';
 import type { EffectImpl } from '../effects/builtin';
 
@@ -30,6 +30,8 @@ export interface EngineServices {
   readonly offline: boolean;
   /** Effects by type. */
   readonly effects: Readonly<Record<string, EffectImpl>>;
+  /** Values of properties that do not move, which every frame needs again. */
+  readonly still: StillValues;
 }
 
 export interface ContentFrame {
@@ -39,7 +41,8 @@ export interface ContentFrame {
   layer: Layer;
   evaluator: CompositionEvaluator;
   expressions?: ExpressionResolver;
-  props: Record<string, PropValue>;
+  /** The same object as in the last frame if nothing moves. */
+  props: Readonly<Record<string, PropValue>>;
   compTime: number;
   localTime: number;
   sourceTime: number;
@@ -62,5 +65,10 @@ export interface LayerContent {
   resize?(frame: ContentFrame): void;
   /** Bounds of the content in layer space (anchor-relative, before transform). */
   bounds(): Rect;
+  /**
+   * The content consists of parts, but no two of them lie on top of each other. Then the parts
+   * can be made transparent instead of a picture of the whole, which takes much less time.
+   */
+  readonly flat?: boolean;
   destroy(): void;
 }

@@ -7,7 +7,7 @@ import type { ColorString } from '../model/types';
 export type { ColorString };
 export type RGBA = [number, number, number, number];
 
-/** The CSS colour names. */
+/** The CSS color names. */
 const NAMES = new Map(
   (
     'aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd ' +
@@ -74,7 +74,7 @@ function lookUp(input: string): RGBA | null {
 }
 
 /**
- * Parse a CSS colour: "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb()", "hsl()" (with
+ * Parse a CSS color: "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb()", "hsl()" (with
  * commas or spaces) or a name. Anything else is black.
  */
 export function parseColor(input: string | number | RGBA | undefined | null): RGBA {
@@ -106,7 +106,7 @@ export function colorAlpha(input: string): number {
 }
 
 /**
- * From one colour to another. The less a colour shows, the less it counts: like in CSS, a colour
+ * From one color to another. The less a color shows, the less it counts: like in CSS, a color
  * that turns "transparent" (which is a clear black) gets clear and not dark.
  */
 export function mixColors(a: RGBA, b: RGBA, t: number): RGBA {

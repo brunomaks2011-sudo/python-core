@@ -17,7 +17,7 @@ const cx = W / 2;
 const cy = H / 2;
 const R = 330 * u;
 
-// sixty ticks: one short line, repeated around the centre
+// sixty ticks: one short line, repeated around the center
 const ticks = scene.create("line", { name: "Ticks", x: cx, y: cy, points: [[0, -R - 52 * u], [0, -R - 76 * u]], stroke: { color: "#4A4F60", width: 5 * u }, repeatCount: 60, repeatRotation: 6 });
 ticks.animate({ rotation: 30 * count, duration: count, easing: "linear" });
 ticks.animate({ opacity: 0, scale: 1.5, delay: count, duration: 0.4, easing: "easeOutQuad" });
@@ -35,7 +35,7 @@ for (const i of range(count)) {
   digit.animate({ scale: 0.7, opacity: 0, delay: i + 0.78, duration: 0.22, easing: "easeInCubic" });
 }
 
-// the last word arrives with a wave of colour
+// the last word arrives with a wave of color
 const reach = Math.hypot(W, H) / 2;
 COLORS.slice(1, 4).forEach((color, i) => {
   const wave = scene.create("circle", { name: `Wave ${i + 1}`, x: cx, y: cy, radius: reach, color, scale: 0, start: count });

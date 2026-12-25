@@ -283,6 +283,14 @@ export default {
       await app.settle();
       const [px] = await app.sample([[320, 180]]);
       assert.ok(px[0] > 230 && px[1] < 25 && px[2] > 230, `the picture is in the composition (${px})`);
+      // it can also be dragged there. A browser would hand the picture over as a file from outside
+      const drop = { targetPosition: { x: 200, y: 150 } };
+      const viewer = page.locator('[data-testid=viewer]');
+      await page.locator('.job-media img').dragTo(viewer, drop);
+      await page.locator('.job-asset .ellipsis').dragTo(viewer, drop);
+      const [layers, assets] = await app.studio((s) => [s.editor.comp().layers.map((l) => l.source?.assetId), s.project().assets.length]);
+      assert.deepEqual(layers, [asset.id, asset.id, asset.id]);
+      assert.equal(assets, 1, 'nothing was imported');
     }),
 
     'cleans drawings written by a model': withAI(async (app, ai) => {

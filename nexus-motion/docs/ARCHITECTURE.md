@@ -35,7 +35,7 @@ What a layer or effect offers is described once, in a registry ([`packages/core/
 
 ## Changes
 
-There is one way to change a project: `doc.apply("Label", (project) => { … })` in [`state/doc.ts`](../apps/studio/src/state/doc.ts). It makes one undo step. Drags use a transaction, so that a whole drag is one step while the viewer follows it live. Documents are immutable (immer), which makes undo cheap and tells the renderer what changed.
+There is one way to change a project: `doc.apply("Label", (project) => { … })` in [`state/doc.ts`](../apps/studio/src/state/doc.ts). It makes one undo step. Drags use a transaction, so that a whole drag is one step while the viewer follows it live. Documents are immutable (immer), and frozen: whoever writes into one gets an error. This makes undo cheap, and what is the same object as before did not change. The renderer, the interface and the sandbox all rely on that.
 
 - [`state/actions.ts`](../apps/studio/src/state/actions.ts) holds what the interface does with layers.
 - [`services/commands.ts`](../apps/studio/src/services/commands.ts) lists every command once. Menus, buttons, shortcuts and the command palette run the same ones.
@@ -57,7 +57,7 @@ Composition ──► CompositionEvaluator ──► CompRenderer ──► canv
 
 All of it is a function of time. Particles, noise and random numbers are calculated from seeds, not simulated frame by frame. So any frame can be drawn directly, and an export shows what the viewer showed.
 
-It also makes the graphics driver replaceable. When it crashes or is updated, everything on the graphics card is gone, and the browser hands out an empty context a moment later. [`context.ts`](../packages/engine/src/gl/context.ts) notices, the engine throws its nodes away and draws the frame from the project again. An export waits and repeats the frame it was at.
+It also makes the graphics driver replaceable. When it crashes or is updated, everything on the graphics card is gone, and the browser hands out an empty context a moment later. [`context.ts`](../packages/engine/src/gl/context.ts) notices, the engine throws its nodes away and draws the frame from the project again. An export asks the driver after every picture whether it is still there. If not, it waits and repeats that frame.
 
 The viewer draws when something changed or while it plays, at most once per screen refresh. If a composition is too heavy for real time, playback skips frames and the sound stays in sync. Exports ask for exact frames: the engine waits until pictures are loaded, videos show the right frame and expressions are calculated.
 
@@ -70,7 +70,7 @@ Every piece of code runs in a [sandbox worker](../packages/scripting/src/sandbox
 - **Scene scripts** build layers with the [scene API](../packages/scripting/src/sandbox/sceneApi.ts). Their layers are marked with the script and a key. When the script runs again, [`scriptMerge.ts`](../packages/core/src/project/scriptMerge.ts) matches layers by key and keeps every property that was edited by hand.
 - **Macros** and plugin commands edit a copy of the project, which comes back as one undo step.
 - **Composition as code** turns a composition into a description in code and back, without loss ([`codegen/declarative.ts`](../packages/core/src/codegen/declarative.ts)).
-- **Expressions** run in a worker that stays. The [ExpressionService](../packages/scripting/src/host/expressionService.ts) asks for the next frames in advance while playing, so drawing never waits for it.
+- **Expressions** run in a worker that stays. The [ExpressionService](../packages/scripting/src/host/expressionService.ts) asks for the next frames in advance while playing, so drawing never waits for it. After an edit the worker gets only the layers that are new, and until it answers, the viewer shows the values it had.
 
 The code editor knows the API from [`typings.ts`](../packages/scripting/src/typings.ts), which is generated from the registries, plugins included.
 
@@ -85,7 +85,7 @@ Adapters never see a key. They get a `fetch` that adds it on the other side: in 
 
 ## Export
 
-[`Exporter.ts`](../packages/engine/src/export/Exporter.ts) opens an engine of its own with its own WebGL context, so the editor stays usable. Frames go to WebCodecs (MP4, WebM), a GIF or PNG encoder, or, on the desktop, to an FFmpeg process (MOV with ProRes, for example). On the desktop the file is written while it is encoded, so length is not limited by memory.
+[`Exporter.ts`](../packages/engine/src/export/Exporter.ts) opens an engine of its own with its own WebGL context, so the editor stays usable. Frames go to WebCodecs (MP4, WebM), to workers that make a GIF, to a PNG or JPEG encoder, or, on the desktop, to an FFmpeg process (MOV with ProRes, for example). On the desktop the file is written while it is encoded, so length is not limited by memory.
 
 ## Two editions
 
@@ -101,7 +101,9 @@ The studio reaches the outside world only through [`platform/types.ts`](../apps/
 ## Large projects
 
 - Only layers that can be seen at the current time are drawn: not those outside the picture, fully transparent or without size. A 3D scene is drawn again only when something in it changes. Everything that is expensive to make (text sheets, masks, shapes, 3D geometry, decoded files) is kept until its input changes.
-- Letters of a text share a texture, shapes with the same colors share a gradient, three.js and Monaco are loaded when they are needed first.
+- An edit costs what it changes, not what the project holds. Unchanged layers stay the same objects, and properties without keyframes and expressions are evaluated once.
+- Letters of a text share a texture, shapes with the same colors share a gradient. A half-transparent shape is drawn directly; only layers whose parts overlap need a picture of their own first.
+- Pictures of 3D scenes go straight from one graphics context to the other. Three.js and Monaco are loaded when they are needed first.
 - The timeline draws only visible rows and keyframes, on a canvas.
 - Textures, dashes, particles and the room around effects have upper bounds, so an absurd number makes a picture coarse and does not end the app.
 

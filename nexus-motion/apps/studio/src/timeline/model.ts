@@ -100,7 +100,7 @@ export interface LayerDrop {
 
 /**
  * Where dragged layers land. Between two rows the level is free within what the
- * neighbours allow, so `wanted` (the level the pointer asks for) decides whether a layer
+ * neighbors allow, so `wanted` (the level the pointer asks for) decides whether a layer
  * dropped below the last member of a group still belongs to it.
  */
 export function layerDropAt(comp: Composition, rows: Row[], ids: string[], y: number, wanted: number, regroup = true): LayerDrop {
