@@ -5,6 +5,7 @@
 import { cloneValue } from '../animation/interpolate';
 import { getEffectDescriptor } from '../registry/effects';
 import { getLayerType, TRANSFORM_PROPS } from '../registry/layerTypes';
+import { LABEL_COLORS } from '../registry/labels';
 import { object3DDescriptors, OBJECT3D_LABELS } from '../registry/objects3d';
 import { isAnimatableDescriptor, type PropertyDescriptor } from '../registry/descriptors';
 import { rectPath } from '../math/path';
@@ -26,8 +27,6 @@ import {
   type RenderSettings,
   type Script,
 } from './types';
-
-export const LABEL_COLORS = ['#00E5FF', '#7C4DFF', '#FF4FA3', '#FFB020', '#3DDC97', '#4F8BFF', '#FF6B4A', '#B8C1CC', '#E8E25C', '#2FD3C6'];
 
 export const anim = <T extends PropValue>(value: T): AnimProp<T> => ({ value: cloneValue(value) });
 
@@ -106,7 +105,7 @@ const LAYER_NAMES: Partial<Record<LayerType, string>> = {
   precomp: 'Precomp', adjustment: 'Adjustment', shader: 'Shader', particles: 'Particles', scene3d: '3D Scene', camera: 'Camera',
 };
 
-export function createLayer(type: LayerType, comp: Pick<Composition, 'width' | 'height' | 'duration' | 'layers'>, init: LayerInit = {}): Layer {
+export function createLayer(type: LayerType, comp: Pick<Composition, 'width' | 'height' | 'duration'>, init: LayerInit = {}): Layer {
   const desc = getLayerType(type);
   const props = desc ? propsFromDescriptors(desc.props, { ...propDefaults(type, comp), ...(init.props ?? {}) }) : {};
   // keep unknown (dynamic) props that callers pass explicitly, e.g. shader uniforms
@@ -115,7 +114,7 @@ export function createLayer(type: LayerType, comp: Pick<Composition, 'width' | '
     id: uid('ly'),
     name: init.name ?? LAYER_NAMES[type] ?? 'Layer',
     type,
-    label: init.label ?? LABEL_COLORS[(comp.layers?.length ?? 0) % LABEL_COLORS.length],
+    label: init.label ?? desc?.color ?? LABEL_COLORS.Gray,
     visible: true,
     solo: false,
     locked: false,
@@ -137,9 +136,6 @@ export function createLayer(type: LayerType, comp: Pick<Composition, 'width' | '
     script: null,
   };
   if (type === 'scene3d') layer.objects = [];
-  if (type === 'camera') {
-    layer.label = '#B8C1CC';
-  }
   return layer;
 }
 

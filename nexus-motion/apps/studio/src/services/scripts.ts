@@ -2,7 +2,7 @@
  * Script service: runs scene scripts, macros and "composition as code" in the sandbox and
  * merges the results into the project without destroying visual edits.
  */
-import { findComposition, generateCompositionCode, mergeScriptLayers, sameData, type Composition, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
+import { findComposition, generateCompositionCode, getPropDescriptor, mergeScriptLayers, sameData, uid, type Composition, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
 import { changedControls, mentionsPlugin, mergeControls, type RunLog, type RunResult, type SceneOutput } from '@nexus/scripting';
 import type { Draft } from 'immer';
 import type { EditPhase } from '../components/fields';
@@ -167,6 +167,21 @@ class ScriptService {
       if (useEditor.getState().compId !== script.compositionId && script.compositionId) editor.openComp(script.compositionId);
     }
     return true;
+  }
+
+  /** Hand layers back to their script, or one property of them: what was changed by hand is dropped. */
+  resetEdits(layerIds: string[], path?: string): void {
+    const made = doc.project.compositions.flatMap((c) => c.layers).filter((l) => l.script && layerIds.includes(l.id));
+    if (!made.length) return;
+    const joins = uid('reset');
+    doc.apply(
+      path ? `Reset ${getPropDescriptor(made[0], path)?.label ?? path} to the script` : 'Reset visual edits',
+      (p) => {
+        for (const c of p.compositions) for (const l of c.layers) if (l.script && layerIds.includes(l.id)) l.script.overrides = path ? l.script.overrides.filter((x) => x !== path) : [];
+      },
+      { merge: joins },
+    );
+    for (const id of new Set(made.map((l) => l.script!.scriptId))) void this.runScene(id, { joins });
   }
 
   private succeeded(script: Script, out: SceneOutput, durationMs: number): void {

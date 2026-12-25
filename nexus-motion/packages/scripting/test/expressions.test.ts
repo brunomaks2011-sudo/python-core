@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEffect, createLayer, createProject, setKeyframe, type Layer, type Project } from '@nexus/core';
+import { createEffect, createLayer, createMask, createObject3D, createProject, getProp, isAnimatableDescriptor, listLayerProps, propReference, setKeyframe, type Layer, type Project } from '@nexus/core';
 import { checkExpression, ExpressionEngine, exprKey } from '../src/sandbox/expressions';
 
 function setup(build: (p: Project, add: (l: Layer) => Layer) => void) {
@@ -168,5 +168,43 @@ describe('expression engine', () => {
     expect(r.errors).toEqual({});
     expect(r.values[exprKey(l.id, 'transform.rotation')]).toBe(45);
     expect(r.values[exprKey(l.id, 'transform.opacity')]).toBe(0.25);
+  });
+
+  it('finds every property under the name that the app gives it', () => {
+    let all!: Layer;
+    const { project, comp, engine } = setup((p, add) => {
+      const c = p.compositions[0];
+      add(createLayer('null', c, { name: 'Twin' }));
+      all = add(createLayer('scene3d', c, { name: 'The "whole" lot', transform: { position: [11, 12], depth: 13, rotation: 14 } }));
+      all.effects.push(createEffect('glow'), createEffect('glow', { outerStrength: 7 }), createEffect('blur', {}, 'Soft'));
+      all.masks.push(createMask({ feather: 9 }));
+      all.objects!.push(createObject3D('box', { position: [1, 2, 3] }, 'Crate'));
+      all.timeRemap = { enabled: true, value: 0.5 };
+      add(createLayer('text', c, { name: 'Twin', props: { text: 'Second', fontSize: 33 } }));
+    });
+    const twin = comp.layers[2];
+    expect(propReference(comp, comp.layers[0], 'transform.opacity')).toBe('thisComp.layer("Twin").opacity');
+    expect(propReference(comp, twin, 'props.fontSize')).toBe('thisComp.layer(3).props.fontSize');
+    expect(propReference(comp, all, `effects.${all.effects[1].id}.outerStrength`)).toBe('thisComp.layer("The \\"whole\\" lot").effect(2)("outerStrength")');
+    expect(propReference(comp, all, 'nonsense')).toBeNull();
+
+    // a copy of the layer takes each property from it
+    const copies: Array<{ copy: Layer; path: string; code: string; value: unknown }> = [];
+    for (const layer of [all, twin]) {
+      for (const { path, prop, descriptor } of listLayerProps(layer)) {
+        if (!isAnimatableDescriptor(descriptor)) continue;
+        const copy: Layer = { ...structuredClone(layer), id: `copy-${copies.length}`, name: 'Copy' };
+        const code = propReference(comp, layer, path)!;
+        getProp(copy, path)!.expression = code;
+        copies.push({ copy, path, code, value: prop.value });
+      }
+    }
+    expect(copies.length).toBeGreaterThan(70);
+    comp.layers.push(...copies.map((c) => c.copy));
+    engine.setProject({ ...project });
+    const { errors, values } = engine.evaluateComp(comp.id, 0);
+    expect(errors).toEqual({});
+    const same = ({ copy, path, value }: (typeof copies)[number]) => JSON.stringify(values[exprKey(copy.id, path)]).toLowerCase() === JSON.stringify(value).toLowerCase();
+    expect(copies.filter((c) => !same(c)).map((c) => [c.code, values[exprKey(c.copy.id, c.path)], c.value])).toEqual([]);
   });
 });

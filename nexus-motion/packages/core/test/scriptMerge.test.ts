@@ -91,13 +91,16 @@ describe('mergeScriptLayers', () => {
     });
   });
 
-  it('keeps visual overrides and UI state across re-runs', () => {
+  it('keeps visual overrides, solo and lock across re-runs', () => {
     const { compositions: [comp] } = createProject();
     mergeScriptLayers(comp, 's1', [gen(comp, 'a', 10)]);
     const a = comp.layers[0];
     setLayerProp(a, 'transform.rotation', 45, 0); // records override
     setLayerProp(a, `effects.${a.effects[0].id}.outerStrength`, 7, 0);
+    a.solo = true;
+    a.locked = true;
     a.visible = false;
+    markScriptOverride(a, 'layer.visible');
     a.blendMode = 'screen';
     markScriptOverride(a, 'layer.blendMode');
     mergeScriptLayers(comp, 's1', [gen(comp, 'a', 99)]);
@@ -107,7 +110,24 @@ describe('mergeScriptLayers', () => {
     expect(b.effects[0].params.outerStrength.value).toBe(7);
     expect(b.visible).toBe(false);
     expect(b.blendMode).toBe('screen');
+    expect([b.solo, b.locked]).toEqual([true, true]);
     expect(b.script?.overrides).toContain('transform.rotation');
+  });
+
+  it('takes switches, color and notes from the script until they are changed by hand', () => {
+    const { compositions: [comp] } = createProject();
+    const run = (o: Partial<Layer>) => mergeScriptLayers(comp, 's1', [gen(comp, 'a', 10, (l) => Object.assign(l, o))]);
+    run({ visible: false, muted: true, shy: true, label: '#111111', notes: 'one' });
+    run({ visible: true, muted: false, shy: false, label: '#222222', notes: 'two' });
+    expect(comp.layers[0]).toMatchObject({ visible: true, muted: false, shy: false, label: '#222222', notes: 'two' });
+
+    // what a macro changes counts as changed by hand
+    const before = structuredClone({ compositions: [comp] });
+    Object.assign(comp.layers[0], { visible: false, label: '#333333', notes: 'mine' });
+    recordScriptOverrides(before, { compositions: [comp] });
+    expect(comp.layers[0].script!.overrides.sort()).toEqual(['layer.label', 'layer.notes', 'layer.visible']);
+    run({ visible: true, muted: true, label: '#444444', notes: 'three' });
+    expect(comp.layers[0]).toMatchObject({ visible: false, muted: true, label: '#333333', notes: 'mine' });
   });
 
   it('remaps references between generated layers and drops dangling ones', () => {

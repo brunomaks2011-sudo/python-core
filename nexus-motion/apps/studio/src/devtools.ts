@@ -26,6 +26,8 @@ import * as templates from './services/ai/templates';
 import * as threads from './services/ai/threads';
 
 const handle = {
+  /** The app has started, and its first project is open. */
+  started: false,
   doc,
   docState: () => useDoc.getState(),
   project: () => useDoc.getState().project,
@@ -55,4 +57,8 @@ declare global {
 
 export function exposeDevHandle(): void {
   window.studio = handle;
+}
+
+export function markStarted(): void {
+  handle.started = true;
 }

@@ -13,6 +13,8 @@ export interface MenuItem {
   checked?: boolean;
   separator?: boolean;
   title?: string;
+  /** Shown as a dot in front of the label. */
+  color?: string;
   submenu?: MenuItem[];
   /** Use a registered command (label, shortcut, enabled, checked come from it). */
   command?: string;
@@ -117,6 +119,7 @@ function MenuList({ items, x, y, onDone, level = 0 }: { items: MenuItem[]; x: nu
             }}
           >
             <span className="check">{it.checked ? <Check size={13} /> : null}</span>
+            {it.color ? <span className="dot" style={{ background: it.color }} /> : null}
             <span className="label">{it.label}</span>
             {it.shortcut ? <span className="shortcut">{formatShortcut(it.shortcut)}</span> : null}
             {it.submenu ? <ChevronRight size={13} className="faint" /> : null}

@@ -113,6 +113,30 @@ export default {
       assert.ok(json(path.join(copy, 'film.nexus')).assets.every((a) => a.uri.startsWith('./media/')));
     },
 
+    'opens the showreel, and saves it with its music': async (app) => {
+      await app.menu('file', 'Open the Showreel');
+      const opened = () => app.waitFor((s) => s.project().name.includes('howreel') && !s.uiState().dialogs.length, null, 'the film', 15000);
+      await opened();
+      assert.ok((await app.studio((s) => s.project().assets[0].uri)).startsWith('file:///'), 'the music is a file like imported media');
+      const tiles = async () => {
+        await app.time(5);
+        return new Set((await app.sample([200, 600, 1000, 1400, 1800].flatMap((x) => [200, 540, 880].map((y) => [x, y])))).map(String));
+      };
+      assert.ok((await tiles()).size >= 4);
+
+      mkdirSync(app.file('films'));
+      const file = app.file('films', 'My showreel.nexus');
+      await app.answer(file);
+      assert.ok(await app.studio((s) => s.projects.save()));
+      assert.match(json(file).assets[0].uri, /^\.\/My%20showreel%20media\/[^/]+\.mp3$/);
+      await app.quit();
+      await app.launch([file]);
+      await opened();
+      assert.ok((await tiles()).size >= 4);
+      assert.deepEqual(await app.toasts(), []);
+      assert.ok(await app.page.evaluate(async (url) => (await fetch(url)).ok, await app.studio((s) => s.assetUrl(s.project().assets[0]))), 'the music is there');
+    },
+
     'plays video files from the disk and finds any moment in them': async (app) => {
       if (!hasFfmpeg) return;
       const clip = app.file('clip.mp4');

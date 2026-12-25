@@ -1,6 +1,6 @@
 /** Layers rendered offscreen into a texture: precomps, GLSL shader layers and particles. */
 import { Container, Matrix, Particle, ParticleContainer, Rectangle, Sprite, Texture, type RenderTexture } from 'pixi.js';
-import { findComposition, type PropValue, type Vec2 } from '@nexus/core';
+import { findComposition, type Composition, type PropValue, type Vec2 } from '@nexus/core';
 import { createLayerShader } from '../effects/custom';
 import { affordable, targetOfSize } from '../gl/target';
 import { particleParams, simulateParticles, type ParticleState } from '../particles/simulate';
@@ -28,20 +28,29 @@ export class PrecompContent implements LayerContent {
     this.view.anchor.set(0.5);
   }
 
+  private shown(frame: ContentFrame): Composition | undefined {
+    const id = frame.layer.source?.compositionId;
+    const comp = id ? findComposition(frame.project, id) : undefined;
+    if (comp) this.size = [comp.width, comp.height];
+    return comp;
+  }
+
+  resize(frame: ContentFrame): void {
+    this.shown(frame);
+  }
+
   update(frame: ContentFrame): void {
-    const compId = frame.layer.source?.compositionId ?? null;
-    const comp = compId ? findComposition(frame.project, compId) : undefined;
+    const comp = this.shown(frame);
     if (!comp || frame.depth > 12) {
       this.view.visible = false;
       return;
     }
     this.view.visible = true;
-    if (compId !== this.compId) {
+    if (comp.id !== this.compId) {
       this.nested?.destroy();
-      this.nested = this.factory(compId!, frame.depth + 1);
-      this.compId = compId;
+      this.nested = this.factory(comp.id, frame.depth + 1);
+      this.compId = comp.id;
     }
-    this.size = [comp.width, comp.height];
     const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
     this.res = affordable(Math.round(res * 20) / 20, comp.width, comp.height);
     this.rt = targetOfSize(this.rt, comp.width * this.res, comp.height * this.res);
@@ -76,7 +85,12 @@ export class ShaderContent implements LayerContent {
     this.holder.addChild(this.quad);
   }
 
+  resize(frame: ContentFrame): void {
+    this.size = vec(frame.props.size, [frame.comp.width, frame.comp.height]).map((v) => Math.max(0, v)) as Vec2;
+  }
+
   update(frame: ContentFrame): void {
+    this.resize(frame);
     const code = String(frame.props.code ?? '');
     if (code !== this.code || !this.shader) {
       this.code = code;
@@ -84,8 +98,6 @@ export class ShaderContent implements LayerContent {
       this.quad.filters = [this.shader.filter];
     }
     frame.services.diagnose(`layer:${frame.layer.id}:shader`, this.shader.ok ? null : this.shader.compiled.diagnostics.map((d) => (d.line ? `line ${d.line}: ${d.message}` : d.message)).join('\n'));
-    this.size = vec(frame.props.size, [frame.comp.width, frame.comp.height]);
-    this.size = [Math.max(0, this.size[0]), Math.max(0, this.size[1])];
     const res = affordable(Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale))), ...this.size);
     const w = Math.max(1, Math.round(this.size[0] * res));
     const h = Math.max(1, Math.round(this.size[1] * res));

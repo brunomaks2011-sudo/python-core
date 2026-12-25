@@ -23,6 +23,11 @@ export function findComposition(project: Project, id: string | null | undefined)
   return project.compositions.find((c) => c.id === id);
 }
 
+/** Whether there can be sound in a layer, so that muting it makes sense. */
+export function layerCanSound(layer: Pick<Layer, 'type'>): boolean {
+  return layer.type === 'audio' || layer.type === 'video' || layer.type === 'precomp' || layer.type === 'group';
+}
+
 export function findLayer(comp: Composition, id: string | null | undefined): Layer | undefined {
   if (!id) return undefined;
   return comp.layers.find((l) => l.id === id);
@@ -148,6 +153,36 @@ export function getPropDescriptor(layer: Layer, path: string): PropertyDescripto
 
 export function getPropType(layer: Layer, path: string): ValueType {
   return getPropDescriptor(layer, path)?.type ?? 'number';
+}
+
+/** How expressions call the parts of a transform that have another name there. */
+const TRANSFORM_NAMES: Record<string, string> = { anchor: 'anchorPoint', positionX: 'xPosition', positionY: 'yPosition' };
+const MASK_NAMES: Record<string, string> = { path: 'maskPath', feather: 'maskFeather', opacity: 'maskOpacity' };
+
+/** The way to a property in an expression of the same composition: `thisComp.layer("Title").opacity`. */
+export function propReference(comp: Composition, layer: Layer, path: string): string | null {
+  const p = parsePropPath(path);
+  if (!p) return null;
+  /** By name; by number if another one before it has the same name. */
+  const pick = <T extends { id: string }>(all: T[], id: string | undefined, name: (item: T) => string): string => {
+    const at = all.findIndex((x) => x.id === id);
+    return at < 0 || all.findIndex((x) => name(x) === name(all[at])) !== at ? String(at + 1) : JSON.stringify(name(all[at]));
+  };
+  const from = `thisComp.layer(${pick(comp.layers, layer.id, (l) => l.name)})`;
+  switch (p.kind) {
+    case 'transform':
+      return `${from}.${TRANSFORM_NAMES[p.key] ?? p.key}`;
+    case 'props':
+      return `${from}.props.${p.key}`;
+    case 'effects':
+      return `${from}.effect(${pick(layer.effects, p.ownerId, (e) => e.name ?? e.type)})(${JSON.stringify(p.key)})`;
+    case 'masks':
+      return `${from}.mask(${pick(layer.masks, p.ownerId, (m) => m.name)}).${MASK_NAMES[p.key] ?? p.key}`;
+    case 'objects':
+      return `${from}.object(${pick(layer.objects ?? [], p.ownerId, (o) => o.name)}).${p.key}`;
+    case 'timeRemap':
+      return `${from}.timeRemap`;
+  }
 }
 
 export interface PropEntry {

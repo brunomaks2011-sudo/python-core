@@ -5,7 +5,6 @@
  */
 import {
   CompositionEvaluator,
-  LABEL_COLORS,
   Mat,
   OBJECT3D_LABELS,
   canParent,
@@ -340,13 +339,27 @@ function nextName(comp: Composition, name: string, first = 2): string {
 
 export type LayerFieldPatch = Partial<Pick<Layer, 'name' | 'visible' | 'solo' | 'locked' | 'shy' | 'muted' | 'label' | 'blendMode' | 'motionBlur' | 'notes' | 'collapsed'>>;
 
-const FIELD_OVERRIDES: Record<string, string> = { name: 'layer.name', blendMode: 'layer.blendMode', motionBlur: 'layer.motionBlur' };
-
 export function setLayerFields(ids: string[], patch: LayerFieldPatch, label = 'Layer settings'): void {
   doc.apply(label, (p) =>
     eachLayer(p, ids, (l) => {
       Object.assign(l, patch);
-      for (const k of Object.keys(patch)) if (FIELD_OVERRIDES[k]) markScriptOverride(l, FIELD_OVERRIDES[k]);
+      // solo and lock are for the one who works: scripts leave them alone anyway
+      for (const k of Object.keys(patch)) if (k !== 'solo' && k !== 'locked') markScriptOverride(l, `layer.${k}`);
+    }),
+  );
+}
+
+/** Show or hide layers. Sound layers have nothing to see: they fall silent instead. */
+export function toggleLayers(ids: string[]): void {
+  const comp = activeComp();
+  const first = comp && ids.length ? findLayer(comp, ids[0]) : undefined;
+  if (!first) return;
+  const on = first.type === 'audio' ? !!first.muted : !first.visible;
+  doc.apply(on ? 'Turn layers on' : 'Turn layers off', (p) =>
+    eachLayer(p, ids, (l) => {
+      const field = l.type === 'audio' ? 'muted' : 'visible';
+      l[field] = field === 'muted' ? !on : on;
+      markScriptOverride(l, `layer.${field}`);
     }),
   );
 }
@@ -663,18 +676,19 @@ export function toggleExpressionEnabled(layerId: string, path: string): void {
   );
 }
 
-export function resetProp(layerId: string, path: string): void {
-  const comp = activeComp();
-  const layer = comp && findLayer(comp, layerId);
+/** Back to the value that a new layer would have, without keyframes and expression. */
+export function resetProp(ids: string[], path: string): void {
+  const layer = findLayer(activeComp() ?? ({ layers: [] } as unknown as Composition), ids[0]);
   if (!layer) return;
-  const def = resetValue(comp, layer, path);
-  if (def === undefined) return;
-  doc.apply('Reset property', (p) =>
-    eachLayer(p, [layerId], (l) => {
+  doc.apply(`Reset ${propLabel(layer, path)}`, (p) =>
+    eachLayer(p, ids, (l, comp) => {
       const prop = getPropForEdit(l, path);
-      if (!prop) return;
-      prop.value = cloneValue(def);
+      const value = resetValue(comp, l, path);
+      if (!prop || value === undefined) return;
+      prop.value = value;
       delete prop.keyframes;
+      delete prop.expression;
+      delete prop.expressionEnabled;
       markScriptOverride(l, path);
     }),
   );
@@ -1149,7 +1163,6 @@ export function pasteLayers(): number {
   if (!comp || !layerClipboard.length) return 0;
   const known = new Set([...comp.layers.map((l) => l.id), ...layerClipboard.map((e) => e.layer.id)]);
   const { layers: copies, ids } = cloneLayers(layerClipboard.map(({ layer, free }) => (free && [layer.parentId, layer.groupId].some((id) => id && !known.has(id)) ? free : layer)));
-  for (const c of copies) c.label ??= LABEL_COLORS[0];
   doc.apply('Paste layers', (p) => {
     const c = compOf(p);
     if (!c) return;

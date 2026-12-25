@@ -29,16 +29,22 @@ export class App {
     page.on('pageerror', (e) => this.errors.push(`${e.message}\n${(e.stack ?? '').split('\n').slice(1, 4).join('\n')}`));
   }
 
-  /** Load the app and wait for the panels, the renderer and the starter project. */
   async open() {
     await this.page.goto(this.url, { waitUntil: 'load' });
+    return this.start();
+  }
+
+  /** After the page was loaded: leave the welcome screen for the starter project behind it. */
+  async start() {
     await this.ready();
+    await this.studio((s) => s.ui.close('welcome'));
     return this;
   }
 
+  /** Wait for the panels, the renderer and the first project. */
   async ready() {
     await this.page.waitForSelector('[data-ready]', { timeout: 30000 });
-    await this.page.waitForFunction(() => window.studio?.engine.engine && window.studio.project()?.compositions.length, null, { timeout: 30000 });
+    await this.page.waitForFunction(() => window.studio?.started && window.studio.engine.engine, null, { timeout: 30000 });
   }
 
   /** Replace the starter project with an empty 1280×720, 30 fps, 4 s composition. */

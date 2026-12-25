@@ -127,7 +127,7 @@ export function drawTracks(ctx: CanvasRenderingContext2D, d: TrackDrawInput): vo
         ctx.fillRect(0, y, width, ROW_H);
       }
       const color = L.label ?? '#8d96a8';
-      ctx.globalAlpha = L.visible ? 1 : 0.45;
+      ctx.globalAlpha = (L.type === 'audio' ? !L.muted : L.visible) ? 1 : 0.45;
       roundRect(ctx, x0, y + 3, Math.max(2, x1 - x0), ROW_H - 6, 4);
       ctx.fillStyle = hexA(color, d.selectedLayers.has(L.id) ? 0.5 : 0.3);
       ctx.fill();
@@ -136,7 +136,7 @@ export function drawTracks(ctx: CanvasRenderingContext2D, d: TrackDrawInput): vo
       ctx.stroke();
       // waveform
       const pk = L.type === 'audio' || L.type === 'video' ? d.peaks(L) : null;
-      if (pk && x1 - x0 > 8) drawWave(ctx, pk, L, scale, x0, x1, y + 4, ROW_H - 8, width);
+      if (pk && !L.muted && x1 - x0 > 8) drawWave(ctx, pk, L, scale, x0, x1, y + 4, ROW_H - 8, width);
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
       for (const t of d.beats(L)) {
         const x = Math.round(timeToX(scale, t));

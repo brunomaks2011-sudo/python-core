@@ -4,7 +4,7 @@
  * Scene scripts generate layers that carry a ScriptBinding { scriptId, key, overrides }.
  * When the script runs again, layers are matched by key: the regenerated layer replaces
  * the old one, but every property the user edited visually (recorded in `overrides`)
- * is carried over, together with UI state (visibility, solo, lock, label...). Layers the
+ * is carried over, together with solo and lock, which scripts know nothing about. Layers the
  * script no longer produces are removed; layers not created by the script are untouched and
  * keep their place in the stack, like layers of the script that were moved by hand.
  * This is what makes code and visual editing coexist non-destructively.
@@ -15,11 +15,11 @@ import { normalizeGroups } from './hierarchy';
 import { markScriptOverride, setSeparatePosition } from './ops';
 
 /** Layer-level fields a user can override on script layers (`layer.<field>` paths). */
-export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source', 'order'] as const;
+export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source', 'order', 'visible', 'muted', 'shy', 'collapsed', 'label', 'notes'] as const;
 export type LayerOverrideField = (typeof LAYER_OVERRIDE_FIELDS)[number];
 
-/** Fields always kept from the existing layer (pure UI state). */
-const UI_FIELDS = ['visible', 'solo', 'locked', 'shy', 'muted', 'label', 'collapsed', 'notes'] as const;
+/** Switches, for which missing is the same as off. */
+const SWITCHES = ['visible', 'muted', 'motionBlur', 'shy', 'collapsed'] as const;
 
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
@@ -48,6 +48,12 @@ function copyLayerField(out: Layer, old: Layer, field: string): void {
     case 'timeRemap':
     case 'objects':
     case 'source':
+    case 'visible':
+    case 'muted':
+    case 'shy':
+    case 'collapsed':
+    case 'label':
+    case 'notes':
       (out as unknown as Record<string, unknown>)[field] = clone((old as unknown as Record<string, unknown>)[field]);
       break;
   }
@@ -84,8 +90,7 @@ function adoptChildIds(out: Layer, old: Layer): void {
 }
 
 function mergeLayer(old: Layer, gen: Layer): Layer {
-  const out: Layer = { ...gen, id: old.id };
-  for (const f of UI_FIELDS) (out as unknown as Record<string, unknown>)[f] = (old as unknown as Record<string, unknown>)[f];
+  const out: Layer = { ...gen, id: old.id, solo: old.solo, locked: old.locked };
   adoptChildIds(out, old);
   const overrides = [...(old.script?.overrides ?? [])];
   // an edited position keeps the form it was edited in (one path, or separate X and Y)
@@ -145,8 +150,9 @@ export function recordScriptOverrides(before: Pick<Project, 'compositions'>, aft
       props('props', o.props, l.props);
       if (!!o.separatePosition !== !!l.separatePosition) for (const k of ['position', 'positionX', 'positionY']) markScriptOverride(l, `transform.${k}`);
       if (o.inPoint !== l.inPoint || o.outPoint !== l.outPoint || o.startTime !== l.startTime || o.stretch !== l.stretch) markScriptOverride(l, 'layer.timing');
-      for (const f of ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'timeRemap', 'source'] as const) if (!sameData(o[f], l[f])) markScriptOverride(l, `layer.${f}`);
-      if (!!o.motionBlur !== !!l.motionBlur) markScriptOverride(l, 'layer.motionBlur');
+      for (const f of ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'timeRemap', 'source', 'label'] as const) if (!sameData(o[f], l[f])) markScriptOverride(l, `layer.${f}`);
+      for (const f of SWITCHES) if (!!o[f] !== !!l[f]) markScriptOverride(l, `layer.${f}`);
+      if ((o.notes ?? '') !== (l.notes ?? '')) markScriptOverride(l, 'layer.notes');
       list('effects', o.effects, l.effects, (e) => e.params, ({ params: _p, ...e }) => e);
       list('masks', o.masks, l.masks, ({ path, feather, opacity }) => ({ path, feather, opacity }), ({ path: _a, feather: _b, opacity: _c, ...m }) => m);
       list('objects', o.objects ?? [], l.objects ?? [], (x) => x.props, ({ props: _p, ...x }) => x);

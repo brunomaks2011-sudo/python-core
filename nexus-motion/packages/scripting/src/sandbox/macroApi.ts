@@ -28,7 +28,7 @@ import {
 import { ExpressionEngine } from './expressions';
 import type { PluginSet } from './plugins';
 import { animationGlobals, isApart, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
-import { chooseOption, coerce, describe, LAYER_OPTIONS, ScriptError } from './values';
+import { chooseOption, coerce, describe, ScriptError } from './values';
 
 export interface MacroContext {
   /** Private, mutable copy of the project. */
@@ -94,6 +94,13 @@ class MacroLayer extends LayerHandle {
   }
   set visible(v: boolean) {
     this.layer.visible = !!v;
+  }
+  /** No sound from this layer, or from anything in it. */
+  get muted(): boolean {
+    return !!this.layer.muted;
+  }
+  set muted(v: boolean) {
+    this.layer.muted = !!v;
   }
   get locked(): boolean {
     return this.layer.locked;
@@ -214,7 +221,7 @@ class MacroLayer extends LayerHandle {
   private setOne(key: string, v: unknown, time: number): void {
     if (key === 'parent') return void this.parent(v as MacroLayer | string | null);
     if (key === 'group') return void this.joinGroup(v as MacroLayer | string | null);
-    if (LAYER_OPTIONS.has(key)) return this.mb.applyProps(this, { [key]: v }, false);
+    if (this.mb.isOption(this.layer, key)) return this.mb.applyProps(this, { [key]: v }, false);
     if (isApart(this, key)) {
       (coerce('vec2', v, `${this.layer.name}.position`) as number[]).forEach((n, i) => this.setOne(i ? 'y' : 'x', n, time));
       return;

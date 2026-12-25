@@ -60,7 +60,7 @@ async function firstPage() {
 let failed = null;
 try {
   const app = new App(await firstPage(), {});
-  await app.ready();
+  await app.start();
   assert.match(app.page.url(), /^app:\/\/studio\//);
   const { version, node } = await app.page.evaluate(() => ({ version: window.nexus.version, node: typeof window.require }));
   assert.match(version, /^\d+\.\d+\.\d+$/);

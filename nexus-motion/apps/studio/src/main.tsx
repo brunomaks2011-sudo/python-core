@@ -18,7 +18,7 @@ import { scripts } from './services/scripts';
 import { sounds } from './services/sounds';
 import { platform } from './platform';
 import { ui } from './state/ui';
-import { exposeDevHandle } from './devtools';
+import { exposeDevHandle, markStarted } from './devtools';
 
 async function boot() {
   registerBundledFonts();
@@ -34,9 +34,7 @@ async function boot() {
   const opened = !!startup && (await projectService.open(startup));
   if (!recovered && !opened) {
     await projectService.newProject({ example: true, skipConfirm: true });
-    const launched = await platform.getSetting<boolean>('app.launched');
-    if (launched && (await platform.recentProjects()).length) ui.open({ id: 'welcome' });
-    await platform.setSetting('app.launched', true);
+    ui.open({ id: 'welcome' });
   }
   projectService.startAutosave();
   platform.onOpenRequest?.((id) => void projectService.open(id));
@@ -44,6 +42,7 @@ async function boot() {
     .then(restoreJobs)
     .catch((err) => ui.log('warn', `AI services: ${(err as Error).message}`, 'ai'));
   ui.status('Ready');
+  markStarted();
 }
 
 void boot();

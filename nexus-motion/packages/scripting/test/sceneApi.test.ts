@@ -221,6 +221,32 @@ describe('scene API', () => {
     expect(out.layers[0].effects[0].params.uMix.value).toBe(0.25);
   });
 
+  it('sets what a layer has of its own before what every layer takes', async () => {
+    const { out, logs } = await run(`
+      scene.create("particles", { name: "Sparks", speed: 900, lifetime: 2 });
+      scene.create("particles", { name: "Slow", speed: 40, stretch: 2 });
+      scene.create("rect", { name: "Box", speed: 2 });
+      scene.create("shader", { name: "Wave", offset: 3, start: 1, code: ${JSON.stringify('uniform float offset; // @param default=1\nvoid mainImage(out vec4 c, in vec2 p) { c = vec4(offset); }')} });
+    `);
+    const byName = Object.fromEntries(out.layers.map((l) => [l.name, l]));
+    expect(byName.Sparks.props.speed.value).toBe(900);
+    expect(byName.Sparks.stretch).toBe(1);
+    expect(byName.Slow.props.speed.value).toBe(40);
+    expect(byName.Slow.stretch).toBe(2);
+    expect(byName.Box.stretch).toBe(0.5);
+    expect(byName.Wave.props.offset.value).toBe(3);
+    expect(byName.Wave).toMatchObject({ startTime: 0, inPoint: 1 });
+    expect(logs).toEqual([]);
+  });
+
+  it('sets the switches of a layer', async () => {
+    const { out, logs } = await run(`
+      scene.create("rect", { visible: false, muted: true, shy: true, label: "#ff0000", notes: "For later" });
+    `);
+    expect(out.layers[0]).toMatchObject({ visible: false, muted: true, shy: true, label: '#ff0000', notes: 'For later' });
+    expect(logs).toEqual([]);
+  });
+
   it('refuses to assign properties a handle does not have', async () => {
     const wrong = await run('const c = scene.create("circle");\nc.radius = 50;').catch((e) => e.diagnostic);
     expect(wrong).toMatchObject({ message: '"radius" cannot be assigned. Use set({ radius: … }) for properties of a layer, effect or object', line: 2 });

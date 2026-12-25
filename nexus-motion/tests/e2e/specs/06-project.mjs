@@ -64,6 +64,41 @@ export default {
       assert.equal(await app.studio((s) => s.doc.dirty), false);
     },
 
+    'opens the showreel from the welcome screen': async (app) => {
+      await app.page.reload();
+      await app.ready();
+      await app.page.click('[data-testid=welcome-showreel]');
+      await app.waitFor((s) => s.project().name === 'Showreel' && !s.uiState().dialogs.length, null, 'the film', 15000);
+      assert.deepEqual(
+        await app.studio((s) => [s.doc.dirty, s.docState().fileId, s.editor.comp().name, s.project().compositions.length, s.project().assets[0].uri.slice(0, 6)]),
+        [false, null, 'Showreel', 8, 'idb://'],
+        'a project without a file, whose music is stored like imported media',
+      );
+      // tiles in several colors, from a nested composition
+      await app.time(5);
+      const colors = new Set((await app.sample([200, 600, 1000, 1400, 1800].flatMap((x) => [200, 540, 880].map((y) => [x, y])))).map(String));
+      assert.ok(colors.size >= 4, [...colors].join(' '));
+      // the code on display belongs to it, and what is changed there arrives in the film
+      await app.studio(async (s) => {
+        const style = s.project().scripts.find((x) => x.name === 'Style');
+        s.actions.updateScript(style.id, { code: style.code.replace(/coral = "[^"]+"/, 'coral = "#123456"') });
+        await s.scripts.runScene(s.project().scripts.find((x) => x.name === '01 Code').id);
+        s.editor.openComp(s.project().compositions.find((c) => c.name === 'Showreel').id);
+      });
+      await app.time(3.99);
+      assert.deepEqual((await app.sample([[960, 200]]))[0], [0x12, 0x34, 0x56, 255]);
+      // saved copies do not replace each other
+      const ids = [];
+      for (const name of ['First', 'Second']) {
+        await app.studio((s) => void (s.doc.markSaved(), s.projects.openShowreel()));
+        await app.waitFor((s) => s.project().name === 'Showreel' && !s.docState().fileId && !s.doc.dirty, null, 'another copy');
+        await app.studio((s) => s.actions.addLayer('null', { name: 'Mine' }));
+        await save(app, name);
+        ids.push(await app.studio((s) => s.docState().fileId));
+      }
+      assert.notEqual(ids[0], ids[1]);
+    },
+
     'recovers unsaved work after a crash': async (app) => {
       await app.blank();
       await app.studio((s) => s.actions.addLayer('solid', { name: 'Precious' }));
@@ -120,6 +155,8 @@ export default {
       await (await chooser).setFiles({ name: 'film.nexus', mimeType: 'application/json', buffer: read(file) });
       await app.waitFor((s) => s.editor.comp().layers[0]?.type === 'image' && s.docState().past.length === 0, null, 'the opened project');
       assert.deepEqual((await app.sample([[320, 180]]))[0], [255, 128, 0, 255]);
+      assert.match(await app.studio((s) => s.project().assets[0].uri), /^idb:/, 'its media is stored, and no part of the project any more');
+      assert.equal(await app.studio((s) => s.doc.dirty), true, 'it is not stored in this browser yet');
     },
 
     'frees the storage of media that no project has any more': async (app) => {

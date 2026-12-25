@@ -55,7 +55,7 @@ class DesktopApp extends App {
     const page = await this.electron.firstWindow();
     page.setDefaultTimeout(8000);
     this.attach(page);
-    if (ready) await this.ready();
+    if (ready) await this.start();
     return this;
   }
 

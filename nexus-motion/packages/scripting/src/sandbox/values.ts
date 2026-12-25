@@ -9,7 +9,7 @@ export class ScriptError extends Error {
 }
 
 /** What create() and set() take for any layer besides its properties. */
-export const LAYER_OPTIONS: ReadonlySet<string> = new Set(['key', 'name', 'parent', 'group', 'start', 'inPoint', 'end', 'outPoint', 'duration', 'startTime', 'offset', 'stretch', 'speed', 'blendMode', 'blend', 'motionBlur', 'visible', 'label', 'asset', 'composition', 'comp', 'matte', 'notes', 'shy', 'collapsed']);
+export const LAYER_OPTIONS: ReadonlySet<string> = new Set(['key', 'name', 'parent', 'group', 'start', 'inPoint', 'end', 'outPoint', 'duration', 'startTime', 'offset', 'stretch', 'speed', 'blendMode', 'blend', 'motionBlur', 'visible', 'muted', 'label', 'asset', 'composition', 'comp', 'matte', 'notes', 'shy', 'collapsed']);
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 

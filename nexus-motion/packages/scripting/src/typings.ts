@@ -180,7 +180,7 @@ ${effectTypes()}
 ${layerTypes()}
 ${objectTypes()}
 ${generatorTypes()}
-type BlendMode = ${union(BLEND_MODES)};
+type BlendMode = ${union(BLEND_MODES)} | (string & {});
 
 interface CommonCreateProps {
   /** Layer name (also the default merge key). */
@@ -210,16 +210,22 @@ interface CommonCreateProps {
   startTime?: number;
   /** Playback speed multiplier (2 = twice as fast). */
   speed?: number;
-  /** Follow another layer. x and y are then relative to its centre and default to 0, 0. */
+  /** Follow another layer. x and y are then relative to its center and default to 0, 0. */
   parent?: LayerHandle | string;
   /** Be a member of a group. x and y stay composition coordinates. */
   group?: LayerHandle | string;
   blendMode?: BlendMode;
   motionBlur?: boolean;
   visible?: boolean;
+  /** No sound from this layer, or from anything in it. */
+  muted?: boolean;
+  /** Color of the layer in the timeline. */
   label?: string;
+  /** Left out of the timeline while shy layers are hidden. */
+  shy?: boolean;
   /** Groups: show one row in the timeline, not the members. */
   collapsed?: boolean;
+  notes?: string;
   matte?: LayerHandle | { layer: LayerHandle | string; mode?: MatteMode };
   /** Two to five colors that are evenly spread: a list of them, or settings. false takes the gradient away. */
   gradient?: readonly ColorLike[] | Gradient | false;
@@ -238,7 +244,7 @@ interface Gradient {
   start?: Vec2Like;
   end?: Vec2Like;
 }
-type MatteMode = "alpha" | "alphaInverted" | "luma" | "lumaInverted";
+type MatteMode = "alpha" | "alphaInverted" | "luma" | "lumaInverted" | (string & {});
 
 interface PaintProps {
   /** Fill color, or false for no fill. */
@@ -283,8 +289,11 @@ interface CreatePropsMap extends Generated {
   video: With<LayerProps_video, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
   audio: With<LayerProps_audio, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
   null: With<LayerProps_null, CommonCreateProps>;
+  nullObject: CreatePropsMap["null"];
   group: With<LayerProps_group, CommonCreateProps>;
-  precomp: With<LayerProps_precomp, CommonCreateProps & { /** Composition name or id */ composition?: string }>;
+  composition: With<LayerProps_precomp, CommonCreateProps & { /** Composition name or id */ composition?: string }>;
+  comp: CreatePropsMap["composition"];
+  precomp: CreatePropsMap["composition"];
   adjustment: With<LayerProps_adjustment, CommonCreateProps>;
   shader: CommonCreateProps & LayerProps_shader & { [uniform: string]: unknown };
   particles: With<LayerProps_particles, CommonCreateProps>;
@@ -498,6 +507,8 @@ declare class MacroLayer extends LayerHandle {
   /** Changing startTime slides the layer, keyframes included. */
   startTime: number;
   visible: boolean;
+  /** No sound from this layer, or from anything in it. */
+  muted: boolean;
   locked: boolean;
   solo: boolean;
   shy: boolean;

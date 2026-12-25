@@ -462,7 +462,14 @@ export function ungroupLayers(comp: Composition, groupId: string, compTime = 0, 
       m.outPoint = end;
       markScriptOverride(m, 'layer.timing');
     }
-    if (!group.visible) m.visible = false;
+    if (!group.visible && m.visible) {
+      m.visible = false;
+      markScriptOverride(m, 'layer.visible');
+    }
+    if (group.muted && !m.muted) {
+      m.muted = true;
+      markScriptOverride(m, 'layer.muted');
+    }
   }
   const outer = group.groupId ?? null;
   const moves = MOTION.some((k) => varies(group.transform[k]));

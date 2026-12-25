@@ -38,6 +38,22 @@ export default {
       assert.equal((await heard(app, id)).tempo, tempo);
     },
 
+    'the speaker of a sound layer mutes it': async (app) => {
+      await app.blank({ width: 400, height: 200, fps: 30, duration: 9 });
+      await addSound(app, drumsWav(), 'drums.wav');
+      const muted = () => app.studio((s) => !!s.editor.comp().layers[0].muted);
+      const timeline = app.page.locator('[data-panel=timeline]');
+      await timeline.getByTitle('Mute', { exact: true }).click();
+      assert.equal(await muted(), true);
+      await timeline.getByTitle('Unmute', { exact: true }).click();
+      assert.equal(await muted(), false);
+      // hiding a sound is the same
+      await app.studio((s) => (s.run('edit.selectAll'), s.run('layer.hide')));
+      assert.equal(await muted(), true);
+      assert.equal(await app.studio((s) => s.editor.comp().layers[0].visible), true);
+      assert.deepEqual((await steps(app)).slice(2), ['Turn layers off', 'Turn layers on', 'Turn layers off']);
+    },
+
     'scripts and expressions follow a sound': async (app) => {
       await app.blank({ width: 400, height: 200, fps: 30, duration: 9 });
       const id = await addSound(app, drumsWav(), 'drums.wav');

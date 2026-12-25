@@ -4,7 +4,7 @@
  * crash recovery.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Clapperboard, FileUp, FolderOpen, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Clapperboard, FileUp, FolderOpen, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findComposition, type Composition, type ExportFormat, type RenderSettings } from '@nexus/core';
 import { FORMAT_INFO } from '@nexus/engine';
 import * as A from '../state/actions';
@@ -15,6 +15,7 @@ import { projectService } from '../services/project';
 import { pickAndImport } from '../services/assets';
 import { allCommands, formatShortcut } from '../services/commands';
 import { addJob, defaultSettings, outputName, probeCapabilities, renderQueue, useRender } from '../services/render';
+import { SHOWREEL } from '../services/showreel';
 import { AISettings } from './AISettings';
 import { DiffDialog } from './DiffDialog';
 import { PluginToolDialog } from './PluginToolDialog';
@@ -103,16 +104,23 @@ function Welcome() {
   const close = () => ui.close('welcome');
   return (
     <Modal id="welcome" title={<span className="brand-title">NEXUS MOTION</span>} width={760}>
+      <button className="showreel" onClick={() => (close(), void projectService.openShowreel())} data-testid="welcome-showreel">
+        <img src={SHOWREEL.picture} alt="" width={300} height={169} />
+        <span className="col">
+          <strong>Every frame is code</strong>
+          <span className="muted">{SHOWREEL.about}</span>
+          <span className="go">
+            <Play size={12} /> Open the showreel
+          </span>
+        </span>
+      </button>
       <div className="welcome">
-        <div className="col" style={{ gap: 8, minWidth: 220 }}>
-          <div className="faint" style={{ fontSize: 12, marginBottom: 4 }}>
-            AI- and code-driven motion graphics studio
-          </div>
-          <button className="tile" onClick={() => (close(), void projectService.newProject({ example: true }))} data-testid="welcome-example">
-            <Sparkles /> <span>New example project</span>
-          </button>
+        <div className="col" style={{ gap: 8, minWidth: 240 }}>
           <button className="tile" onClick={() => (close(), void projectService.newProject())} data-testid="welcome-new">
             <Plus /> <span>New empty project</span>
+          </button>
+          <button className="tile" onClick={() => (close(), void projectService.newProject({ example: true }))} data-testid="welcome-example">
+            <Sparkles /> <span>New project with a starter scene</span>
           </button>
           <button className="tile" onClick={() => (close(), void projectService.openFile())}>
             <FolderOpen /> <span>Open project file…</span>
@@ -122,10 +130,10 @@ function Welcome() {
           </button>
         </div>
         <div className="col grow" style={{ minWidth: 0 }}>
-          <div className="section-head" style={{ padding: '0 0 6px' }}>
+          <div className="section-head" style={{ padding: '0 0 6px', background: 'none' }}>
             Recent projects <span className="faint" style={{ fontWeight: 400 }}>· {platform.storageLabel}</span>
           </div>
-          <div className="col" style={{ gap: 4, maxHeight: 340, overflow: 'auto' }}>
+          <div className="col" style={{ gap: 4, maxHeight: 220, overflow: 'auto' }}>
             {recent === null ? <div className="faint">Loading…</div> : null}
             {recent?.length === 0 ? <div className="faint">No saved projects yet.</div> : null}
             {recent?.map((r) => (

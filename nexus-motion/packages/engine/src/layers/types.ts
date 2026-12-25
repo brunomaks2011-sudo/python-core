@@ -55,6 +55,11 @@ export interface ContentFrame {
 export interface LayerContent {
   readonly view: Container;
   update(frame: ContentFrame): void;
+  /**
+   * Content that takes time to draw has this. It sets the bounds without drawing, so that
+   * nothing needs to be drawn while the layer is invisible or outside of the picture.
+   */
+  resize?(frame: ContentFrame): void;
   /** Bounds of the content in layer space (anchor-relative, before transform). */
   bounds(): Rect;
   destroy(): void;

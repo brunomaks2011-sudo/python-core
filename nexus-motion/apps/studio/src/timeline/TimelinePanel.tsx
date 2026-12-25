@@ -5,7 +5,7 @@
  * graph editor for animation curves.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Eye, EyeOff, Lock, Unlock, Search, Plus, Magnet, LineChart, Ghost, SlidersHorizontal, Sparkles as AnimIcon } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Lock, Unlock, Search, Plus, Magnet, LineChart, Ghost, SlidersHorizontal, Volume2, VolumeX, Sparkles as AnimIcon } from 'lucide-react';
 import {
   findComposition,
   getProp,
@@ -34,7 +34,7 @@ import { ValueEditor, displayValue, propEditHandler } from '../components/PropEd
 import { buildRows, layerBeats, layerDropAt, ownProps, ROW_H, rowKeyTimes, timeToX, xToTime, type LayerDrop, type Row, type TimeScale } from './model';
 import { drawRuler, drawTracks } from './draw';
 import { GraphEditor } from './GraphEditor';
-import { keyMenu, layerMenu } from './menus';
+import { keyMenu, layerMenu, propMenu } from './menus';
 
 const PAD = 12;
 const RULER_H = 28;
@@ -671,9 +671,15 @@ function LeftRow({ row, top, comp, selected, renaming, setRenaming, onReorderSta
         <button className={`twirl${expanded ? ' open' : ''}`} onClick={() => editor.toggleExpanded(L.id, !expanded)} title={L.type === 'group' ? 'Show/hide group members' : 'Show properties'}>
           <ChevronRight />
         </button>
-        <button className="icon-btn sm" title="Visible" onClick={() => A.setLayerFields([L.id], { visible: !L.visible }, 'Toggle visibility')}>
-          {L.visible ? <Eye /> : <EyeOff style={{ opacity: 0.5 }} />}
-        </button>
+        {L.type === 'audio' ? (
+          <button className="icon-btn sm" title={L.muted ? 'Unmute' : 'Mute'} onClick={() => A.toggleLayers([L.id])}>
+            {L.muted ? <VolumeX style={{ opacity: 0.5 }} /> : <Volume2 />}
+          </button>
+        ) : (
+          <button className="icon-btn sm" title="Visible" onClick={() => A.toggleLayers([L.id])}>
+            {L.visible ? <Eye /> : <EyeOff style={{ opacity: 0.5 }} />}
+          </button>
+        )}
         <button className={`icon-btn sm${L.solo ? ' on' : ''}`} title="Solo" onClick={() => A.setLayerFields([L.id], { solo: !L.solo }, 'Toggle solo')} style={{ fontSize: 10, fontWeight: 700 }}>
           S
         </button>
@@ -703,6 +709,7 @@ function LeftRow({ row, top, comp, selected, renaming, setRenaming, onReorderSta
               {L.name}
               {L.script ? <span className="badge script" style={{ marginLeft: 5 }}>code</span> : null}
               {L.matte ? <span className="badge" style={{ marginLeft: 4 }}>matte</span> : null}
+              {L.muted && L.type !== 'audio' ? <span className="badge" style={{ marginLeft: 4 }}>muted</span> : null}
             </>
           )}
         </span>
@@ -768,6 +775,11 @@ function PropRowLeft({ row, top, indent }: { row: Extract<Row, { kind: 'prop' }>
         const keys = (row.prop.keyframes ?? []).map((k) => A.keyId(L.id, row.path, k.id));
         editor.select({ props, keys: e.shiftKey ? [...new Set([...useEditor.getState().selection.keys, ...keys])] : keys });
         if (!useEditor.getState().selection.layers.includes(L.id)) editor.selectLayers([L.id], 'add');
+      }}
+      onContextMenu={(e) => {
+        if ((e.target as Element).closest('input, textarea')) return;
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, propMenu(editor.comp()!, L, row.path));
       }}
     >
       {isAnimatableDescriptor(row.d) ? (

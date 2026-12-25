@@ -113,7 +113,9 @@ export class WebPlatform implements Platform {
   }
 
   async saveProject(project: Project, opts: { id?: string | null; saveAs?: boolean; name?: string; thumbnail?: string }): Promise<SaveResult | null> {
-    const id = opts.saveAs ? uid('prj') : (opts.id ?? project.id);
+    // a project that was opened from a file may be an older copy of one that is stored here
+    const taken = async () => !!(await idb.get('projects', project.id));
+    const id = opts.saveAs || (!opts.id && (await taken())) ? uid('prj') : (opts.id ?? project.id);
     const name = opts.name?.trim() || project.name;
     const toSave = { ...project, id, name, modifiedAt: new Date().toISOString() };
     const rec: ProjectRecord = { id, name, modifiedAt: toSave.modifiedAt, thumbnail: opts.thumbnail, json: serializeProject(toSave, false) };

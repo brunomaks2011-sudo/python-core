@@ -1,5 +1,23 @@
 /** Context menus shared by the timeline tracks, layer rows and graph editor. */
-import { BLEND_MODES, BEZIER_PRESETS, LABEL_COLORS, SPRING_PRESETS, blendModeLabel, getLayerType, listEasingNames, transformDescendants, type Composition, type Layer, type MatteMode } from '@nexus/core';
+import {
+  BLEND_MODES,
+  BEZIER_PRESETS,
+  LABEL_COLORS,
+  SPRING_PRESETS,
+  blendModeLabel,
+  getLayerType,
+  getProp,
+  getPropDescriptor,
+  isAnimatableDescriptor,
+  isAnimated,
+  layerCanSound,
+  listEasingNames,
+  propReference,
+  transformDescendants,
+  type Composition,
+  type Layer,
+  type MatteMode,
+} from '@nexus/core';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
@@ -8,6 +26,8 @@ import { cmd, SEP, type MenuItem } from '../components/Menu';
 import { pluginEasings } from '../components/pluginMenus';
 import { detach } from '../services/ai/chat';
 import { openHub } from '../services/ai/hub';
+import { expressionTab, showLine } from '../services/codeTabs';
+import { scripts } from '../services/scripts';
 
 export function keyMenu(keys: string[]): MenuItem[] {
   const named = listEasingNames().filter((n) => n !== 'linear' && n !== 'hold' && !n.includes('/') && !BEZIER_PRESETS[n] && !SPRING_PRESETS[n]);
@@ -26,6 +46,40 @@ export function keyMenu(keys: string[]): MenuItem[] {
     SEP,
     { label: 'Copy', shortcut: 'Mod+C', run: () => ui.status(`Copied ${A.copyKeys(keys)} keyframes`) },
     { label: 'Delete', shortcut: 'Delete', run: () => A.deleteKeys(keys) },
+  ];
+}
+
+/** For the name of a property, in the timeline and in the Properties panel. `ids`: every layer that is edited with it. */
+export function propMenu(comp: Composition, layer: Layer, path: string, ids = [layer.id]): MenuItem[] {
+  const d = getPropDescriptor(layer, path);
+  const prop = getProp(layer, path);
+  if (!d || !prop) return [];
+  const code = !!prop.expression?.trim();
+  const reference = propReference(comp, layer, path);
+  const same = comp.layers.filter((l) => l.id !== layer.id && getProp(l, path) && getPropDescriptor(l, path)?.type === d.type);
+  const express = (text: string | null, label: string) => A.setExpression(layer.id, path, text, { label });
+  return [
+    { title: d.label },
+    ...(isAnimatableDescriptor(d)
+      ? [
+          { label: 'Add Keyframe', run: () => A.addKeyframeAtPlayhead(layer.id, path) },
+          { label: 'Select Keyframes', disabled: !isAnimated(prop), run: () => editor.select({ layers: [layer.id], props: [`${layer.id}|${path}`], keys: (prop.keyframes ?? []).map((k) => A.keyId(layer.id, path, k.id)) }) },
+          { label: 'Remove Animation', disabled: !isAnimated(prop), run: () => A.toggleStopwatch(layer.id, path) },
+          SEP,
+          { label: code ? 'Edit Expression' : 'Add Expression', run: () => showLine(expressionTab(layer.id, path), 1) },
+          ...(code
+            ? [
+                { label: prop.expressionEnabled === false ? 'Enable Expression' : 'Disable Expression', run: () => A.toggleExpressionEnabled(layer.id, path) },
+                { label: 'Remove Expression', run: () => express(null, 'Remove expression') },
+              ]
+            : []),
+          { label: 'Same as Layer', disabled: !same.length, submenu: same.map((l) => ({ label: l.name, run: () => express(propReference(comp, l, path), `Same ${d.label} as ${l.name}`) })) },
+        ]
+      : []),
+    ...(reference ? [{ label: 'Copy for Expressions', run: () => void navigator.clipboard.writeText(reference).then(() => ui.status(`Copied ${reference}`)) }] : []),
+    SEP,
+    ...(d.type !== 'path' && d.type !== 'code' && d.type !== 'asset' && path !== 'timeRemap' ? [{ label: 'Reset', run: () => A.resetProp(ids, path) }] : []),
+    ...(layer.script?.overrides.includes(path) ? [{ label: 'Back to the Script', run: () => scripts.resetEdits(ids, path) }] : []),
   ];
 }
 
@@ -66,7 +120,7 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
       label: 'Parent',
       submenu: [{ label: 'None', checked: !layer.parentId, run: () => A.setParent(ids, null) }, ...others.map((o) => ({ label: o.name, checked: layer.parentId === o.id, run: () => A.setParent(ids, o.id) }))],
     },
-    { label: 'Label Color', submenu: LABEL_COLORS.map((c) => ({ label: c, checked: layer.label === c, run: () => A.setLayerFields(ids, { label: c }) })) },
+    { label: 'Label Color', submenu: Object.entries(LABEL_COLORS).map(([label, color]) => ({ label, color, checked: layer.label === color, run: () => A.setLayerFields(ids, { label: color }, 'Label color') })) },
     SEP,
     cmd('layer.precompose'),
     cmd('layer.group'),
@@ -75,6 +129,7 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
     { label: layer.timeRemap?.enabled ? 'Disable Time Remapping' : 'Enable Time Remapping', run: () => A.toggleTimeRemap(layer.id) },
     { label: layer.separatePosition ? 'Combine Position Dimensions' : 'Separate Position Dimensions', run: () => A.toggleSeparatePosition(layer.id) },
     { label: layer.motionBlur ? 'Disable Motion Blur' : 'Enable Motion Blur', run: () => A.setLayerFields(ids, { motionBlur: !layer.motionBlur }) },
+    ...(layerCanSound(layer) ? [{ label: layer.muted ? 'Unmute' : 'Mute', run: () => A.setLayerFields(ids, { muted: !layer.muted }, 'Toggle mute') }] : []),
     { label: layer.shy ? 'Unmark Shy' : 'Mark Shy', run: () => A.setLayerFields(ids, { shy: !layer.shy }) },
     SEP,
     { label: 'Add Mask', disabled: !getLayerType(layer.type)?.masks, submenu: [{ label: 'Rectangle', run: () => void A.addMask(layer.id, 'rect') }, { label: 'Ellipse', run: () => void A.addMask(layer.id, 'ellipse') }, { label: 'Star', run: () => void A.addMask(layer.id, 'star') }] },
@@ -84,19 +139,9 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
           SEP,
           { title: `Generated by ${scriptName ?? 'script'}` },
           { label: 'Show Script', run: () => editor.openTab(layer.script!.scriptId) },
-          { label: 'Reset Visual Edits', run: () => resetOverrides(layer.id) },
+          { label: 'Reset Visual Edits', disabled: !layer.script.overrides.length, run: () => scripts.resetEdits(ids) },
           { label: 'Detach from Script', run: () => A.detachFromScript(ids) },
         ]
       : []),
   ];
 }
-
-function resetOverrides(layerId: string) {
-  doc.apply('Reset visual edits', (p) => {
-    const l = p.compositions.flatMap((c) => c.layers).find((x) => x.id === layerId);
-    if (l?.script) l.script.overrides = [];
-  });
-  const scriptId = doc.project.compositions.flatMap((c) => c.layers).find((x) => x.id === layerId)?.script?.scriptId;
-  if (scriptId) void import('../services/scripts').then(({ scripts }) => scripts.runScene(scriptId));
-}
-

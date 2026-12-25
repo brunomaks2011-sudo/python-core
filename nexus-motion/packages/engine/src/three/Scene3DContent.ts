@@ -66,14 +66,20 @@ export class Scene3DContent implements LayerContent {
   private size: Vec2 = [1920, 1080];
   private presetLights: THREE_NS.Object3D[] = [];
   private preset = '';
+  /** Everything that the picture on the canvas was made from. */
+  private drawn = '';
   private models = new Map<string, Promise<{ scene: THREE_NS.Object3D; animations: THREE_NS.AnimationClip[] }>>();
 
   constructor() {
     this.view.anchor.set(0.5);
   }
 
-  update(frame: ContentFrame): void {
+  resize(frame: ContentFrame): void {
     this.size = v2(frame.props.size, [frame.comp.width, frame.comp.height]);
+  }
+
+  update(frame: ContentFrame): void {
+    this.resize(frame);
     if (!host) {
       const p = getThreeHost().then(() => frame.services.invalidate());
       frame.services.waitFor(p);
@@ -183,6 +189,15 @@ export class Scene3DContent implements LayerContent {
       w = Math.round(w * k);
       h = Math.round(h * k);
     }
+    // a scene in which nothing moves is drawn once
+    const moving = p.orbit === true || objects.some((o) => o.kind === 'particles3d' || o.kind === 'model' || v3(o.props.spin, [0, 0, 0]).some((n) => n !== 0));
+    const parts = objects.map((o) => {
+      const e = this.entries.get(o.id)!;
+      return [o.visible, o.parentId, o.props, e.geoKey, e.matKey, e.object.children.length];
+    });
+    const drawn = JSON.stringify([w, h, moving ? t : null, p, parts]);
+    if (drawn === this.drawn) return;
+    this.drawn = '';
     const out = H.render(scene, camera, w, h, {
       background: parseColor(String(p.background ?? '#00000000')),
       bloomStrength: num(p.bloomStrength, 0),
@@ -205,6 +220,7 @@ export class Scene3DContent implements LayerContent {
       this.view.texture = this.texture;
     } else this.texture.source.update();
     this.view.scale.set(this.size[0] / w, this.size[1] / h);
+    this.drawn = drawn;
   }
 
   private material(o: EvaluatedObject3D, frame: ContentFrame): THREE_NS.Material {

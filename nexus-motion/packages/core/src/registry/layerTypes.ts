@@ -5,6 +5,7 @@ import { MAX_GRADIENT_COLORS } from '../math/gradient';
 import { parseShaderParams } from '../shaders/annotations';
 import type { Layer, PropValue } from '../model/types';
 import { layerTypeRegistry, P, type LayerTypeDescriptor, type PropertyDescriptor } from './descriptors';
+import { LABEL_COLORS } from './labels';
 
 export const TRANSFORM_PROPS: PropertyDescriptor[] = [
   P.vec2('anchor', 'Anchor Point', [0, 0], { unit: 'px', group: 'Transform' }),
@@ -181,23 +182,25 @@ const shaderDynamicProps = (layer: Layer): PropertyDescriptor[] => {
 };
 
 export const BUILTIN_LAYER_TYPES: LayerTypeDescriptor[] = [
-  { type: 'shape', label: 'Shape', icon: 'Shapes', description: 'Vector rectangle, ellipse, polygon, star or bezier path.', visual: true, effects: true, masks: true, props: SHAPE_PROPS },
-  { type: 'text', label: 'Text', icon: 'Type', description: 'Styled text that can appear letter by letter, word by word or line by line.', visual: true, effects: true, masks: true, props: TEXT_PROPS },
+  { type: 'shape', label: 'Shape', icon: 'Shapes', color: LABEL_COLORS.Cyan, description: 'Vector rectangle, ellipse, polygon, star or bezier path.', visual: true, effects: true, masks: true, props: SHAPE_PROPS },
+  { type: 'text', label: 'Text', icon: 'Type', color: LABEL_COLORS.Violet, description: 'Styled text that can appear letter by letter, word by word or line by line.', visual: true, effects: true, masks: true, props: TEXT_PROPS },
   {
     type: 'solid',
     label: 'Solid',
     icon: 'Square',
+    color: LABEL_COLORS.Gray,
     description: 'Flat color rectangle (backgrounds, mattes).',
     visual: true,
     effects: true,
     masks: true,
     props: [P.color('color', 'Color', '#1B1F2A', { group: 'Solid' }), P.vec2('size', 'Size', [1920, 1080], { unit: 'px', group: 'Solid' })],
   },
-  { type: 'image', label: 'Image', icon: 'Image', description: 'Still image footage.', visual: true, effects: true, masks: true, props: [P.color('tint', 'Tint', '#FFFFFF', { group: 'Image' })] },
+  { type: 'image', label: 'Image', icon: 'Image', color: LABEL_COLORS.Pink, description: 'Still image footage.', visual: true, effects: true, masks: true, props: [P.color('tint', 'Tint', '#FFFFFF', { group: 'Image' })] },
   {
     type: 'video',
     label: 'Video',
     icon: 'Film',
+    color: LABEL_COLORS.Pink,
     description: 'Video footage (with audio).',
     visual: true,
     effects: true,
@@ -208,20 +211,22 @@ export const BUILTIN_LAYER_TYPES: LayerTypeDescriptor[] = [
     type: 'audio',
     label: 'Audio',
     icon: 'AudioLines',
+    color: LABEL_COLORS.Green,
     description: 'Audio track.',
     visual: false,
     effects: false,
     masks: false,
     props: [P.pct('volume', 'Volume', 1, { max: 2, group: 'Audio' }), P.num('pan', 'Pan', 0, { min: -1, max: 1, step: 0.01, group: 'Audio' }), P.bool('loop', 'Loop', false, { group: 'Audio' })],
   },
-  { type: 'null', label: 'Null Object', icon: 'Crosshair', description: 'Invisible controller for parenting and expressions.', visual: false, effects: false, masks: false, props: [] },
-  { type: 'group', label: 'Group', icon: 'FolderOpen', description: 'Groups layers: shared transform, opacity, blend mode, masks and effects.', visual: true, effects: true, masks: true, props: [] },
-  { type: 'precomp', label: 'Composition', icon: 'Layers', description: 'Nested composition (precomp).', visual: true, effects: true, masks: true, props: [] },
-  { type: 'adjustment', label: 'Adjustment Layer', icon: 'SlidersHorizontal', description: 'Applies its effects to all layers below it.', visual: true, effects: true, masks: true, props: [] },
+  { type: 'null', label: 'Null Object', icon: 'Crosshair', color: LABEL_COLORS.Gray, description: 'Invisible controller for parenting and expressions.', visual: false, effects: false, masks: false, props: [] },
+  { type: 'group', label: 'Group', icon: 'FolderOpen', color: LABEL_COLORS.Yellow, description: 'Groups layers: shared transform, opacity, blend mode, masks and effects.', visual: true, effects: true, masks: true, props: [] },
+  { type: 'precomp', label: 'Composition', icon: 'Layers', color: LABEL_COLORS.Amber, description: 'Nested composition (precomp).', visual: true, effects: true, masks: true, props: [] },
+  { type: 'adjustment', label: 'Adjustment Layer', icon: 'SlidersHorizontal', color: LABEL_COLORS.Teal, description: 'Applies its effects to all layers below it.', visual: true, effects: true, masks: true, props: [] },
   {
     type: 'shader',
     label: 'Shader',
     icon: 'Sparkles',
+    color: LABEL_COLORS.Coral,
     description: 'Procedural GLSL generator (Shadertoy compatible).',
     visual: true,
     effects: true,
@@ -229,12 +234,13 @@ export const BUILTIN_LAYER_TYPES: LayerTypeDescriptor[] = [
     props: [P.code('code', 'GLSL Code', DEFAULT_SHADER_CODE, { group: 'Shader' }), P.vec2('size', 'Size', [1920, 1080], { unit: 'px', group: 'Shader' })],
     dynamicProps: shaderDynamicProps,
   },
-  { type: 'particles', label: 'Particles', icon: 'Sparkle', description: 'Deterministic GPU particle emitter.', visual: true, effects: true, masks: true, props: PARTICLE_PROPS },
-  { type: 'scene3d', label: '3D Scene', icon: 'Box', description: 'Three.js scene with meshes, 3D text, models, lights and camera.', visual: true, effects: true, masks: true, props: SCENE3D_PROPS },
+  { type: 'particles', label: 'Particles', icon: 'Sparkle', color: LABEL_COLORS.Coral, description: 'Deterministic GPU particle emitter.', visual: true, effects: true, masks: true, props: PARTICLE_PROPS },
+  { type: 'scene3d', label: '3D Scene', icon: 'Box', color: LABEL_COLORS.Blue, description: 'Three.js scene with meshes, 3D text, models, lights and camera.', visual: true, effects: true, masks: true, props: SCENE3D_PROPS },
   {
     type: 'camera',
     label: 'Camera',
     icon: 'Video',
+    color: LABEL_COLORS.Gray,
     description: '2.5D camera: pans, zooms and rotates the composition with depth parallax.',
     visual: false,
     effects: false,

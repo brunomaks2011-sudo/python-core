@@ -188,6 +188,11 @@ textarea {
 .menu-item .label {
   flex: 1;
 }
+.menu-item .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
 .menu-item .shortcut {
   color: var(--text-faint);
   font-size: 11px;
@@ -1247,33 +1252,56 @@ button.list-item {
 
 /* ---------------------------------------------------------------- welcome */
 .welcome {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 18px;
-  width: min(940px, 94vw);
-}
-.welcome h1 {
-  margin: 0 0 4px;
-  font-size: 24px;
-  letter-spacing: 0.04em;
-}
-.welcome .tile {
   display: flex;
+  gap: 18px;
+}
+.welcome .tile,
+.showreel {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  align-items: flex-start;
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--bg-1);
+  font: inherit;
+  color: var(--text);
   cursor: pointer;
   text-align: left;
 }
-.welcome .tile:hover {
+.welcome .tile:hover,
+.showreel:hover {
   border-color: var(--accent);
 }
 .welcome .tile svg {
   color: var(--accent);
   flex: none;
+}
+.showreel {
+  gap: 18px;
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 0 18px 0 0;
+  overflow: hidden;
+}
+.showreel img {
+  display: block;
+  flex: none;
+  object-fit: cover;
+}
+.showreel .col {
+  gap: 8px;
+  line-height: 1.5;
+}
+.showreel strong {
+  font-size: 15px;
+}
+.showreel .go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------- studio additions */
@@ -1478,18 +1506,6 @@ button.list-item {
 .console-line.link:hover {
   background: var(--bg-2);
 }
-.welcome {
-  display: flex;
-  gap: 18px;
-  width: auto;
-}
-.welcome .tile {
-  align-items: center;
-  font: inherit;
-  color: var(--text);
-  text-align: left;
-}
-
 .import-hint {
   margin: 8px;
   padding: 14px 12px;

@@ -237,6 +237,17 @@ describe('groups', () => {
     expect([a.inPoint, a.outPoint]).toEqual([1, 10]);
   });
 
+  it('keeps the members of a hidden or silent group hidden or silent', () => {
+    const { c, a, b } = scene();
+    a.script = { scriptId: 's', key: 'a', overrides: [] };
+    const g = groupLayers(c, [a.id, b.id], { name: 'G' })!;
+    Object.assign(g, { visible: false, muted: true });
+    a.script.overrides = [];
+    ungroupLayers(c, g.id);
+    for (const l of [a, b]) expect(l).toMatchObject({ visible: false, muted: true });
+    expect(a.script.overrides).toEqual(expect.arrayContaining(['layer.visible', 'layer.muted']));
+  });
+
   it('keeps the motion of an animated group in a null object', () => {
     const { c, a, b } = scene();
     const g = groupLayers(c, [a.id, b.id], { name: 'G' })!;

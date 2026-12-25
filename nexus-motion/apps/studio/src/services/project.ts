@@ -11,6 +11,7 @@ import { engineHost } from './engineHost';
 import { plugins } from './plugins';
 import { useRender } from './render';
 import { scripts } from './scripts';
+import { readShowreel } from './showreel';
 
 const RECOVERY_INTERVAL_MS = 20_000;
 
@@ -25,23 +26,47 @@ async function thumbnail(): Promise<string | undefined> {
 
 function resetEditor(project: Project) {
   const compId = project.activeCompositionId ?? project.compositions[0]?.id ?? null;
-  const firstScene = project.scripts.find((s) => s.kind === 'scene' && s.compositionId === compId);
+  const scenes = project.scripts.filter((s) => s.kind === 'scene');
+  const first = scenes.find((s) => s.compositionId === compId) ?? scenes[0] ?? project.scripts[0];
   useEditor.setState({
     compId,
     times: {},
     selection: EMPTY_SELECTION,
     playing: false,
-    openTabs: firstScene ? [firstScene.id] : [],
-    activeTab: firstScene?.id ?? null,
+    openTabs: first ? [first.id] : [],
+    activeTab: first?.id ?? null,
     compTrail: [],
   });
 }
 
+/**
+ * Media inside of a project file goes to where imported files are. As a part of the project,
+ * every snapshot and version would carry all of its bytes.
+ */
+async function storeEmbedded(project: Project): Promise<void> {
+  for (const a of project.assets) {
+    if (!a.uri.startsWith('data:')) continue;
+    try {
+      const data = await (await fetch(a.uri)).blob();
+      Object.assign(a, await platform.storeBytes(a.name, data, a.mime || data.type));
+    } catch (err) {
+      // it can be used from inside of the project as well
+      ui.log('info', `${a.name} stays in the project file: ${(err as Error).message}`, 'project');
+    }
+  }
+}
+
+/** The project as it is written to a file: with the plugins it uses, and what is open. */
+function packed(project: Project): Project {
+  return plugins.packed({ ...project, activeCompositionId: useEditor.getState().compId ?? project.activeCompositionId });
+}
+
 /** Show a project that was read, and say which of its media is gone. */
-async function show(r: OpenedProject, dirty = false) {
+async function show(r: OpenedProject, { id = r.id, dirty = false }: { id?: string | null; dirty?: boolean } = {}) {
   await plugins.prepare(r.project);
+  await storeEmbedded(r.project);
   engineHost.pause();
-  doc.load(r.project, { id: dirty ? null : r.id, path: r.path }, { dirty });
+  doc.load(r.project, { id, path: r.path }, { dirty });
   resetEditor(r.project);
   ui.log('info', `Opened ${r.project.name}`, 'project');
   const { missing = [] } = r;
@@ -80,6 +105,19 @@ export const projectService = {
     await platform.clearRecovery();
   },
 
+  /** The film that comes with the app, as a project without a file. */
+  async openShowreel(): Promise<boolean> {
+    if (!(await leaveProject())) return false;
+    try {
+      await show({ project: await readShowreel(), id: '' }, { id: null });
+      await platform.clearRecovery();
+      return true;
+    } catch (err) {
+      ui.toast('Could not open the showreel', 'error', { detail: (err as Error).message });
+      return false;
+    }
+  },
+
   async open(id: string): Promise<boolean> {
     if (!(await leaveProject())) return false;
     try {
@@ -102,7 +140,8 @@ export const projectService = {
     try {
       const r = file ? await platform.readProjectFile(file) : await platform.openProjectFile();
       if (!r) return false;
-      await show(r, platform.kind === 'web');
+      // in the browser it is not stored yet
+      await show(r, platform.kind === 'web' ? { id: null, dirty: true } : {});
       return true;
     } catch (err) {
       ui.toast('Could not open project file', 'error', { detail: (err as Error).message });
@@ -122,8 +161,7 @@ export const projectService = {
     }
     await plugins.ready();
     const s = useDoc.getState();
-    const compId = useEditor.getState().compId;
-    const project: Project = plugins.packed({ ...s.project, name: name ?? s.project.name, activeCompositionId: compId ?? s.project.activeCompositionId });
+    const project = packed({ ...s.project, name: name ?? s.project.name });
     const versionAtSave = s.version;
     try {
       const res = await platform.saveProject(project, { id: s.fileId, path: s.filePath, saveAs: opts.saveAs || (platform.kind === 'desktop' && !s.filePath), name, thumbnail: await thumbnail() });
@@ -153,7 +191,7 @@ export const projectService = {
     if (!s.fileId && !(await projectService.save())) return;
     const id = useDoc.getState().fileId!;
     await plugins.ready();
-    await platform.saveVersion(id, plugins.packed(useDoc.getState().project), label || 'Version');
+    await platform.saveVersion(id, packed(useDoc.getState().project), label || 'Version');
     ui.toast('Version saved', 'success');
   },
 
@@ -172,7 +210,7 @@ export const projectService = {
 
   async exportProjectFile(): Promise<void> {
     await plugins.ready();
-    const done = await platform.exportProjectFile(plugins.packed(useDoc.getState().project));
+    const done = await platform.exportProjectFile(packed(useDoc.getState().project));
     if (!done) return;
     const { name, left } = done;
     if (!left.length) {
@@ -203,7 +241,7 @@ export const projectService = {
   /** Store a recovery snapshot of unsaved work now. */
   async writeRecovery(): Promise<void> {
     const s = useDoc.getState();
-    if (doc.dirty) await platform.writeRecovery(plugins.packed(s.project), { id: s.fileId, path: s.filePath });
+    if (doc.dirty) await platform.writeRecovery(packed(s.project), { id: s.fileId, path: s.filePath });
   },
 
   startAutosave(): void {

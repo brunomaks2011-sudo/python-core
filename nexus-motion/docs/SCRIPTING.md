@@ -75,9 +75,12 @@ Every property is listed in the [Reference](REFERENCE.md). These work with every
 | `name` | What the layer is called. It is also how it is recognised when the script runs again. |
 | `x` `y` `scale` `rotation` `opacity` `anchor` | Where and how it is shown |
 | `start` `end` `duration` | When it is shown. Without them: from the beginning to the end. |
+| `startTime` `speed` | When its own time begins, and how fast it runs. (`speed` of a particle layer is the speed of the particles.) |
 | `parent` | Follow another layer. `x` and `y` then count from the middle of that layer. |
 | `group` | Be a member of a group. `x` and `y` stay composition coordinates. |
-| `blendMode` `motionBlur` `matte` `visible` | |
+| `blendMode` `motionBlur` `matte` `visible` | How it is mixed with the layers below, and whether it is shown |
+| `muted` | No sound from this layer, or from anything in it if it is a composition or a group |
+| `label` `shy` `collapsed` `notes` | Its color and place in the timeline, and a note |
 
 ```js scene
 scene.background("#0B0D12");

@@ -58,6 +58,31 @@ export default {
       assert.deepEqual(await stack(), ['Box', 'Dot', 'Mine'], 'and so does a new order');
     },
 
+    'resets a property, links it to another layer and hands it back to the script': async (app) => {
+      await typeScript(app, `const a = scene.create("rect", { name: "One", x: 300, y: 200, opacity: 0.5 });\nscene.create("rect", { name: "Two", x: 600, y: 200, rotation: 30 });`);
+      await app.waitFor((s) => s.editor.comp().layers.length === 2, null, 'the layers');
+      const prop = (name, path) => app.studio((s, [n, p]) => s.editor.comp().layers.find((l) => l.name === n).transform[p], [name, path]);
+      const choose = async (row, ...items) => {
+        await app.page.locator(`[data-panel=inspector] [data-prop="transform.${row}"] .label`).click({ button: 'right' });
+        for (const text of items) await app.page.locator('.menu .menu-item', { hasText: text }).last().click();
+      };
+      await app.select('One');
+      await choose('opacity', 'Add Keyframe');
+      assert.equal((await prop('One', 'opacity')).keyframes.length, 1);
+      await choose('opacity', 'Reset');
+      assert.deepEqual(await prop('One', 'opacity'), { value: 1 });
+      await choose('rotation', 'Same as Layer', 'Two');
+      assert.equal((await prop('One', 'rotation')).expression, 'thisComp.layer("Two").rotation');
+
+      // the script has the last word again, in one step to undo
+      await choose('opacity', 'Back to the Script');
+      await app.waitFor((s) => s.editor.comp().layers.find((l) => l.name === 'One').transform.opacity.value === 0.5, null, 'the value of the script');
+      assert.deepEqual((await app.layer('One')).script.overrides, ['transform.rotation']);
+      await app.studio((s) => s.run('edit.undo'));
+      assert.deepEqual(await prop('One', 'opacity'), { value: 1 });
+      assert.deepEqual((await app.layer('One')).script.overrides.sort(), ['transform.opacity', 'transform.rotation']);
+    },
+
     'reports syntax and runtime errors without losing the scene': async (app) => {
       app.allowErrors(/./);
       await typeScript(app, SCENE);

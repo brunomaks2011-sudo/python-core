@@ -56,6 +56,57 @@ export default {
       }
     },
 
+    'draws nested compositions, 3D and shaders only while they can be seen': async (app) => {
+      await app.blank({ width: 320, height: 180, duration: 4 });
+      const made = await app.studio(async (s) => {
+        const main = s.editor.comp().id;
+        const inner = s.actions.newComposition({ name: 'Inner', width: 100, height: 100, duration: 4, open: false });
+        const run = (compositionId, code) => s.scripts.runScene(s.actions.newScript('scene', { name: compositionId, compositionId, code }, { open: false }));
+        await run(inner, `
+          scene.create("solid", { color: "#ff0000" });
+          scene.create("solid", { color: "#00ff00", start: 2 });
+        `);
+        const ok = await run(main, `
+          const put = (name, x, y) => scene.create("composition", { composition: "Inner", name, x, y });
+          put("Moved", -100, 60).keys("x", [[2, -100], [2.2, 60]]);
+          put("Faded", 260, 60).keys("opacity", [[2, 0], [2.2, 1]]);
+          put("Away", 160, 400);
+          scene.create("scene3d", { name: "Space", y: 500, width: 100, height: 100 });
+          scene.create("shader", { name: "Shader", x: -400, width: 100, height: 100 });
+        `);
+        s.editor.openComp(main);
+        return ok;
+      });
+      assert.ok(made);
+      const asleep = (t) =>
+        app.studio(async (s, t) => {
+          s.editor.setTime(t);
+          await s.engine.exactFrame(0);
+          const { nodes } = s.engine.engine.comps.get(s.editor.comp().id);
+          return Object.fromEntries(s.editor.comp().layers.map((l) => [l.name, nodes.get(l.id).asleep]));
+        }, t);
+      assert.deepEqual(await asleep(1), { Shader: true, Space: true, Away: true, Faded: true, Moved: true });
+      assert.deepEqual(await asleep(3), { Shader: true, Space: true, Away: true, Faded: false, Moved: false });
+      assert.deepEqual(await app.sample([[60, 60], [260, 60]]), [[0, 255, 0, 255], [0, 255, 0, 255]], 'they show their current frame');
+      // the shadow of what is outside can fall into the picture, and an effect can move a group
+      const outside = async (change) => {
+        await app.studio(change);
+        const { Away } = await asleep(3);
+        return [Away, (await app.sample([[160, 140]]))[0]];
+      };
+      assert.deepEqual(await outside((s) => {
+        const { id } = s.editor.comp().layers.find((l) => l.name === 'Away');
+        s.actions.setProp([id], 'transform.position', [160, 240]);
+        s.actions.addEffect('dropShadow', [id]);
+        const [fx] = s.editor.comp().layers.find((l) => l.id === id).effects;
+        for (const [k, v] of Object.entries({ color: '#ffffff', alpha: 1, blur: 0, offset: [0, -100] })) s.actions.setProp([id], `effects.${fx.id}.${k}`, v);
+      }), [false, [255, 255, 255, 255]]);
+      assert.deepEqual((await outside((s) => {
+        const l = s.editor.comp().layers.find((x) => x.name === 'Away');
+        s.actions.removeEffect(l.id, l.effects[0].id);
+      }))[0], true);
+    },
+
     'renders every built-in effect without shader errors': async (app) => {
       await box(app);
       const types = await app.studio((s) => s.effectTypes());

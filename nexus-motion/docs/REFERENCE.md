@@ -1030,9 +1030,10 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Command | Keys |
 | --- | --- |
 | New Project | `Ctrl+Alt+N` |
-| New Project from Example |  |
+| New Project with a Starter Scene |  |
+| Open the Showreel |  |
 | Open Project File… | `Ctrl+O` |
-| Recent Projects… |  |
+| Welcome Screen and Recent Projects… |  |
 | Save | `Ctrl+S` |
 | Save As… | `Ctrl+Shift+S` |
 | Save Version… |  |
@@ -1118,6 +1119,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Trim In Point to Playhead | `Alt+[` |
 | Trim Out Point to Playhead | `Alt+]` |
 | Toggle Visibility |  |
+| Toggle Mute |  |
 | Toggle Solo |  |
 | Toggle Lock | `Ctrl+L` |
 | Enable / Disable Time Remapping | `Ctrl+Alt+T` |

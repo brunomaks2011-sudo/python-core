@@ -69,6 +69,8 @@ class LayerNode {
   private mbGroup = new Container();
   private mbSprites: Sprite[] = [];
   private mbOn = false;
+  /** Content that is not drawn while it cannot be seen: whether it is asleep now. */
+  private asleep = true;
   geometry: LayerGeometry | null = null;
   /** Adjustment layers: wrapper around the layers below. */
   readonly below = new Container();
@@ -167,7 +169,8 @@ class LayerNode {
     return { filters, whole };
   }
 
-  update(layer: Layer, ctx: Ctx, parentInv: Mat2D | null, depth: number, renderMatte: (id: string) => LayerNode | null): void {
+  /** `fixed`: nothing moves the layer after it is drawn, as the effects of a group can do. */
+  update(layer: Layer, ctx: Ctx, parentInv: Mat2D | null, depth: number, renderMatte: (id: string) => LayerNode | null, fixed = false): void {
     const ev = ctx.ev;
     const t = ctx.time;
     const tr = ev.transform(layer, t);
@@ -175,6 +178,24 @@ class LayerNode {
     const rel = parentInv ? Mat.multiply(parentInv, world) : world;
     const frame = this.frameFor(layer, ctx, world);
     frame.depth = depth;
+    const opacity = Math.max(0, Math.min(1, tr.opacity));
+    const blurred = ctx.motionBlur && ctx.comp.motionBlur.enabled && !!layer.motionBlur && !NO_VISUAL.has(layer.type) && layer.type !== 'group' && layer.type !== 'adjustment';
+    if (this.content.resize) {
+      this.content.resize(frame);
+      const bounds = this.content.bounds();
+      const anywhere = !fixed || blurred || layer.effects.some((e) => e.enabled);
+      const seen = (o: number, at: Mat2D) => o > INVISIBLE && (anywhere || inFrame(boxOf(quadOf(at, bounds)), ctx.comp));
+      // while playing, what comes into the picture soon gets ready
+      const awake = seen(opacity, world) || (ctx.playing && seen(ev.transform(layer, t + AHEAD).opacity, ev.renderMatrix(layer, t + AHEAD)));
+      if (!awake && this.asleep) {
+        this.geometry = { quad: quadOf(world, bounds), anchor: Mat.apply(world, tr.anchor), matrix: world, bounds };
+        this.outer.visible = false;
+        return;
+      }
+      // it is drawn once more when it falls asleep, so that no video in it goes on playing
+      this.asleep = !awake;
+      if (!awake) frame.playing = false;
+    }
     try {
       this.content.update(frame);
       this.services.diagnose(`layer:${layer.id}`, null);
@@ -197,12 +218,10 @@ class LayerNode {
     // effects + compositing
     const ef = this.effectFrame(ctx, world, bounds);
     const { filters, whole } = this.updateEffects(layer, ctx, ef);
-    const opacity = Math.max(0, Math.min(1, tr.opacity));
     const multiPart = layer.type === 'group' || layer.type === 'shape' || layer.type === 'text' || layer.type === 'precomp';
 
     // motion blur (transform sampled)
-    const mb = ctx.motionBlur && ctx.comp.motionBlur.enabled && layer.motionBlur && !NO_VISUAL.has(layer.type) && layer.type !== 'group' && layer.type !== 'adjustment';
-    const mats = mb ? sampleShutter(ev, layer, ctx) : null;
+    const mats = blurred ? sampleShutter(ev, layer, ctx) : null;
     const moving = !!mats && mats.some((m) => !Mat.equals(m, world, 0.05));
     if (moving && mats) {
       this.renderMotionBlur(ctx, mats, bounds, frame.worldScale, parentInv);
@@ -224,7 +243,7 @@ class LayerNode {
       if (this.outer.filters?.length) this.outer.filters = [];
       this.outer.alpha = opacity;
     }
-    this.outer.visible = opacity > 0.0001;
+    this.outer.visible = opacity > INVISIBLE;
 
     // track matte
     const matteNode = layer.matte ? renderMatte(layer.matte.layerId) : null;
@@ -308,7 +327,7 @@ class LayerNode {
     ef.pixelScale = ctx.viewScale;
     const { filters } = this.updateEffects(layer, ctx, ef);
     const opacity = Math.max(0, Math.min(1, tr.opacity));
-    if (!filters.length || opacity <= 0.0001) return children;
+    if (!filters.length || opacity <= INVISIBLE) return children;
     this.below.removeChildren();
     for (const c of children) this.below.addChild(c);
     let mask: import('pixi.js').TextureSource | null = null;
@@ -371,6 +390,15 @@ function boxOf(q: Vec2[]): Rect {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** Opacity up to which nothing is drawn. */
+const INVISIBLE = 0.0001;
+/** Seconds that videos need to get going. */
+const AHEAD = 0.4;
+
+function inFrame(box: Rect, comp: Composition): boolean {
+  return box.x < comp.width && box.y < comp.height && box.x + box.width > 0 && box.y + box.height > 0;
+}
+
 /** Largest texture, in pixels, that a layer is drawn on with smooth edges. */
 const MAX_SMOOTH = 2 ** 24;
 /** Texture size, in pixels, up to which effects always get the room they ask for. */
@@ -392,9 +420,8 @@ function drawingArea(box: Rect, filters: Filter[], whole: boolean, ctx: Ctx, ren
     room = Math.max(0, Math.floor(Math.max(a / 2 - frameW, b / 2 - frameH) / 2));
   }
   if (whole) {
-    const visible = box.x < comp.width && box.y < comp.height && box.x + box.width > 0 && box.y + box.height > 0;
     const [w, h] = [side(box.width * k + 2 * room), side(box.height * k + 2 * room)];
-    if (visible && w <= MAX_WHOLE.side && h <= MAX_WHOLE.side && w * h <= MAX_WHOLE.pixels) return { whole, room, smooth: w * h <= MAX_SMOOTH };
+    if (inFrame(box, comp) && w <= MAX_WHOLE.side && h <= MAX_WHOLE.side && w * h <= MAX_WHOLE.pixels) return { whole, room, smooth: w * h <= MAX_SMOOTH };
   }
   const shown = (from: number, size: number, frame: number) => Math.max(0, Math.min(frame, from + size) - Math.max(0, from)) * k;
   return { whole: false, room, smooth: side(shown(box.x, box.width, comp.width) + 2 * room) * side(shown(box.y, box.height, comp.height) + 2 * room) <= MAX_SMOOTH };
@@ -531,14 +558,17 @@ export class CompRenderer implements NestedComp {
       if (!layer || !node || matteGuard.has(id)) return null;
       matteGuard.add(id);
       if (layer.type === 'group') fillGroup(layer, node);
-      node.update(layer, ctx, null, this.depth, renderMatte);
+      node.update(layer, ctx, null, this.depth, renderMatte, true);
       matteGuard.delete(id);
       return node;
     };
+    /** Whether the members of a group are seen where they are, not moved or spread by an effect on the group. */
+    const isFixed = (g: Layer | undefined): boolean =>
+      !g || (!g.effects.some((e) => e.enabled) && !comp.layers.some((l) => l.groupId === g.id && l.type === 'adjustment') && isFixed(g.groupId ? byId.get(g.groupId) : undefined));
     // members first: masks and effects of the group need to know how large it is now
-    const fillGroup = (g: Layer, node: LayerNode) => compose(membersOf(g), (node.content as GroupContent).view, Mat.invert(ev.renderMatrix(g, frame.time)) ?? Mat.identity());
+    const fillGroup = (g: Layer, node: LayerNode) => compose(membersOf(g), (node.content as GroupContent).view, Mat.invert(ev.renderMatrix(g, frame.time)) ?? Mat.identity(), isFixed(g));
     const topLevel = renderable.filter((l) => !l.groupId || !renderSet.has(l.groupId));
-    const compose = (items: Layer[], container: Container, parentInv: Mat2D | null) => {
+    const compose = (items: Layer[], container: Container, parentInv: Mat2D | null, fixed: boolean) => {
       let children: Container[] = [];
       for (let i = items.length - 1; i >= 0; i--) {
         const layer = items[i];
@@ -554,13 +584,13 @@ export class CompRenderer implements NestedComp {
           continue;
         }
         if (layer.type === 'group') fillGroup(layer, node);
-        node.update(layer, ctx, parentInv, this.depth, renderMatte);
+        node.update(layer, ctx, parentInv, this.depth, renderMatte, fixed);
         children.push(node.root);
       }
       container.removeChildren();
       for (const c of children) container.addChild(c);
     };
-    compose(topLevel, this.root, null);
+    compose(topLevel, this.root, null, true);
   }
 
   geometry(layerId: string): LayerGeometry | null {

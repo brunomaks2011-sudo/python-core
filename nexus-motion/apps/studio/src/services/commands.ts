@@ -2,7 +2,7 @@
  * Command registry. Menus, the command palette, toolbar buttons and keyboard shortcuts all
  * run the same commands, so every action is reachable from everywhere and testable.
  */
-import { CompositionEvaluator, findLayer, generatorRegistry, getLayerType, layerKeyframeTimes, setLayerProp, type Composition, type GeneratorDescriptor, type LayerType } from '@nexus/core';
+import { CompositionEvaluator, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, setLayerProp, type Composition, type GeneratorDescriptor, type LayerType } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
@@ -119,9 +119,10 @@ function setTool(tool: Tool) {
 register([
   // File
   { id: 'file.new', label: 'New Project', category: 'File', shortcut: 'Mod+Alt+N', run: () => projectService.newProject() },
-  { id: 'file.newExample', label: 'New Project from Example', category: 'File', run: () => projectService.newProject({ example: true }) },
+  { id: 'file.newExample', label: 'New Project with a Starter Scene', category: 'File', run: () => projectService.newProject({ example: true }) },
+  { id: 'file.showreel', label: 'Open the Showreel', category: 'File', run: () => projectService.openShowreel() },
   { id: 'file.open', label: 'Open Project File…', category: 'File', shortcut: 'Mod+O', run: () => projectService.openFile() },
-  { id: 'file.welcome', label: 'Recent Projects…', category: 'File', run: () => ui.open({ id: 'welcome' }) },
+  { id: 'file.welcome', label: 'Welcome Screen and Recent Projects…', category: 'File', run: () => ui.open({ id: 'welcome' }) },
   { id: 'file.save', label: 'Save', category: 'File', shortcut: 'Mod+S', run: () => projectService.save() },
   { id: 'file.saveAs', label: 'Save As…', category: 'File', shortcut: 'Mod+Shift+S', run: () => projectService.save({ saveAs: true }) },
   { id: 'file.saveVersion', label: 'Save Version…', category: 'File', run: () => projectService.saveVersion() },
@@ -186,7 +187,8 @@ register([
   { id: 'layer.forward', label: 'Bring Forward', category: 'Layer ▸ Arrange', shortcut: 'Mod+]', run: () => A.arrangeLayers('forward'), enabled: hasLayers },
   { id: 'layer.backward', label: 'Send Backward', category: 'Layer ▸ Arrange', shortcut: 'Mod+[', run: () => A.arrangeLayers('backward'), enabled: hasLayers },
   { id: 'layer.back', label: 'Send to Back', category: 'Layer ▸ Arrange', shortcut: 'Mod+Shift+[', run: () => A.arrangeLayers('back'), enabled: hasLayers },
-  { id: 'layer.hide', label: 'Toggle Visibility', category: 'Layer', run: () => A.setLayerFields(sel().layers, { visible: !selectedLayer()?.visible }), enabled: oneLayer },
+  { id: 'layer.hide', label: 'Toggle Visibility', category: 'Layer', run: () => A.toggleLayers(sel().layers), enabled: oneLayer },
+  { id: 'layer.mute', label: 'Toggle Mute', category: 'Layer', run: () => A.setLayerFields(sel().layers, { muted: !selectedLayer()?.muted }, 'Toggle mute'), enabled: () => oneLayer() && layerCanSound(selectedLayer()!) },
   { id: 'layer.solo', label: 'Toggle Solo', category: 'Layer', run: () => A.setLayerFields(sel().layers, { solo: !selectedLayer()?.solo }), enabled: oneLayer },
   { id: 'layer.lock', label: 'Toggle Lock', category: 'Layer', shortcut: 'Mod+L', run: () => A.setLayerFields(sel().layers, { locked: !selectedLayer()?.locked }), enabled: oneLayer },
   { id: 'layer.timeRemap', label: 'Enable / Disable Time Remapping', category: 'Layer', shortcut: 'Mod+Alt+T', run: () => A.toggleTimeRemap(sel().layers[0]), enabled: oneLayer },

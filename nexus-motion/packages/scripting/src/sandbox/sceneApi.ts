@@ -103,7 +103,7 @@ export interface SceneOutput {
   controls: ScriptControl[];
 }
 
-const SHAPE_ALIASES: Record<string, string> = {
+export const SHAPE_ALIASES: Record<string, string> = {
   rect: 'rectangle',
   rectangle: 'rectangle',
   square: 'rectangle',
@@ -117,7 +117,7 @@ const SHAPE_ALIASES: Record<string, string> = {
   shape: '',
 };
 
-const TYPE_ALIASES: Record<string, LayerType> = {
+export const TYPE_ALIASES: Record<string, LayerType> = {
   text: 'text',
   solid: 'solid',
   image: 'image',
@@ -460,10 +460,10 @@ export class SceneBuilder {
     props = props && typeof props === 'object' ? props : {};
     let type: LayerType;
     let shape: string | null = null;
-    if (kind in SHAPE_ALIASES) {
+    if (Object.hasOwn(SHAPE_ALIASES, kind)) {
       type = 'shape';
       shape = SHAPE_ALIASES[kind] || null;
-    } else if (kind in TYPE_ALIASES) type = TYPE_ALIASES[kind];
+    } else if (Object.hasOwn(TYPE_ALIASES, kind)) type = TYPE_ALIASES[kind];
     else {
       const generator = this.ctx.plugins?.generator(kind);
       if (generator) return this.generate(generator, props);
@@ -774,15 +774,23 @@ export class SceneBuilder {
 
   /* ---------------------------------------------------------------- props */
 
+  /** What a layer has of its own goes before what every layer takes: the speed of particles is not that of the layer. */
+  isOption(layer: Layer, key: string): boolean {
+    return LAYER_OPTIONS.has(key) && !layerPropDescriptors(layer).some((d) => d.key === key);
+  }
+
   applyProps(h: LayerHandle, props: Record<string, unknown>, creating: boolean): void {
     const layer = h.layer;
     const comp = this.comp;
     const shape = layer.type === 'shape' ? String(layer.props.shape?.value) : '';
-    const entries = codeFirst(props);
+    // the code of a shader comes first, because it says which properties there are
+    if (props.code !== undefined) this.applyOwn(h, 'code', props.code);
+    const options: Array<[string, unknown]> = [];
+    const own: Array<[string, unknown]> = [];
+    for (const [k, v] of Object.entries(props)) if (v !== undefined && k !== 'code') (this.isOption(layer, k) ? options : own).push([k, v]);
     // explicit timing first so durations measure from the right start
     const num = (v: unknown, what: string) => coerce('number', v, `${layer.name}.${what}`) as number;
-    for (const [k, v] of entries) {
-      if (v === undefined) continue;
+    for (const [k, v] of options) {
       switch (k) {
         case 'start':
         case 'inPoint':
@@ -800,12 +808,13 @@ export class SceneBuilder {
           break;
       }
     }
-    for (const [k, v] of entries) {
-      if (v === undefined) continue;
+    let timed = false;
+    for (const [k, v] of options) {
       if (k === 'end' || k === 'outPoint') layer.outPoint = num(v, k);
-      if (k === 'duration') layer.outPoint = layer.inPoint + Math.max(0, num(v, k));
+      else if (k === 'duration') layer.outPoint = layer.inPoint + Math.max(0, num(v, k));
+      else continue;
+      timed = true;
     }
-    const timed = props.outPoint !== undefined || props.end !== undefined || props.duration !== undefined;
     if (timed) this.untilEnd.delete(layer);
     else if (creating) this.untilEnd.add(layer);
     if (this.untilEnd.has(layer)) this.lastUntilEnd(layer);
@@ -818,18 +827,14 @@ export class SceneBuilder {
       layer.transform.position = { value: [hasX ? num(props.x, 'x') : cur[0], hasY ? num(props.y, 'y') : cur[1]] };
     }
 
-    for (const [k, v] of entries) {
-      if (v === undefined) continue;
+    for (const [k, v] of options) this.applyControl(h, k, v, timed, creating);
+    for (const [k, v] of own) {
       if (k === 'x' || k === 'y') {
         if (layer.separatePosition) this.setStatic(h, this.target(h, k), v);
         continue;
       }
       if (isApart(h, k)) {
         (coerce('vec2', v, `${layer.name}.position`) as number[]).forEach((n, i) => this.setStatic(h, this.target(h, i ? 'y' : 'x'), n));
-        continue;
-      }
-      if (LAYER_OPTIONS.has(k)) {
-        this.applyControl(h, k, v, timed, creating);
         continue;
       }
       switch (k) {
@@ -904,13 +909,16 @@ export class SceneBuilder {
           }
           break;
       }
-      try {
-        const t = this.target(h, k);
-        this.setStatic(h, t, v);
-      } catch (e) {
-        if (e instanceof ScriptError) this.warn(e.message);
-        else throw e;
-      }
+      this.applyOwn(h, k, v);
+    }
+  }
+
+  private applyOwn(h: LayerHandle, key: string, v: unknown): void {
+    try {
+      this.setStatic(h, this.target(h, key), v);
+    } catch (e) {
+      if (e instanceof ScriptError) this.warn(e.message);
+      else throw e;
     }
   }
 
@@ -936,6 +944,9 @@ export class SceneBuilder {
         break;
       case 'visible':
         layer.visible = !!v;
+        break;
+      case 'muted':
+        layer.muted = !!v;
         break;
       case 'shy':
         layer.shy = !!v;

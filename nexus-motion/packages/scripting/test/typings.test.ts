@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { registerPluginTypes, readManifest } from '../src/plugins';
+import { SHAPE_ALIASES, TYPE_ALIASES } from '../src/sandbox/sceneApi';
 import { declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings } from '../src/typings';
 import { check } from './check';
 
@@ -10,10 +11,11 @@ const templates = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith('
 describe('typings of the code editor', () => {
   let scene: string[];
   beforeAll(() => {
-    scene = check(sceneTypings(), templates);
+    const names = [...Object.keys(SHAPE_ALIASES), ...Object.keys(TYPE_ALIASES)];
+    scene = check(sceneTypings(), { ...templates, 'every type.js': names.map((n) => `scene.create("${n}", { name: "A" });`).join('\n') });
   }, 60_000);
 
-  it('finds nothing wrong with the templates, even when all are open at once', () => {
+  it('knows the name of every type, and finds nothing wrong with the templates, even when all are open at once', () => {
     expect(Object.keys(templates).length).toBeGreaterThan(10);
     expect(scene).toEqual([]);
   });

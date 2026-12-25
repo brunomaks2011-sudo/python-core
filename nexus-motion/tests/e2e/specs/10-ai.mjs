@@ -344,7 +344,7 @@ export default {
       });
       app.allowErrors(/404/);
       await page.reload();
-      await app.ready();
+      await app.start();
       await app.blank({ width: 640, height: 360, duration: 4 });
       await app.panel('AI Hub');
       await page.click('[data-hub-tab=video]');

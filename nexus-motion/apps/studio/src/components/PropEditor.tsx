@@ -3,7 +3,7 @@
  * descriptor type, and a full property row (stopwatch, keyframe navigation, expression).
  */
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Code2, Diamond, RotateCcw, Timer } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Code2, Diamond, Timer } from 'lucide-react';
 import {
   evaluateProp,
   findKeyframeAt,
@@ -25,6 +25,9 @@ import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { expressionTab, showLine } from '../services/codeTabs';
 import { engineHost } from '../services/engineHost';
+import { scripts } from '../services/scripts';
+import { propMenu } from '../timeline/menus';
+import { openMenu } from './Menu';
 import { ColorField, NumberField, Select, TextField, Toggle, VectorField, type EditPhase } from './fields';
 
 const OTHER_FONT = '\u0000other';
@@ -138,7 +141,16 @@ export function PropRow({ layer, path, prop, d, extraLayers = [], label, compact
 
   return (
     <>
-      <div className="prop-row" title={d.description} data-prop={path}>
+      <div
+        className="prop-row"
+        title={d.description}
+        data-prop={path}
+        onContextMenu={(e) => {
+          if ((e.target as Element).closest('input, textarea')) return;
+          e.preventDefault();
+          openMenu(e.clientX, e.clientY, propMenu(editor.comp()!, layer, path, ids));
+        }}
+      >
         {animatable ? (
           <button className={`stopwatch${animated ? ' on' : ''}`} title={animated ? 'Stop animating (keeps current value)' : 'Animate this property (keyframe at playhead)'} onClick={() => A.toggleStopwatch(layer.id, path)}>
             <Timer />
@@ -185,7 +197,7 @@ function ExpressionBox({ layer, path, prop, error, onClose }: { layer: Layer; pa
   useEffect(() => setCode(prop.expression ?? ''), [prop.expression]);
   const enabled = prop.expressionEnabled !== false;
   const apply = async (text: string) => {
-    const err = text.trim() ? await (await import('../services/scripts')).scripts.runtime.checkExpression(text) : null;
+    const err = text.trim() ? await scripts.runtime.checkExpression(text) : null;
     setSyntax(err);
     if (!err) A.setExpression(layer.id, path, text.trim() ? text : null);
   };
@@ -233,16 +245,4 @@ function ExpressionBox({ layer, path, prop, error, onClose }: { layer: Layer; pa
       {syntax || error ? <div className="expr-error">{syntax ?? error}</div> : null}
     </div>
   );
-}
-
-export function ResetButton({ layer, path }: { layer: Layer; path: string }) {
-  return (
-    <button className="icon-btn sm" title="Reset to default" onClick={() => A.resetProp(layer.id, path)}>
-      <RotateCcw />
-    </button>
-  );
-}
-
-export function descriptorFor(layer: Layer, path: string): PropertyDescriptor | undefined {
-  return getPropDescriptor(layer, path);
 }

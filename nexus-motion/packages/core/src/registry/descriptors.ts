@@ -74,6 +74,8 @@ export interface LayerTypeDescriptor {
   label: string;
   /** lucide icon name used by the UI */
   icon: string;
+  /** Label of new layers in the timeline. */
+  color: string;
   description: string;
   /** Has visual output in the composition. */
   visual: boolean;

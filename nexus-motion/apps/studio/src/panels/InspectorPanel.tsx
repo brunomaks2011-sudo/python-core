@@ -15,6 +15,7 @@ import {
   effectRegistry,
   findComposition,
   findLayer,
+  layerCanSound,
   layerTypeRegistry,
   shownLayerProps,
   slideLayer,
@@ -106,12 +107,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
               <button
                 className="btn small ghost"
                 title={layer.script.overrides.join('\n')}
-                onClick={() => {
-                  doc.apply('Reset visual edits', (p) => {
-                    for (const c of p.compositions) for (const l of c.layers) if (ids.includes(l.id) && l.script) l.script.overrides = [];
-                  });
-                  void scripts.runScene(layer.script!.scriptId);
-                }}
+                onClick={() => scripts.resetEdits(ids)}
               >
                 <RotateCcw size={12} /> Reset edits
               </button>
@@ -135,17 +131,17 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
           <MatteSelect comp={comp} layer={layer} />
           <label>Switches</label>
           <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-            <SwitchBtn on={layer.visible} label="Visible" onClick={() => A.setLayerFields(ids, { visible: !layer.visible }, 'Toggle visibility')} />
+            {layer.type === 'audio' ? null : <SwitchBtn on={layer.visible} label="Visible" onClick={() => A.setLayerFields(ids, { visible: !layer.visible }, 'Toggle visibility')} />}
             <SwitchBtn on={layer.solo} label="Solo" onClick={() => A.setLayerFields(ids, { solo: !layer.solo }, 'Toggle solo')} />
             <SwitchBtn on={layer.locked} label="Lock" onClick={() => A.setLayerFields(ids, { locked: !layer.locked }, 'Toggle lock')} />
             <SwitchBtn on={!!layer.shy} label="Shy" onClick={() => A.setLayerFields(ids, { shy: !layer.shy }, 'Toggle shy')} />
             <SwitchBtn on={!!layer.motionBlur} label="Motion blur" onClick={() => A.setLayerFields(ids, { motionBlur: !layer.motionBlur }, 'Toggle motion blur')} />
-            {layer.type === 'audio' || layer.type === 'video' ? <SwitchBtn on={!!layer.muted} label="Mute" onClick={() => A.setLayerFields(ids, { muted: !layer.muted }, 'Toggle mute')} /> : null}
+            {layerCanSound(layer) ? <SwitchBtn on={!!layer.muted} label="Mute" onClick={() => A.setLayerFields(ids, { muted: !layer.muted }, 'Toggle mute')} /> : null}
           </div>
           <label>Label</label>
           <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
-            {LABEL_COLORS.map((c) => (
-              <button key={c} className="swatch" title={c} style={{ background: c, width: 16, height: 16, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
+            {Object.entries(LABEL_COLORS).map(([name, c]) => (
+              <button key={c} className="swatch" title={name} style={{ background: c, width: 16, height: 16, outline: layer.label === c ? '2px solid #fff' : undefined }} onClick={() => A.setLayerFields(ids, { label: c }, 'Label color')} />
             ))}
           </div>
         </div>

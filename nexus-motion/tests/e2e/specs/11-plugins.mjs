@@ -240,7 +240,7 @@ export default {
       }));
       app.page.once('dialog', (d) => void d.accept());
       await app.page.reload();
-      await app.ready();
+      await app.start();
       assert.equal(await app.studio((s) => s.plugins.state().copies.length), 0, 'nothing installed');
       await drop(app, 'film.nexus', file.toString('utf8'));
       await app.waitFor((s) => s.editor.comp()?.layers[0]?.name === 'Box', null, 'the project');

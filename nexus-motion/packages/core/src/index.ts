@@ -19,6 +19,7 @@ export * from './model/query';
 export * from './model/blend';
 
 export * from './registry/descriptors';
+export * from './registry/labels';
 export * from './registry/layerTypes';
 export * from './registry/effects';
 export * from './registry/objects3d';
