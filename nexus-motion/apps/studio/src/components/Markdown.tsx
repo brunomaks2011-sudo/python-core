@@ -1,26 +1,44 @@
 /**
- * Renders the Markdown that models write as React elements. Nothing in an answer is ever
- * interpreted as HTML, and links only open web pages.
+ * Markdown as React elements, for answers of models and for the documentation. Nothing in
+ * it is ever interpreted as HTML, and links only open web pages, unless the place where the
+ * text is shown knows more kinds of them.
  */
-import { Fragment, memo, type ReactNode } from 'react';
+import { Fragment, memo, useState, type ReactNode } from 'react';
+import { Check, Copy } from 'lucide-react';
+import { ui } from '../state/ui';
 
-const INLINE = /(`+)([^`](?:[\s\S]*?[^`])?)\1(?!`)|\*\*([^\n]+?)\*\*|(?<![\w*])[*_]([^\s*_](?:[^*_\n]*?[^\s*_])?)[*_](?![\w*])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+/** What a click on a link does if it does not lead to a web page. Null: nothing, so it is only text. */
+export type OpenLink = (href: string) => (() => void) | null;
 
-function inline(text: string): ReactNode[] {
+const INLINE = /(`+)([^`](?:[\s\S]*?[^`])?)\1(?!`)|\*\*([^\n]+?)\*\*|(?<![\w*])[*_]([^\s*_](?:[^*_\n]*?[^\s*_])?)[*_](?![\w*])|\[([^\]\n]+)\]\(([^\s)]+)\)/g;
+
+export function inline(text: string, link?: OpenLink): ReactNode[] {
   const out: ReactNode[] = [];
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
     if (m.index > at) out.push(text.slice(at, m.index));
     const key = m.index;
     if (m[1]) out.push(<code key={key}>{m[2]}</code>);
-    else if (m[3]) out.push(<b key={key}>{inline(m[3])}</b>);
-    else if (m[4]) out.push(<i key={key}>{m[4]}</i>);
-    else
+    else if (m[3]) out.push(<b key={key}>{inline(m[3], link)}</b>);
+    else if (m[4]) out.push(<i key={key}>{inline(m[4], link)}</i>);
+    else if (/^https?:\/\//.test(m[6]))
       out.push(
         <a key={key} href={m[6]} target="_blank" rel="noreferrer noopener" title={m[6]}>
-          {m[5]}
+          {inline(m[5])}
         </a>,
       );
+    else if (link) {
+      const open = link(m[6]);
+      out.push(
+        open ? (
+          <a key={key} href="#" onClick={(e) => (e.preventDefault(), open())}>
+            {inline(m[5])}
+          </a>
+        ) : (
+          <Fragment key={key}>{inline(m[5])}</Fragment>
+        ),
+      );
+    } else out.push(m[0]);
     at = m.index + m[0].length;
   }
   if (at < text.length) out.push(text.slice(at));
@@ -29,9 +47,15 @@ function inline(text: string): ReactNode[] {
 
 const ITEM = /^(\s*)(?:([-*+])|(\d+)[.)])\s+(.*)$/;
 const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
-const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+/** `\|` is a bar in a cell, `|` the end of one. */
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, '|'));
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, link }: { text: string; link?: OpenLink }) {
   const lines = text.split('\n');
   const out: ReactNode[] = [];
   let i = 0;
@@ -46,7 +70,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
     if (head) {
       out.push(
         <div key={key} className={`md-h md-h${Math.min(3, head[1].length)}`}>
-          {inline(head[2])}
+          {inline(head[2], link)}
         </div>,
       );
       i++;
@@ -56,7 +80,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
     } else if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*> ?/, ''));
-      out.push(<blockquote key={key}>{inline(body.join(' '))}</blockquote>);
+      out.push(<blockquote key={key}>{inline(body.join(' '), link)}</blockquote>);
     } else if (line.includes('|') && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? '')) {
       const headRow = cells(line);
       i += 2;
@@ -65,12 +89,14 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       out.push(
         <div key={key} className="md-table">
           <table>
-            <thead>
-              <tr>{headRow.map((c, k) => <th key={k}>{inline(c)}</th>)}</tr>
-            </thead>
+            {headRow.some(Boolean) ? (
+              <thead>
+                <tr>{headRow.map((c, k) => <th key={k}>{inline(c, link)}</th>)}</tr>
+              </thead>
+            ) : null}
             <tbody>
               {rows.map((r, k) => (
-                <tr key={k}>{r.map((c, n) => <td key={n}>{inline(c)}</td>)}</tr>
+                <tr key={k}>{r.map((c, n) => <td key={n}>{inline(c, link)}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -88,7 +114,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         items.push(
           <div key={at} className="md-li" style={{ paddingLeft: 14 + Math.min(3, Math.floor(m[1].length / 2)) * 12 }}>
             <span className="md-mark">{m[3] ? `${m[3]}.` : '•'}</span>
-            {inline(body.join(' '))}
+            {inline(body.join(' '), link)}
           </div>,
         );
         while (i < lines.length && !lines[i].trim() && ITEM.test(lines[i + 1] ?? '')) i++;
@@ -102,7 +128,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
           {body.map((l, k) => (
             <Fragment key={k}>
               {k ? ' ' : null}
-              {inline(l)}
+              {inline(l, link)}
             </Fragment>
           ))}
         </p>,
@@ -134,3 +160,24 @@ export const Listing = memo(function Listing({ code }: { code: string }) {
   parts.push(code.slice(at));
   return <pre className="listing">{parts}</pre>;
 });
+
+export function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className="icon-btn sm"
+      title="Copy"
+      onClick={() =>
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1200);
+          },
+          () => ui.toast('The browser did not allow copying', 'warn'),
+        )
+      }
+    >
+      {done ? <Check style={{ color: 'var(--ok)' }} /> : <Copy />}
+    </button>
+  );
+}

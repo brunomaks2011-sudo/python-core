@@ -212,7 +212,7 @@ export function createAsset(init: Partial<Asset> & Pick<Asset, 'name' | 'kind' |
 }
 
 export const DEFAULT_SCENE_SCRIPT = `// Scene script: runs in a sandbox and generates layers for this composition.
-// Edit and watch the viewer update live. Ctrl+Enter re-runs. See Help ▸ Scripting API.
+// Edit and watch the viewer update live. Ctrl+Enter re-runs. F1 opens the guide.
 
 scene.background("#0B0D12");
 

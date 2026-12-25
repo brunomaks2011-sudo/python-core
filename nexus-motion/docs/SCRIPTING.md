@@ -68,11 +68,11 @@ scene.create("text", { text: "Portrait", x: center[0], y: height * 0.4, fontSize
 | `scene3d` `particles` `shader` | Things that are calculated |
 | `null` `group` `adjustment` `precomp` `camera` | Structure |
 
-Every property is listed in the [Reference](REFERENCE.md). These work with every type:
+Every property is listed in the [Reference](REFERENCE.md). A `precomp` shows another composition and is transparent where only the background color of that one is; put a solid at the bottom of it if the color should come along. These work with every type:
 
 | Property | |
 | --- | --- |
-| `name` | What the layer is called. It is also how it is recognised when the script runs again. |
+| `name` | What the layer is called. It is also how it is recognized when the script runs again. |
 | `x` `y` `scale` `rotation` `opacity` `anchor` | Where and how it is shown |
 | `start` `end` `duration` | When it is shown. Without them: from the beginning to the end. |
 | `startTime` `speed` | When its own time begins, and how fast it runs. (`speed` of a particle layer is the speed of the particles.) |

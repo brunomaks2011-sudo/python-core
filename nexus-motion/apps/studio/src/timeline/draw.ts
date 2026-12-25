@@ -287,17 +287,17 @@ export function drawRuler(ctx: CanvasRenderingContext2D, width: number, height: 
   for (let t = t0; t <= comp.duration + 1e-9; t += step.minor) {
     const x = Math.round(timeToX(scale, t)) + 0.5;
     if (x > width) break;
-    ctx.moveTo(x, height - 5);
+    ctx.moveTo(x, height - 4);
     ctx.lineTo(x, height);
   }
   ctx.stroke();
   ctx.beginPath();
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
   const tm0 = Math.max(0, Math.floor((scale.scrollX - scale.pad) / scale.pxPerSec / step.major) * step.major);
   for (let t = tm0; t <= comp.duration + 1e-9; t += step.major) {
     const x = Math.round(timeToX(scale, t)) + 0.5;
     if (x > width) break;
-    ctx.moveTo(x, height - 11);
+    ctx.moveTo(x, 10);
     ctx.lineTo(x, height);
     const label = step.frames ? `${Math.round(t * comp.fps)}f` : formatRulerTime(t);
     ctx.fillText(label, x + 3, 9);
@@ -326,7 +326,7 @@ export function drawRuler(ctx: CanvasRenderingContext2D, width: number, height: 
     ctx.fill();
     if (m.label) {
       ctx.fillStyle = '#ffd890';
-      ctx.fillText(m.label, x + 6, height - 13);
+      ctx.fillText(m.label, x + 7, height - 12);
     }
   }
   // playhead head

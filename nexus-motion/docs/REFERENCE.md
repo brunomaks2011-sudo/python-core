@@ -1242,10 +1242,12 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Show Render Queue |  |
 | Show AI Hub |  |
 | Show History |  |
+| Show Documentation |  |
 
 ### Help commands
 
 | Command | Keys |
 | --- | --- |
+| Documentation | `F1` |
 | Keyboard Shortcuts | `Ctrl+/` |
 | About NEXUS MOTION |  |

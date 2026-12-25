@@ -8,6 +8,7 @@ import { compareVersions, pluginType, type CommandKind, type PluginManifest, typ
 import * as A from '../state/actions';
 import { editor, useEditor } from '../state/editor';
 import { ui } from '../state/ui';
+import { openDocs } from '../services/docs';
 import { layout } from '../services/layout';
 import { plugins, usePlugins, type PluginCopy } from '../services/plugins';
 import {
@@ -91,7 +92,10 @@ export function PluginsPanel() {
           );
         })}
         <div className="faint" style={{ padding: '12px 12px 4px', fontSize: 11, lineHeight: 1.5 }}>
-          Plugins run in a sandbox without access to files, keys or the internet. Projects carry a copy of the plugins they use.
+          Plugins run in a sandbox without access to files, keys or the internet. Projects carry a copy of the plugins they use.{' '}
+          <button className="text-link" onClick={() => openDocs('PLUGIN_SDK.md')}>
+            How to write one
+          </button>
         </div>
       </div>
     </div>

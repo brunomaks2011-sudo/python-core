@@ -37,7 +37,8 @@ import { GraphEditor } from './GraphEditor';
 import { keyMenu, layerMenu, propMenu } from './menus';
 
 const PAD = 12;
-const RULER_H = 28;
+/** Work area, times and markers, one below the other. */
+const RULER_H = 36;
 
 export function TimelinePanel() {
   const project = useDoc((s) => s.project);
@@ -245,7 +246,7 @@ function Timeline({ comp }: { comp: Composition }) {
     if (e.button !== 0) return;
     const [x, y] = localXY(e, e.currentTarget);
     e.currentTarget.setPointerCapture(e.pointerId);
-    const marker = comp.markers.find((m) => Math.abs(timeToX(scale, m.time) - x) < 6 && y > RULER_H - 14);
+    const marker = comp.markers.find((m) => Math.abs(timeToX(scale, m.time) - x) < 6 && y > RULER_H - 15);
     if (marker) {
       if (e.detail === 2) {
         void ui.prompt('Marker', 'Label', marker.label).then((label) => label != null && A.updateMarker(marker.id, { label }));

@@ -4,13 +4,15 @@
  * crash recovery.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Clapperboard, FileUp, FolderOpen, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { BookOpen, Clapperboard, FileUp, FolderOpen, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findComposition, type Composition, type ExportFormat, type RenderSettings } from '@nexus/core';
 import { FORMAT_INFO } from '@nexus/engine';
 import * as A from '../state/actions';
 import { useDoc } from '../state/doc';
 import { useUI, ui, type DialogId } from '../state/ui';
 import { platform, type StoredProjectInfo, type VersionInfo } from '../platform';
+import type { PackageLicense } from '../../licenses';
+import { openDocs } from '../services/docs';
 import { projectService } from '../services/project';
 import { pickAndImport } from '../services/assets';
 import { allCommands, formatShortcut } from '../services/commands';
@@ -127,6 +129,9 @@ function Welcome() {
           </button>
           <button className="tile" onClick={() => (close(), void pickAndImport())}>
             <FileUp /> <span>Import media…</span>
+          </button>
+          <button className="tile" onClick={() => (close(), openDocs('GUIDE.md'))} data-testid="welcome-guide">
+            <BookOpen /> <span>User guide</span>
           </button>
         </div>
         <div className="col grow" style={{ minWidth: 0 }}>
@@ -531,9 +536,57 @@ function About() {
         <li>Rendering to MP4, WebM, MOV, GIF, image sequences and WAV with WebCodecs, or native FFmpeg on desktop.</li>
         <li>AI providers are pluggable; keys never leave secure storage and are only sent to the provider’s API host.</li>
       </ul>
-      <div className="faint" style={{ fontSize: 11 }}>
-        Documentation: docs/ARCHITECTURE.md · SCRIPTING.md · EXPRESSIONS.md · AI_HUB.md · PLUGIN_SDK.md
+      <div>
+        <button className="btn small" onClick={() => (ui.close('settings'), openDocs())}>
+          <BookOpen size={12} /> Documentation
+        </button>
       </div>
+      <Licenses />
+    </div>
+  );
+}
+
+/** What the app is made of; the texts of the licenses are only loaded when somebody looks. */
+function Licenses() {
+  const [list, setList] = useState<PackageLicense[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!list) {
+    return (
+      <div>
+        <button className="btn small" onClick={() => void import('virtual:licenses').then((m) => setList(m.default))} data-testid="licenses">
+          Software and Fonts in This App
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="license-list">
+      <div className="faint" style={{ marginBottom: 6 }}>
+        NEXUS MOTION is built on the work of others. Click a name to read its license.
+      </div>
+      {list.map((l) => {
+        const id = `${l.name}@${l.version}`;
+        return (
+          <div key={id}>
+            <button className="list-item" style={{ width: 'calc(100% - 8px)' }} aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
+              <span className="ellipsis">{l.name}</span>
+              <span className="faint">{l.version}</span>
+              <span className="grow" />
+              <span className="faint">{l.license}</span>
+            </button>
+            {open === id ? (
+              <div style={{ padding: '4px 8px 10px' }}>
+                <a href={l.homepage} target="_blank" rel="noreferrer noopener" style={{ color: 'var(--accent)' }}>
+                  {l.homepage}
+                </a>
+                <pre className="listing" style={{ marginTop: 6, whiteSpace: 'pre-wrap', maxHeight: 260 }}>
+                  {l.text}
+                </pre>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

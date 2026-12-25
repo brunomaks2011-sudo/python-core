@@ -14,6 +14,7 @@ export const PANEL_TITLES: Record<string, string> = {
   render: 'Render Queue',
   ai: 'AI Hub',
   history: 'History',
+  docs: 'Documentation',
 };
 
 const LAYOUT_KEY = 'layout.v2';
@@ -81,6 +82,12 @@ export const layout = {
     const existing = api.getPanel(id);
     if (existing) {
       existing.api.setActive();
+      return;
+    }
+    if (id === 'docs') {
+      // over the code and the properties, so that examples can be seen in the viewer next to it
+      const width = Math.min(640, api.width - 40);
+      add(id, { floating: { position: { right: 16, top: 8 }, width, height: Math.min(api.height - 60, 620) } });
       return;
     }
     const anchor = id === 'timeline' || id === 'console' || id === 'render' || id === 'history' ? 'timeline' : id === 'project' || id === 'effects' || id === 'plugins' ? 'project' : 'inspector';

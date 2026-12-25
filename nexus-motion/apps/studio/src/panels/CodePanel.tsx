@@ -17,6 +17,7 @@ import { ui, useUI } from '../state/ui';
 import { openHub } from '../services/ai/hub';
 import { setOptions } from '../services/ai/threads';
 import { expressionKey, shaderProblems, showLine, tabCode, tabInfo, tabProblem, type TabInfo } from '../services/codeTabs';
+import { openDocs } from '../services/docs';
 import { engineHost } from '../services/engineHost';
 import { layout } from '../services/layout';
 import { plugins, usePlugins } from '../services/plugins';
@@ -620,11 +621,27 @@ const HELP: Record<string, Array<[string, string]>> = {
   ],
 };
 
+/** Where the documentation has more about it. */
+const GUIDE: Record<string, string> = {
+  scene: 'SCRIPTING.md',
+  macro: 'SCRIPTING.md#macros',
+  module: 'SCRIPTING.md#modules',
+  comp: 'SCRIPTING.md#composition-as-code',
+  prop: 'SCRIPTING.md#effects',
+  plugin: 'PLUGIN_SDK.md',
+  expr: 'EXPRESSIONS.md',
+};
+
 function ApiHelp({ kind }: { kind: string }) {
   const rows = HELP[kind] ?? HELP.scene;
   return (
     <div style={{ width: 280, borderLeft: '1px solid var(--line)', overflow: 'auto', padding: 10, fontSize: 11.5, flexShrink: 0 }}>
-      <div style={{ fontWeight: 600, marginBottom: 6 }}>API reference</div>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <b className="grow">API reference</b>
+        <button className="btn small" onClick={() => openDocs(GUIDE[kind] ?? GUIDE.scene)} data-testid="api-guide">
+          <BookOpen size={11} /> Guide
+        </button>
+      </div>
       {rows.map(([sig, doc]) => (
         <div key={sig} style={{ marginBottom: 8 }}>
           <div className="mono" style={{ color: 'var(--accent)', fontSize: 11 }}>

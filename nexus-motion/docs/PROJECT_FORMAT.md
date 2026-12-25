@@ -129,7 +129,7 @@ Media is referenced, not included. `uri` says where a file is:
 | `./media/clip.mp4` | Desktop: next to the project, or in a folder there |
 | `file:///…` | Desktop: elsewhere on this computer |
 | `idb://…` | Browser: the storage of this browser |
-| `data:…` | Included in the project |
+| `data:…` | Included in the project. The studio moves such media into its own storage when it opens the file |
 
 The other fields describe the file: `kind`, `mime`, `bytes`, `width`, `height`, `duration`, `fps`, `hasAudio`, a small `thumbnail`. For generated files, `ai` has the service, the model and the prompt.
 

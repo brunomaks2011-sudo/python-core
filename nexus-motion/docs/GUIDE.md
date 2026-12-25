@@ -62,6 +62,7 @@ The layers that a script makes are the same as those made by hand. They can be s
 | Render Queue | Exports that wait, run or are done |
 | History | All steps that can be undone. Click one to go there |
 | Plugins | Installed plugins and those that come with the app |
+| Documentation | This guide and the others. **F1** opens it. Examples of scenes can be tried with a click |
 
 Drag a tab to move a panel: to another group, to an edge, or out of the way. Drag the lines between panels to resize them. The layout is remembered. The **Window** menu brings back a closed panel, and **Window ▸ Reset Workspace Layout** the original arrangement.
 
@@ -110,7 +111,7 @@ A composition can be a layer of another one: drag it from the Project panel into
 
 - A nested composition is transparent where only its background color is. Add a solid layer if the color should come along.
 - The **work area** (B and N) is the part that plays in a loop and that is exported by default.
-- **Markers** (M) name points in time. Drag them in the ruler; double-click one to rename it. Playhead, bars and keyframes snap to them.
+- **Markers** (M) name points in time. Drag them in the ruler, double-click one to rename it. Playhead, bars and keyframes snap to them.
 
 ## Layers
 
@@ -160,11 +161,11 @@ A composition can be a layer of another one: drag it from the Project panel into
 
 Every property has the same controls:
 
-- **The value.** Drag a number sideways, with Shift ten times as fast and with Alt or Ctrl ten times finer. Or click it and type, also `100/3` or `+=20`.
+- **The value.** Drag a number sideways; Shift makes that ten times as fast, Alt or Ctrl ten times finer. Or click it and type. It calculates too: `1920/3`.
 - **The stopwatch** turns animation on, and sets a keyframe at the playhead. While it is on, each change makes or updates a keyframe. Turned off, it removes all of them.
 - **The arrows and the diamond** go from keyframe to keyframe, and add or remove one here.
 - **ƒ** opens an [expression](EXPRESSIONS.md): a line of code that computes the value.
-- **The arrow back** restores the default, or what the script says.
+- **Right-click** the name of a property for more: select its keyframes, *Same as Layer* (take the value from another layer from now on), *Copy for Expressions*, *Reset*.
 
 With several layers selected, a change applies to all of them.
 
@@ -188,16 +189,16 @@ Texts, switches and choices cannot be in between two values. Their keyframes cha
 
 ## Text
 
-- Eleven font families come with the app, and work the same on every computer. Import a font file to use another; it is saved with the project.
-- **Animator** in the Properties panel makes a text appear by letters, words or lines: typed, faded, sliding, scaled, turning, blurred, in any order. *Reveal* goes from 0 to 100%. The presets under *Text* set the keyframes for it.
-- **Fit width** makes a text smaller when it gets too long, so a title that comes from a setting always fits.
-- *Text along a path*, outlines, gradients, a box behind the text: all in its properties.
+- Eleven font families come with the app and look the same on every computer. Import a font file to use another one.
+- **Animator** in the Properties panel lets a text appear letter by letter, word by word or line by line. *Look* says how: typed, faded, rising, sliding, spinning and more; *Order* says where it begins. *Reveal* goes from 0 to 100%. The presets under *Text* set its keyframes.
+- **Wrap Width** breaks long lines. **Fit Width** makes a text smaller when it gets too long, so that a title from a setting always fits.
+- Size, tracking, line height, colors and the outline can all be animated. The words can change over time as well.
 
 ## Effects, masks and mattes
 
 **Effects.** Double-click one in **Effects & Presets**, or drag it onto a layer. They stack: the first in the list is applied first. Drag to reorder, switch single ones off, animate every value. All of them, with their settings, are in the [reference](REFERENCE.md#effects).
 
-**Your own effects.** *Custom GLSL Shader* is an effect with a code editor. `uniform` lines become properties that can be animated. [Shaders](SCRIPTING.md#shaders) explains the format; the AI Hub can write them for you.
+**Your own effects.** *Custom GLSL Shader* is an effect with a code editor. `uniform` lines become properties that can be animated. [Effects](SCRIPTING.md#effects) explains the format; the AI Hub can write them for you.
 
 **Presets** make keyframes or expressions at the playhead: entrances, exits, emphasis, loops, text. The result is ordinary animation, free to be changed.
 
@@ -211,7 +212,7 @@ Texts, switches and choices cannot be in between two values. Their keyframes cha
 
 **Layer ▸ New ▸ 3D Scene** makes a layer with its own space: boxes, spheres, text, imported models, lights, particles. The objects are listed in the Properties panel. Each can be moved, turned, scaled and keyframed, and can be the child of another one.
 
-Drag with the Orbit tool (O) to look around. The camera has a position, a target and a lens, which can be animated as well. *Bloom* and *Depth of field* are properties of the layer.
+Drag with the Orbit tool (O) to look around. The camera has a position, a target and a field of view, which can be animated as well. *Bloom* and *Depth of field* are properties of the layer.
 
 A 3D scene is a layer like any other. It takes effects, masks and blending modes, and other layers can be in front of it or behind.
 
@@ -237,7 +238,7 @@ Four kinds of scripts live in a project, and the Code panel edits all of them:
 
 The editor knows the whole API: it completes names, shows descriptions and marks mistakes. The book button opens a summary next to the code.
 
-**By hand and by code.** When you change something in a panel that a script has made, your change wins and is marked with a dot in the Properties panel. The next run of the script leaves it alone, and *reset* gives the value back to the script. **Layer ▸ Detach from Script** makes layers independent.
+**By hand and by code.** When you change something in a panel that a script has made, your change wins, and the name of the property turns pink. The next run of the script leaves it alone. Right-click ▸ **Back to the Script** gives the property back, *Reset edits* at the top of the Properties panel all of them. **Layer ▸ Detach from Script** makes layers independent.
 
 **Composition ▸ Edit Composition as Code** writes out everything in a composition, also what was made by hand, and reads it back.
 
@@ -261,13 +262,13 @@ Nothing is sent before you press Send, and the box under the message shows what 
 
 | Plugin | Adds |
 |---|---|
-| Looks | Film, print and screen looks as effects |
-| Motion Tools | Stagger, sequence, grid, circle, scatter |
-| Music | Work with beats and loudness |
-| HUD Parts | Dials, brackets and readouts for screens and science fiction |
-| Subtitles | SRT and VTT files, in and out |
-| Charts | Bars, lines and rings from a table |
-| Web Export | A composition as a small HTML animation |
+| Looks | Effects: line art, oil paint, light leaks, heat haze, frosted glass, long shadows, mirrors |
+| Motion Tools | Stagger, sequence and arrange many layers at once; presets, easings and expression functions |
+| Music | Layers that follow the beat or the bass, cuts on the beat, sound shown as bars |
+| HUD Parts | Dials, progress rings, level bars, gears and callouts that animate by themselves |
+| Subtitles | SRT and VTT files to text layers and back |
+| Charts from Data | Bar and line charts from CSV and JSON files |
+| Web Export | Movement of layers as CSS animations, or as numbers for your own code |
 
 To install another one, drop its file on the window. To write one, see the [Plugin SDK](PLUGIN_SDK.md). A project carries the plugins that it uses.
 

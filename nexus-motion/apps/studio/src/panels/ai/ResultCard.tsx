@@ -1,7 +1,8 @@
 /** What a request produced, with the next steps: show it, open its code, improve it, undo it. */
 import { useMemo, useState } from 'react';
-import { Check, CircleAlert, Code2, Copy, Eye, FileDiff, FilePlus2, Sparkles, Undo2, Wand2, X } from 'lucide-react';
+import { Check, CircleAlert, Code2, Eye, FileDiff, FilePlus2, Sparkles, Undo2, Wand2, X } from 'lucide-react';
 import * as A from '../../state/actions';
+import { CopyButton } from '../../components/Markdown';
 import { doc, useDoc, type HistoryEntry } from '../../state/doc';
 import { editor, useEditor } from '../../state/editor';
 import { ui } from '../../state/ui';
@@ -210,27 +211,6 @@ function Change({ c, entryId, mode }: { c: CodeChange; entryId: string; mode: Ch
         <CopyButton text={c.code} />
       </div>
     </div>
-  );
-}
-
-export function CopyButton({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      className="icon-btn sm"
-      title="Copy"
-      onClick={() =>
-        void navigator.clipboard.writeText(text).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1200);
-          },
-          () => ui.toast('The browser did not allow copying', 'warn'),
-        )
-      }
-    >
-      {done ? <Check style={{ color: 'var(--ok)' }} /> : <Copy />}
-    </button>
   );
 }
 

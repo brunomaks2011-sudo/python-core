@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createAIMiddleware } from '../../packages/ai/src/node/server';
+import { licenses } from './licenses';
 import { isSandboxFile, SANDBOX_POLICY, WEB_POLICY } from './policy';
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -56,7 +57,7 @@ function sandboxPolicy(): Plugin {
 export default defineConfig({
   root: r('.'),
   base: './',
-  plugins: [react(), csp(), sandboxPolicy(), aiServer()],
+  plugins: [react(), csp(), sandboxPolicy(), aiServer(), licenses(r('.'))],
   resolve: {
     alias: [{ find: /^@nexus\/(core|engine|scripting|ai)$/, replacement: r('../../packages/$1/src/index.ts') }],
   },

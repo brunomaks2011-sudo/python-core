@@ -21,6 +21,7 @@ This is why everything stays editable. Whatever makes a layer, a layer is what c
 | [`apps/studio`](../apps/studio/src) | The application: React, Zustand, Monaco, dockview | all packages |
 | [`apps/desktop`](../apps/desktop/src) | The Electron shell: files, keys, network, FFmpeg | ai (keys only) |
 | [`plugins`](../plugins), [`examples/scenes`](../examples/scenes) | Bundled plugins and templates, written with the public API | nothing |
+| [`examples/projects`](../examples/projects) | The showreel. `build.mjs` makes the project file from its scripts, `showreel/music.mjs` its music | nothing |
 
 The engine knows nothing about the interface. It takes a project, a composition and a time, and draws. [`tests/harness`](../tests/harness) uses it without the studio.
 
@@ -97,7 +98,7 @@ The studio reaches the outside world only through [`platform/types.ts`](../apps/
 
 ## Large projects
 
-- Only layers that are visible at the current time are drawn. Everything that is expensive to make (text sheets, masks, shapes, 3D geometry, decoded files) is kept until its input changes.
+- Only layers that can be seen at the current time are drawn: not those outside the picture, fully transparent or without size. A 3D scene is drawn again only when something in it changes. Everything that is expensive to make (text sheets, masks, shapes, 3D geometry, decoded files) is kept until its input changes.
 - Letters of a text share a texture, shapes with the same colors share a gradient, three.js and Monaco are loaded when they are needed first.
 - The timeline draws only visible rows and keyframes, on a canvas.
 - Textures, dashes, particles and the room around effects have upper bounds, so an absurd number makes a picture coarse and does not end the app.
@@ -109,12 +110,21 @@ The studio reaches the outside world only through [`platform/types.ts`](../apps/
 | `npm test` | Core, scripting, AI adapters, desktop logic, all examples in the documentation | 15 s |
 | `npm run typecheck` | Types | 20 s |
 | `npm run e2e` | The built app in Chromium: editing, code, effects, export, AI with a pretend service, plugins | 3 min |
-| `npm run e2e:desktop` | The real desktop app | 1–2 min |
+| `npm run e2e:desktop` | The real desktop app | 2 min |
 | `node tests/harness/run.mjs <folder>` | The engine alone. Writes pictures of all effects and blend modes | 30 s |
 
 `npm run e2e -- --filter=export` runs a part. The browser tests need Playwright with Chromium, see [the README](../README.md#tests).
 
-`npx vitest run apps/studio/test/reference.test.ts -u` writes [the reference](REFERENCE.md) again after a change to layers, effects or shortcuts.
+## What is written by programs
+
+| | |
+|---|---|
+| [The reference](REFERENCE.md) | `npx vitest run apps/studio/test/reference.test.ts -u`, after a change to layers, effects or shortcuts |
+| The showreel | `node examples/projects/build.mjs`, after a change to its scripts, its plugins or the defaults of layers |
+| The pictures in `docs/images` | `node docs/images/build.mjs`, while `npm run dev:web` runs |
+| The list of [software and fonts](THIRD_PARTY.md) in the About dialog | [`licenses.ts`](../apps/studio/licenses.ts), with every build |
+
+The tests notice when the reference or the showreel is out of date. The documentation panel of the app shows the files of this folder as they are.
 
 ## Extending the application
 

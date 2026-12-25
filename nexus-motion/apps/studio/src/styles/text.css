@@ -1,0 +1,193 @@
+/* Markdown and listings of code: answers of models, and the documentation. */
+.md > * + * {
+  margin-top: 7px;
+}
+.md p {
+  margin: 0;
+}
+.md p + p {
+  margin-top: 7px;
+}
+.md-h {
+  font-weight: 650;
+  color: #fff;
+}
+.md-h1 {
+  font-size: 14px;
+}
+.md-h2 {
+  font-size: 13px;
+}
+.md code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg-3);
+  font: 11px var(--mono);
+  color: #bfe9ff;
+}
+.md-li {
+  position: relative;
+}
+.md-li + .md-li {
+  margin-top: 3px;
+}
+.md-mark {
+  display: inline-block;
+  min-width: 14px;
+  margin-left: -14px;
+  color: var(--text-dim);
+}
+.md blockquote {
+  margin: 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--line-2);
+  color: var(--text-dim);
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.md a,
+.ai-settings a {
+  color: var(--accent);
+}
+.md-table {
+  overflow-x: auto;
+}
+.md table {
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.md th,
+.md td {
+  padding: 3px 8px;
+  border: 1px solid var(--line-2);
+  text-align: left;
+}
+.snippet {
+  position: relative;
+}
+.snippet > .icon-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--bg-2);
+}
+.listing {
+  margin: 0;
+  max-height: 340px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-0);
+  font: 11px/1.55 var(--mono);
+  white-space: pre;
+  tab-size: 2;
+}
+.tk-c {
+  color: #66708a;
+}
+.tk-s {
+  color: #c3e88d;
+}
+.tk-n {
+  color: #f78c6c;
+}
+.tk-k {
+  color: #c792ea;
+}
+
+.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------ the documentation panel */
+.docs {
+  padding: 4px 22px 40px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.docs article {
+  max-width: 760px;
+}
+.docs article > * {
+  margin: 0;
+}
+.docs article > * + * {
+  margin-top: 12px;
+}
+.docs h1,
+.docs h2,
+.docs h3,
+.docs h4 {
+  color: #fff;
+  font-weight: 650;
+  line-height: 1.3;
+  scroll-margin-top: 12px;
+}
+.docs h1 {
+  padding-top: 14px;
+  font-size: 22px;
+}
+.docs h2 {
+  margin-top: 32px;
+  font-size: 17px;
+}
+.docs h3 {
+  margin-top: 24px;
+  font-size: 14px;
+}
+.docs h4 {
+  margin-top: 18px;
+  font-size: 13px;
+}
+.docs .md > * + * {
+  margin-top: 12px;
+}
+.docs .md code,
+.docs h2 code,
+.docs h3 code {
+  font-size: 12px;
+}
+.docs .md table {
+  font-size: 12.5px;
+}
+.docs .md td,
+.docs .md th {
+  padding: 5px 10px;
+  border-width: 0 0 1px;
+  vertical-align: top;
+}
+.docs .md td:first-child,
+.docs .md th:first-child {
+  padding-left: 0;
+}
+.docs .listing {
+  max-height: none;
+  padding: 11px 13px;
+  font-size: 12px;
+}
+.docs .snippet > .btn {
+  margin-top: 6px;
+}
+.docs-hits > button {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.docs-hits > button:hover {
+  background: var(--bg-2);
+}

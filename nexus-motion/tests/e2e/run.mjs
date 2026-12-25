@@ -5,9 +5,10 @@
  *   npm run e2e -- --filter=graph    only tests whose "spec › name" contains the text
  *   npm run e2e -- --url=http://localhost:5173/   use a running dev server
  *   npm run e2e -- --shots           save screenshots to tests/e2e/output
+ *   npm run e2e -- --warnings        also list what the browser warns about
  *   npm run e2e -- --workers=2       parallel pages (default 3)
  *
- * Needs Playwright with Chromium: `npm i -D playwright && npx playwright install chromium`.
+ * Needs Playwright with Chromium: `npm install --no-save playwright && npx playwright install chromium`.
  */
 import path from 'node:path';
 import { preview } from 'vite';

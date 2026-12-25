@@ -16,7 +16,7 @@ export function playwright() {
   try {
     return createRequire(import.meta.url)('playwright');
   } catch {
-    console.error('Playwright is not installed. Run: npm i -D playwright && npx playwright install chromium');
+    console.error('Playwright is not installed. Run: npm install --no-save playwright && npx playwright install chromium');
     process.exit(2);
   }
 }
@@ -31,7 +31,7 @@ const changed = (p) => {
 /** Production build of the studio, made again when a source is newer. */
 export async function buildStudio() {
   const out = path.join(studio, 'dist/index.html');
-  const sources = ['apps/studio/src', 'apps/studio/index.html', 'apps/studio/policy.ts', 'apps/studio/vite.config.ts', 'packages', 'examples', 'plugins'].map((p) => path.join(root, p));
+  const sources = ['apps/studio/src', 'apps/studio/index.html', 'apps/studio/policy.ts', 'apps/studio/licenses.ts', 'apps/studio/vite.config.ts', 'packages', 'examples', 'plugins', 'docs'].map((p) => path.join(root, p));
   if (existsSync(out) && sources.every((p) => !existsSync(p) || changed(p) <= statSync(out).mtimeMs)) return;
   console.log('Building the studio…');
   await build({ root: studio, configFile: path.join(studio, 'vite.config.ts'), logLevel: 'warn' });

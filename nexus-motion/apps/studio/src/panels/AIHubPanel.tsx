@@ -2,8 +2,9 @@
  * AI Hub: scenes, animation, effects, code, pictures, sound and video from connected AI
  * services. The work happens in services/ai; this file is the frame around the views.
  */
-import { Clapperboard, Code2, Film, History, Image as ImageIcon, MessageSquarePlus, Move3d, Palette, Settings2, WandSparkles, type LucideIcon } from 'lucide-react';
+import { BookOpen, Clapperboard, Code2, Film, History, Image as ImageIcon, MessageSquarePlus, Move3d, Palette, Settings2, WandSparkles, type LucideIcon } from 'lucide-react';
 import { ui } from '../state/ui';
+import { openDocs } from '../services/docs';
 import { newChat, threadUsage } from '../services/ai/chat';
 import { showTab, useHub, type HubTab } from '../services/ai/hub';
 import { useMedia } from '../services/ai/media';
@@ -56,6 +57,9 @@ export function AIHubPanel() {
         </button>
         <button className={`icon-btn${page === 'history' ? ' on' : ''}`} title="Earlier requests" onClick={() => toggle('history')}>
           <History />
+        </button>
+        <button className="icon-btn" title="Guide to the AI Hub" onClick={() => openDocs('AI_HUB.md')}>
+          <BookOpen />
         </button>
         <button className="icon-btn" title="AI services and keys" onClick={() => ui.open({ id: 'settings', tab: 'ai' })}>
           <Settings2 />

@@ -144,6 +144,15 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
         onChange={(r) => editor.viewer({ resolution: (r === 'auto' ? 'auto' : Number(r)) as Resolution })}
         style={{ width: 74 }}
       />
+    </div>
+  );
+}
+
+/** What is drawn over the picture. */
+function ViewOptions() {
+  const v = useEditor((s) => s.viewer);
+  return (
+    <>
       <button className={`icon-btn${v.grid ? ' on' : ''}`} title="Grid" onClick={() => editor.viewer({ grid: !v.grid })}>
         <Grid3x3 />
       </button>
@@ -165,7 +174,8 @@ function ViewerToolbar({ comp }: { comp?: Composition }) {
       <button className="icon-btn" title="Save frame as PNG" onClick={() => run('file.snapshot')}>
         <Camera />
       </button>
-    </div>
+      <span className="sep" />
+    </>
   );
 }
 
@@ -1052,6 +1062,7 @@ function Transport({ comp }: { comp?: Composition }) {
         f{frame}
       </span>
       <span className="grow" />
+      <ViewOptions />
       <div className="meter" title="Audio level">
         <span style={{ transform: `scaleX(${levels[0]})` }} />
         <span style={{ transform: `scaleX(${levels[1]})` }} />

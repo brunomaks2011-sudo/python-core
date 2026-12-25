@@ -17,9 +17,9 @@ import { attachAsset, attachBlob, attachFrame } from '../../services/ai/images';
 import { TEMPLATES, buildTemplate } from '../../services/ai/templates';
 import { patchThread, setOptions, useChat, type Attachment, type ChatMode, type ReplyEntry, type Thread, type UserEntry } from '../../services/ai/threads';
 import { CODE_ACTIONS, INTRO } from './examples';
-import { Listing, Markdown } from './Markdown';
+import { CopyButton, Listing, Markdown } from '../../components/Markdown';
 import { ModelButton } from './ModelPicker';
-import { CopyButton, ErrorNote, ResultCard } from './ResultCard';
+import { ErrorNote, ResultCard } from './ResultCard';
 
 export function ChatView({ mode }: { mode: ChatMode }) {
   const t = useChat((s) => s.threads[mode]);

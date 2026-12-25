@@ -44,6 +44,8 @@ add(leader.position.valueAtTime(time - 0.1 * index), [40 * index, 0])
 lookAt(position, thisComp.layer("Controller").position)
 ```
 
+You do not have to type such names: right-click a property ▸ **Copy for Expressions** copies how to refer to it, and **Same as Layer** makes the property follow the same one of another layer.
+
 **Fade in and out** with the length of the layer:
 
 ```js expression transform.opacity

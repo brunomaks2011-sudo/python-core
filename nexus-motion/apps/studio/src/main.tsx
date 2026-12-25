@@ -4,6 +4,7 @@
  */
 import 'dockview/dist/styles/dockview.css';
 import './styles/theme.css';
+import './styles/text.css';
 import './styles/ai.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';

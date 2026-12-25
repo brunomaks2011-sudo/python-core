@@ -1,5 +1,5 @@
 /**
- * The examples in docs/ are part of the test suite, so the guides cannot promise what does not work.
+ * The examples in docs/ and in the README are part of the test suite, so the guides cannot promise what does not work.
  * The word after the language says what a listing is: ```js scene, ```js macro, ```js plugin…
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ import { createSceneApi } from '../src/sandbox/sceneApi';
 import { declarativeTypings, expressionTypings, macroTypings, pluginTypings, sceneTypings } from '../src/typings';
 import { check } from './check';
 
-const DOCS = new URL('../../../docs/', import.meta.url);
+const ROOT = new URL('../../../', import.meta.url);
 const quiet = () => {};
 
 interface Listing {
@@ -42,9 +42,9 @@ interface Listing {
   code: string;
 }
 
-const files = readdirSync(DOCS).filter((f) => f.endsWith('.md'));
+const files = ['README.md', ...readdirSync(new URL('docs/', ROOT)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
 const listings: Listing[] = files.flatMap((file) => {
-  const text = readFileSync(new URL(file, DOCS), 'utf8');
+  const text = readFileSync(new URL(file, ROOT), 'utf8');
   return [...text.matchAll(/^```(\w+) (\w+)(?: ([^\n]+))?\n([\s\S]*?)\n```$/gm)].map(([, lang, kind, name, code], i) => ({
     at: `${file}:${text.slice(0, text.indexOf(code)).split('\n').length}`,
     kind,
@@ -69,7 +69,7 @@ afterAll(() => {
 
 /** What the editor would mark. Modules and plugins that a listing imports are typed any, like in the app. */
 function mistakes(typings: string, some: Listing[]): string[] {
-  return check(typings, Object.fromEntries(some.map((l) => [`${l.at.replace(':', '_')}.${l.language === 'typescript' ? 'ts' : 'js'}`, `${l.code}\nexport {};`])));
+  return check(typings, Object.fromEntries(some.map((l) => [`${l.at.replace(/[:/]/g, '_')}.${l.language === 'typescript' ? 'ts' : 'js'}`, `${l.code}\nexport {};`])));
 }
 
 /** A project with the file that examples about sound use. */
@@ -206,16 +206,18 @@ describe('examples in the documentation', () => {
 });
 
 describe('links in the documentation', () => {
-  const read = (f: string) => readFileSync(new URL(f, DOCS), 'utf8').replace(/^```[\s\S]*?^```$/gm, '');
+  const read = (f: URL) => readFileSync(f, 'utf8').replace(/^```[\s\S]*?^```$/gm, '');
   /** Like GitHub makes them from headings. */
   const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, h]) => h.toLowerCase().replace(/[^\w\- ]+/g, '').replace(/ /g, '-'));
 
   for (const file of files) {
     it(`${file} points at things that exist`, () => {
-      for (const [, target] of read(file).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
+      const page = new URL(file, ROOT);
+      for (const [, target] of read(page).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
         const [path, anchor] = target.split('#');
-        expect(existsSync(new URL(path || file, DOCS)), target).toBe(true);
-        if (anchor) expect(anchors(read(path || file)), target).toContain(anchor);
+        const to = path ? new URL(path, page) : page;
+        expect(existsSync(to), target).toBe(true);
+        if (anchor) expect(anchors(read(to)), target).toContain(anchor);
       }
     });
   }

@@ -12,6 +12,7 @@ import { editor, useEditor } from './state/editor';
 import { ui, useUI } from './state/ui';
 import { run } from './services/commands';
 import { importFiles } from './services/assets';
+import { openDocs } from './services/docs';
 import { engineHost } from './services/engineHost';
 import { plugins, usePlugins } from './services/plugins';
 import * as pluginTools from './services/pluginTools';
@@ -41,6 +42,7 @@ const handle = {
   scripts,
   importFiles,
   projects: projectService,
+  openDocs,
   plugins: { service: plugins, state: () => usePlugins.getState(), tools: pluginTools },
   platform: platform.kind,
   assetUrl: platform.assetUrl.bind(platform),

@@ -9,6 +9,7 @@ import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { pickAndImport } from './assets';
 import { platform } from '../platform';
+import { openDocs } from './docs';
 import { engineHost } from './engineHost';
 import { usePlugins } from './plugins';
 import { allTools, insertGenerator, installPluginFiles, newPlugin, startTool, toolCommand, toolLabel, toolReady } from './pluginTools';
@@ -278,6 +279,7 @@ register([
   })),
 
   // Help
+  { id: 'help.docs', label: 'Documentation', category: 'Help', shortcut: 'F1', run: () => openDocs() },
   { id: 'help.shortcuts', label: 'Keyboard Shortcuts', category: 'Help', shortcut: 'Mod+/', run: () => ui.open({ id: 'shortcuts' }) },
   { id: 'help.about', label: 'About NEXUS MOTION', category: 'Help', run: () => ui.open({ id: 'settings', tab: 'about' }) },
 ]);

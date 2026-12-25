@@ -8,6 +8,8 @@ import { CircleAlert, Cpu, Save } from 'lucide-react';
 import { useDoc } from './state/doc';
 import { editor, useEditor } from './state/editor';
 import { useUI } from './state/ui';
+import { GUIDES } from './services/docPages';
+import { openDocs } from './services/docs';
 import { layout, PANEL_TITLES } from './services/layout';
 import { useRender } from './services/render';
 import { TEMPLATES } from './services/ai/templates';
@@ -25,6 +27,7 @@ import { InspectorPanel } from './panels/InspectorPanel';
 import { CodePanel } from './panels/CodePanel';
 import { ConsolePanel } from './panels/ConsolePanel';
 import { HistoryPanel } from './panels/HistoryPanel';
+import { DocsPanel } from './panels/DocsPanel';
 import { RenderQueuePanel } from './panels/RenderQueuePanel';
 import { AIHubPanel } from './panels/AIHubPanel';
 import { PluginsPanel } from './panels/PluginsPanel';
@@ -47,6 +50,7 @@ const COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = {
   render: wrap(RenderQueuePanel),
   ai: wrap(AIHubPanel),
   history: wrap(HistoryPanel),
+  docs: wrap(DocsPanel),
 };
 
 const THEME: DockviewTheme = { name: 'nexus', className: 'dockview-theme-nexus', gap: 4 };
@@ -226,7 +230,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
   {
     id: 'help',
     label: 'Help',
-    items: () => [cmd('help.shortcuts'), cmd('edit.palette', 'Command Palette…'), SEP, cmd('help.about')],
+    items: () => [cmd('help.docs'), { label: 'Guides', submenu: GUIDES.map((g) => ({ label: g.title, run: () => openDocs(g.file) })) }, SEP, cmd('help.shortcuts'), cmd('edit.palette', 'Command Palette…'), SEP, cmd('file.showreel'), cmd('help.about')],
   },
 ];
 
