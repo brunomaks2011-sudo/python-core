@@ -116,13 +116,20 @@ export default {
       assert.deepEqual((await keyframes(app))[1].value.map(Math.round), [740, 240]);
       assert.equal((await steps(app)).at(-1), 'Move Box');
       assert.deepEqual(await app.studio((s) => s.editorState().selection.layers), [id]);
+      // where it rests after the last one, dragging it goes on from there
+      await app.studio((s) => s.actions.setProp(s.editorState().selection.layers, 'transform.position', [600, 500], { compTime: 3, forceKey: true }));
+      await app.studio((s) => s.actions.deleteKeys(s.editor.comp().layers[0].transform.position.keyframes.slice(-1).map((k) => `${s.editor.comp().layers[0].id}|transform.position|${k.id}`)));
+      await app.time(3.5);
+      await app.dragInViewer([600, 500], [500, 560]);
+      assert.deepEqual((await keyframes(app)).slice(-2).map((x) => [x.time, ...x.value.map(Math.round)]), [[3, 600, 500], [3.5, 500, 560]]);
+      await app.page.keyboard.press('Control+z');
       // a click selects the keyframe, and the arrow keys and Delete then belong to it
       await app.time(1);
       await app.page.mouse.click(...(await handle(app, `motion:${id}:1:p`)));
       await app.settle();
       assert.equal(await app.studio((s) => s.editorState().selection.keys.length), 1);
       await app.page.keyboard.press('Delete');
-      assert.equal((await keyframes(app)).length, 2);
+      assert.deepEqual((await keyframes(app)).map((x) => x.time), [0, 3]);
     },
 
     'smooths, straightens and evens out a motion path': async (app) => {

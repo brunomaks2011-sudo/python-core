@@ -48,7 +48,7 @@ interface Stop {
 
 export function movesByKeyframes(layer: Layer): boolean {
   const { position, positionX, positionY } = layer.transform;
-  return layer.separatePosition ? isAnimated(positionX) || isAnimated(positionY) : isAnimated(position);
+  return (layer.separatePosition ? [positionX, positionY] : [position]).some((p) => (p?.keyframes?.length ?? 0) > 1);
 }
 
 const positionPaths = (layer: Layer) => (layer.separatePosition ? ['transform.positionX', 'transform.positionY'] : ['transform.position']);
@@ -257,6 +257,7 @@ function stopGrip(comp: Composition, layer: Layer, index: number, part: Part, ti
   if (!stop) return null;
   const t = compTime(layer, stop.time);
   const inverse = Mat.invert(evaluator(comp).parentMatrix(layer, t));
+  const place = evaluator(comp).transform(layer, time).position;
   const path: PathValue = { closed: false, vertices: stops.map(({ p, i, o }) => ({ p, i, o })) };
   const write = (next: PathValue, label?: string) => {
     const { p, i, o } = tidyPath(next).vertices[index];
@@ -265,7 +266,8 @@ function stopGrip(comp: Composition, layer: Layer, index: number, part: Part, ti
   };
   const bent = (next: PathValue) => (layer.separatePosition ? ui.status('A path with separate X and Y has no curves. Combine them first') : write(next, 'Bend motion path'));
   return {
-    here: part === 'p' && Math.abs(t - time) < 1e-4,
+    // where the layer rests on a keyframe it is the layer that people drag, to give it another place from now on
+    here: part === 'p' && (Math.abs(t - time) < 1e-4 || Math.hypot(place[0] - stop.p[0], place[1] - stop.p[1]) < 1),
     label: part === 'p' ? 'Move keyframe' : 'Bend motion path',
     pull: (delta, how) => write(dragVertex(path, index, part, Mat.applyVector(inverse, delta), part === 'p' && layer.separatePosition ? { ...how, free: false } : how)),
     toggle: () => bent(toggleCorner(path, index)),
