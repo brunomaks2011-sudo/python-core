@@ -1,4 +1,5 @@
 /** Request/response channel to one sandbox worker, with timeouts and log streaming. */
+import type { TextLook } from '@nexus/core';
 import type { ScriptDiagnostic } from '../sandbox/compile';
 import type { LogLevel } from '../sandbox/sceneApi';
 import type { ResultValues, WorkerRequest, WorkerResponse } from '../protocol';
@@ -11,15 +12,18 @@ export interface RunLog extends Pick<ScriptDiagnostic, 'line' | 'column' | 'scri
 }
 
 export type RunResult<T> =
-  | { ok: true; value: T; logs: RunLog[]; durationMs: number }
-  | { ok: false; error: ScriptDiagnostic; logs: RunLog[]; durationMs: number; timedOut?: boolean; cancelled?: boolean };
+  | { ok: true; value: T; logs: RunLog[]; durationMs: number; wants?: TextLook[] }
+  | { ok: false; error: ScriptDiagnostic; logs: RunLog[]; durationMs: number; wants?: TextLook[]; timedOut?: boolean; cancelled?: boolean };
+
+/** Told about every message of a run. `guess`: see Ruler. */
+export type LogListener = (l: RunLog, guess: boolean) => void;
 
 export type WorkerFactory = () => Worker;
 
 type Pending = {
   resolve: (r: RunResult<unknown>) => void;
   logs: RunLog[];
-  onLog?: (l: RunLog) => void;
+  onLog?: LogListener;
   timer: ReturnType<typeof setTimeout> | null;
   started: number;
 };
@@ -63,11 +67,13 @@ export class WorkerChannel {
         const { level, text, time, line, column, script } = msg;
         const entry: RunLog = { level, text: String(text).slice(0, 20_000), time, line, column, script };
         if (p.logs.length < 2000) p.logs.push(entry);
-        p.onLog?.(entry);
+        p.onLog?.(entry, !!msg.guess);
       } else if (msg.type === 'result') {
         const p = this.pending.get(msg.id);
         if (!p) return;
-        this.finish(msg.id, msg.ok ? { ok: true, value: msg.value, logs: p.logs, durationMs: msg.durationMs } : { ok: false, error: msg.error, logs: p.logs, durationMs: msg.durationMs });
+        const { durationMs, wants } = msg;
+        const run = { logs: p.logs, durationMs, ...(Array.isArray(wants) && wants.length && { wants }) };
+        this.finish(msg.id, msg.ok ? { ok: true, value: msg.value, ...run } : { ok: false, error: msg.error, ...run });
       }
     });
     this.worker.addEventListener('error', (ev: ErrorEvent) => {
@@ -85,7 +91,7 @@ export class WorkerChannel {
     return this.pending.size > 0;
   }
 
-  request<T extends WorkerRequest['type']>(payload: Payload<T>, opts: { timeoutMs?: number; onLog?: (l: RunLog) => void; signal?: AbortSignal } = {}): Promise<RunResult<ResultValues[T]>> {
+  request<T extends WorkerRequest['type']>(payload: Payload<T>, opts: { timeoutMs?: number; onLog?: LogListener; signal?: AbortSignal } = {}): Promise<RunResult<ResultValues[T]>> {
     if (this.dead || !this.worker) return Promise.resolve({ ok: false, error: { message: 'Sandbox worker is not running' }, logs: [], durationMs: 0 });
     if (opts.signal?.aborted) return Promise.resolve({ ok: false, error: { message: 'Cancelled' }, logs: [], durationMs: 0, cancelled: true });
     const id = this.nextId++;

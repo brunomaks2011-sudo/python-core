@@ -22,6 +22,7 @@ export class AssetCache {
   private textures = new Map<string, Map<number, Entry<Texture>>>();
   private buffers = new Map<string, Entry<ArrayBuffer>>();
   private fonts = new Map<string, Entry<FontFace>>();
+  private readonly fontLoads = new Set<Promise<unknown>>();
   private urls = new Map<string, Entry<string>>();
   private audio = new Map<string, Entry<AudioBuffer>>();
   private pending = new Set<Promise<unknown>>();
@@ -81,6 +82,17 @@ export class AssetCache {
   /** Resolves when every load started so far has settled. */
   async idle(): Promise<void> {
     while (this.pending.size) await Promise.allSettled([...this.pending]);
+  }
+
+  /** Resolves when the fonts that were asked for so far can be drawn, or cannot be had. */
+  async fontsLoaded(): Promise<void> {
+    await Promise.allSettled([...this.fontLoads]);
+  }
+
+  private trackFont<T>(p: Promise<T>): Promise<T> {
+    this.fontLoads.add(p);
+    void p.catch(() => undefined).then(() => this.fontLoads.delete(p));
+    return this.track(p);
   }
 
   url(id: string): Promise<string> | null {
@@ -209,7 +221,7 @@ export class AssetCache {
       if (this.cssFonts.size > 4000) this.cssFonts.clear();
       this.cssFonts.add(key);
       // false only for @font-face families whose files (per writing system) are not loaded yet
-      if (chars && !document.fonts.check(spec, chars)) this.track(document.fonts.load(spec, chars).then(() => CanvasTextMetrics.clearMetrics()));
+      if (chars && !document.fonts.check(spec, chars)) this.trackFont(document.fonts.load(spec, chars).then(() => CanvasTextMetrics.clearMetrics()));
     }
     return family;
   }
@@ -220,7 +232,7 @@ export class AssetCache {
     if (!asset || asset.kind !== 'font') return null;
     const family = `nexus-font-${id}`;
     if (!this.fonts.has(id) && typeof FontFace !== 'undefined') {
-      const promise = this.track(
+      const promise = this.trackFont(
         (async () => {
           const url = await this.url(id)!;
           // one file provides every weight: no synthetic bold, and variable fonts keep their axis

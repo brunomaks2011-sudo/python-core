@@ -5,13 +5,14 @@
 // shaders without generated code: the page's policy forbids eval()
 import 'pixi.js/unsafe-eval';
 import { autoDetectRenderer, CanvasPool, Container, type Renderer, type WebGLRenderer } from 'pixi.js';
-import { findComposition, type ExpressionResolver, type Layer, type Project, type Vec2 } from '@nexus/core';
+import { findComposition, type Box, type ExpressionResolver, type Layer, type Project, type TextLook, type Vec2 } from '@nexus/core';
 import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
 import { CompRenderer, type LayerGeometry } from './compose/CompRenderer';
 import { EFFECT_IMPLS } from './effects/builtin';
 import { ContextWatch } from './gl/context';
 import { gpuDone } from './gl/wait';
 import { forgetParticleTextures } from './layers/generated';
+import { textInk } from './layers/text';
 import type { EngineServices } from './layers/types';
 import type { SceneTools } from './three/SceneView';
 
@@ -273,6 +274,14 @@ export class Engine {
   async settled(): Promise<void> {
     const gl = (this.renderer as Partial<WebGLRenderer>).gl;
     if (gl) await gpuDone(gl as WebGL2RenderingContext);
+  }
+
+  /** The room that the letters of texts take, each from the place of its layer. Waits for their fonts. */
+  async textBoxes(looks: readonly TextLook[]): Promise<Box[]> {
+    const measured = () => looks.map((look) => textInk(look, this.assets));
+    measured();
+    await this.assets.fontsLoaded();
+    return measured();
   }
 
   geometry(compId: string, layerId: string): LayerGeometry | null {

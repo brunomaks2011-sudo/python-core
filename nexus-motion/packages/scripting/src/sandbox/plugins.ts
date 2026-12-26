@@ -33,6 +33,7 @@ export interface PluginHost {
   animate: Fn;
   timeline: Fn;
   audio: Fn;
+  physics: Fn;
 }
 
 export interface Generator {
@@ -127,7 +128,7 @@ export class PluginSet implements PluginModules {
       if (!this.host) throw new ScriptError(`${what}() is not available here`);
       return this.host[what](...args);
     };
-    const loaded = load(plugin, sourceName(plugin), { animate: through('animate'), timeline: through('timeline'), audio: through('audio'), console: this.console });
+    const loaded = load(plugin, sourceName(plugin), { animate: through('animate'), timeline: through('timeline'), audio: through('audio'), physics: through('physics'), console: this.console });
     this.loaded.set(id, loaded);
     return loaded;
   }

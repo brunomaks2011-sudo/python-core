@@ -16,6 +16,7 @@ import { useDoc } from '../state/doc';
 import { editor, useEditor } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { usePlugins } from './plugins';
+import { runtime } from './runtime';
 import { createSandboxWorker } from './workers';
 
 type Listener = () => void;
@@ -50,6 +51,7 @@ class EngineHost {
       this.expressions.setPlugins(s.active);
       this.invalidate();
     });
+    runtime.setTextMeasure(async (looks) => (await this.init()).textBoxes(looks));
     // the canvases of the panels lose their pictures together with the graphics driver
     window.addEventListener('contextrestored', () => useUI.setState((s) => ({ canvasTick: s.canvasTick + 1 })), true);
   }

@@ -27,7 +27,8 @@ import {
 } from '@nexus/core';
 import { ExpressionEngine } from './expressions';
 import type { PluginSet } from './plugins';
-import { animationGlobals, isApart, LayerHandle, SceneBuilder, type LogLevel } from './sceneApi';
+import type { Ruler } from './ruler';
+import { animationGlobals, isApart, LayerHandle, SceneBuilder, type Bounds, type LogLevel } from './sceneApi';
 import { chooseOption, coerce, describe, ScriptError } from './values';
 
 export interface MacroContext {
@@ -39,6 +40,7 @@ export interface MacroContext {
   time: number;
   log: (level: LogLevel, args: unknown[]) => void;
   plugins?: PluginSet;
+  ruler?: Ruler;
 }
 
 const MACRO_SCRIPT_ID = '__macro__';
@@ -181,6 +183,11 @@ class MacroLayer extends LayerHandle {
     return super.get(prop, time);
   }
 
+  /** The room it takes at a composition time (default: the playhead). */
+  override bounds(time = this.now()): Bounds {
+    return super.bounds(time);
+  }
+
   /** What is seen at these times, with expressions: [{ time, x, opacity… }]. */
   sample(props: string[], times: number[]): Array<Record<string, unknown>> {
     if (!Array.isArray(props) || !Array.isArray(times)) throw new ScriptError('sample(props, times): give two arrays, such as ["x", "opacity"], [0, 0.5, 1]');
@@ -304,7 +311,7 @@ class MacroComp {
     private readonly ctx: MacroContext,
     readonly comp: Composition,
   ) {
-    this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log, plugins: ctx.plugins });
+    this.b = new SceneBuilder({ project: ctx.project, comp, scriptId: MACRO_SCRIPT_ID, log: ctx.log, plugins: ctx.plugins, ruler: ctx.ruler });
   }
   private wrap = (l: Layer) => Object.seal(new MacroLayer(this.b, l, this.comp, this.ctx));
 
@@ -406,7 +413,7 @@ export function createMacroApi(ctx: MacroContext): MacroApi {
       return new MacroComp(ctx, c);
     },
   };
-  const builder = new SceneBuilder({ project: ctx.project, comp: active?.comp ?? ctx.project.compositions[0], scriptId: MACRO_SCRIPT_ID, log: ctx.log });
+  const builder = new SceneBuilder({ project: ctx.project, comp: active?.comp ?? ctx.project.compositions[0], scriptId: MACRO_SCRIPT_ID, log: ctx.log, ruler: ctx.ruler });
   const animation = animationGlobals(builder);
   ctx.plugins?.bind(animation);
   const globals: Record<string, unknown> = {

@@ -5,6 +5,7 @@
  * same way.
  */
 import { cloneValue, valuesEqual } from '../animation/interpolate';
+import { fitKeyframes } from '../animation/fit';
 import { evaluateProp, findSegment } from '../animation/keyframes';
 import { calmEasing, divisionOf, easingFunction, parseEasing, partOfEasing } from '../animation/easing';
 import { buildArcLengthTableN } from '../math/bezier';
@@ -267,19 +268,29 @@ export function replaceShaderCode(props: Record<string, AnimProp>, code: string)
   props.code = { value: code };
 }
 
+/** One side of a position as a value of its own. On a curved way each side has a pace of its own, which takes more keyframes. */
+function oneSide(pos: AnimProp, side: 0 | 1): AnimProp {
+  const value = (v: PropValue) => (v as number[])[side];
+  const kfs = pos.keyframes ?? [];
+  const keyframes = kfs.flatMap((k, i): Keyframe[] => {
+    const own = { id: uid('kf'), time: k.time, value: value(k.value), ...(k.easing && { easing: k.easing }) };
+    const next = kfs[i + 1];
+    if (!next || !(bends(k.outTangent) || bends(next.inTangent)) || (k.easing && k.easing.type === 'hold')) return [own];
+    const steps = Math.max(24, Math.min(2000, Math.round((next.time - k.time) * 240)));
+    const times = Array.from({ length: steps + 1 }, (_, n) => k.time + ((next.time - k.time) * n) / steps);
+    const way = fitKeyframes(times, times.map((t) => value(evaluateProp(pos, t, 'vec2'))), { tolerance: 0.1 });
+    return [{ ...own, easing: way[0].easing }, ...way.slice(1, -1)];
+  });
+  return keyframes.length ? { value: value(pos.value), keyframes } : { value: value(pos.value) };
+}
+
 /** Separate / combine position dimensions preserving animation where possible. */
 export function setSeparatePosition(layer: Layer, separate: boolean): void {
   if (!!layer.separatePosition === separate) return;
   const pos = layer.transform.position;
   if (separate) {
-    const toAxis = (axis: 0 | 1): AnimProp => ({
-      value: (pos.value as number[])[axis],
-      keyframes: pos.keyframes?.map((k) => ({ id: uid('kf'), time: k.time, value: (k.value as number[])[axis], easing: k.easing })),
-    });
-    layer.transform.positionX = toAxis(0);
-    layer.transform.positionY = toAxis(1);
-    if (!layer.transform.positionX.keyframes?.length) delete layer.transform.positionX.keyframes;
-    if (!layer.transform.positionY.keyframes?.length) delete layer.transform.positionY.keyframes;
+    layer.transform.positionX = oneSide(pos, 0);
+    layer.transform.positionY = oneSide(pos, 1);
   } else {
     const px = layer.transform.positionX;
     const py = layer.transform.positionY;

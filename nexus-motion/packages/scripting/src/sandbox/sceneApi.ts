@@ -11,6 +11,7 @@
  */
 import {
   BLEND_MODES,
+  boxAround,
   canParent,
   canParentObject,
   CompositionEvaluator,
@@ -27,9 +28,11 @@ import {
   gradientColor,
   getPropForEdit,
   getPropType,
+  headingFrames,
   insertKeyframe,
   isBlendMode,
   isPathValue,
+  layerOutline,
   layerPropDescriptors,
   Mat,
   measurePath,
@@ -44,12 +47,14 @@ import {
   rectPath,
   reparentLayers,
   replaceKeyframes,
+  roundTo,
   setGroupPivot,
   setKeyframe,
   setSeparatePosition,
   shapePath,
   TRANSFORM_PROPS,
   translatePath,
+  uid,
   effectRegistry,
   type AnimProp,
   type Asset,
@@ -59,6 +64,7 @@ import {
   type Effect,
   type Keyframe,
   type Layer,
+  type LayerFrames,
   type LayerType,
   type Marker,
   type MatteMode,
@@ -69,13 +75,16 @@ import {
   type PropValue,
   type ScriptControl,
   type Sound,
+  type Surroundings,
   type PropertyDescriptor,
   type ValueType,
   type Vec2,
 } from '@nexus/core';
 import { controlValues, describeControls, valueInForce } from '../controls';
 import { createHelpers, pointsPath } from './helpers';
+import { World } from './physics';
 import type { Generator, PluginSet } from './plugins';
+import { Ruler } from './ruler';
 import { findSound, layerSound } from './sound';
 import { chooseOption, coerce, describe, instead, LAYER_OPTIONS, plain, ScriptError } from './values';
 
@@ -89,6 +98,8 @@ export interface SceneContext {
   log: (level: LogLevel, args: unknown[]) => void;
   limits?: Partial<SceneLimits>;
   plugins?: PluginSet;
+  /** Knows how large texts are. */
+  ruler?: Ruler;
   /** What controls() declared before, with the values that were changed outside the code. */
   controls?: ScriptControl[];
 }
@@ -186,6 +197,18 @@ function keyFrames(frames: unknown): KeyFrame[] {
   return frames.map(([t, v, e]) => [Number(t), v, e]);
 }
 
+/** With x and y in the middle it can be given to scene.create() as it is. The edges are there to be read. */
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 /* ------------------------------------------------------------------------------ handles */
 // Handles are sealed where they are created: assigning a property they do not have is an
 // error with a line number (see diagnose()) instead of a silent no-op.
@@ -278,6 +301,16 @@ export class LayerHandle {
     if (!p) return undefined;
     const v = evaluateProp(p, this.b.localTime(this.layer, time), t.type);
     return t.component !== undefined && Array.isArray(v) ? v[t.component] : v;
+  }
+
+  /** The room it takes in the composition: its middle, width and height. */
+  bounds(time = this.layer.inPoint): Bounds {
+    return this.b.bounds(this, time);
+  }
+
+  /** @internal Whether it belongs to the composition of a builder. */
+  isFrom(b: SceneBuilder): boolean {
+    return this.b === b || this.b.comp.id === b.comp.id;
   }
 
   animate(opts: Record<string, unknown>): Tween {
@@ -458,12 +491,20 @@ export class SceneBuilder {
   readonly comp: Composition;
   readonly controls: ScriptControl[] = [];
   /** The generator whose layers are being made; positions count from its middle. */
-  private inside: { prefix: string; depth: number; counters: Map<string, number> } | null = null;
+  private inside: { prefix: string; depth: number; counters: Map<string, number>; duration: number } | null = null;
   private readonly generated = new Map<Layer, GeneratorDescriptor>();
+  /** @internal */
+  readonly ruler: Ruler;
+  /** @internal What the data of the composition does not tell. */
+  readonly surroundings: Surroundings;
+  /** @internal Milliseconds that physics() took so far. */
+  physicsTime = 0;
 
   constructor(readonly ctx: SceneContext) {
     this.comp = { ...ctx.comp };
     this.limits = { maxLayers: 2000, maxKeyframes: 200_000, ...ctx.limits };
+    this.ruler = ctx.ruler ?? new Ruler();
+    this.surroundings = { project: ctx.project, text: this.ruler.text };
   }
 
   warn(msg: string): void {
@@ -547,7 +588,7 @@ export class SceneBuilder {
     const group = this.create('group', { ...middle, name: `${label} ${this.count(generator.descriptor.type)}`, collapsed: true, ...own }, [0, 0]);
     this.generated.set(group.layer, generator.descriptor);
     const outer = this.inside;
-    this.inside = { prefix: `${group.layer.script!.key}/`, depth, counters: new Map() };
+    this.inside = { prefix: `${group.layer.script!.key}/`, depth, counters: new Map(), duration: (group.end - group.start) / group.layer.stretch };
     try {
       generator.create(this.localScene(group, first + 1), values, `${this.ctx.seed ?? this.ctx.scriptId}:${group.layer.script!.key}`);
     } finally {
@@ -641,8 +682,33 @@ export class SceneBuilder {
   }
 
   /** The composition with the layers of this script, as they are now, and those that others made. */
-  private withAll(layer: Layer): Composition {
-    return { ...this.comp, layers: [...new Set([...this.handles.map((x) => x.layer), ...this.comp.layers, layer])] };
+  private withAll(...layers: Layer[]): Composition {
+    return { ...this.comp, layers: [...new Set([...this.handles.map((x) => x.layer), ...this.comp.layers, ...layers])] };
+  }
+
+  /** @internal Values and places of layers as they are now. */
+  evaluator(layers: Layer[]): CompositionEvaluator {
+    return new CompositionEvaluator(this.ctx.project, this.withAll(...layers));
+  }
+
+  /** @internal The edges of the picture, and how long there is something in it. Generators have 0, 0 in the middle. */
+  room(): { frame: { left: number; top: number; right: number; bottom: number }; duration: number } {
+    const { width, height, duration } = this.comp;
+    const [x, y] = this.inside ? [width / 2, height / 2] : [0, 0];
+    return { frame: { left: -x, top: -y, right: width - x, bottom: height - y }, duration: this.inside?.duration ?? duration };
+  }
+
+  bounds(h: LayerHandle, time: unknown): Bounds {
+    const t = coerce('number', time, 'bounds(time)') as number;
+    const ev = this.evaluator([h.layer]);
+    const parent = ev.transformParent(h.layer);
+    const { position } = ev.transform(h.layer, t);
+    const [ax, ay] = parent ? Mat.apply(ev.worldMatrix(parent, t), position) : position;
+    // what shows nothing is a point where the layer is
+    const box = boxAround(layerOutline(ev, h.layer, t, this.surroundings)) ?? { x: ax, y: ay, width: 0, height: 0 };
+    const [x, y, width, height] = [box.x + box.width / 2, box.y + box.height / 2, box.width, box.height].map((v) => roundTo(v, 1000));
+    const edges = { left: x - width / 2, top: y - height / 2, right: x + width / 2, bottom: y + height / 2 };
+    return Object.freeze(Object.defineProperties({ x, y, width, height }, Object.fromEntries(Object.entries(edges).map(([k, value]) => [k, { value }])))) as Bounds;
   }
 
   /** Parent a layer that already has its place: the place stays, x and y become relative to the parent. */
@@ -1341,6 +1407,52 @@ export class SceneBuilder {
     return t0 + (row[row.length - 1].time - start) * (layer.stretch || 1);
   }
 
+  /**
+   * @internal Let a layer go another way from one time to another, and turn. It does so in
+   * separate X and Y. What it did before that and does after it stays.
+   */
+  reroute(h: LayerHandle, frames: LayerFrames, from: number, to: number): void {
+    const { layer } = h;
+    const [t0, t1] = [this.localTime(layer, from), this.localTime(layer, to)];
+    let turning: Keyframe[] = [];
+    if (layer.orient) {
+      // from now on its direction is in keyframes
+      const first = Math.min(...[layer.transform.position, layer.transform.positionX, layer.transform.positionY].flatMap((p) => p?.keyframes?.[0]?.time ?? []));
+      const begin = Math.max(layer.inPoint, layer.startTime + first * (layer.stretch || 1));
+      if (begin < from - 1e-6) turning = headingFrames(this.evaluator([layer]), layer, begin, from);
+      layer.orient = false;
+    }
+    setSeparatePosition(layer, true);
+    const rows: Array<[string, Keyframe[]]> = [['transform.positionX', frames.x], ['transform.positionY', frames.y], ['transform.rotation', frames.rotation]];
+    for (const [path, row] of rows) {
+      const p = this.prop(layer, path);
+      const before = path === 'transform.rotation' && turning.length ? turning : (p.keyframes ?? []);
+      const begin = row[0].value;
+      if (before.length && before !== p.keyframes) p.keyframes = before;
+      if (!before.length && row.length === 1) {
+        p.value = begin;
+        continue;
+      }
+      if (before.length && before[0].time < t0) insertKeyframe(p, t0, 'number');
+      if (before.length && before[before.length - 1].time > t1) insertKeyframe(p, t1, 'number');
+      const old = p.keyframes ?? [];
+      const [early, late] = [old.filter((k) => k.time < t0 - 1e-6), old.filter((k) => k.time > t1 + 1e-6)];
+      const next = [...early];
+      if (early.length && row[0].time > t0 + 1e-6) next.push({ id: uid('kf'), time: t0, value: begin });
+      next.push(...row);
+      if (late.length) {
+        const last = row[row.length - 1];
+        const going = old.find((k) => Math.abs(k.time - t1) <= 1e-6)?.easing;
+        if (last.time < t1 - 1e-6) next.push({ id: uid('kf'), time: t1, value: last.value, ...(going && { easing: going }) });
+        else if (going) next[next.length - 1] = { ...last, easing: going };
+        next.push(...late);
+      }
+      this.keyframeCount += next.length;
+      if (this.keyframeCount > this.limits.maxKeyframes) throw new ScriptError(`Too many keyframes (limit ${this.limits.maxKeyframes})`);
+      p.keyframes = next;
+    }
+  }
+
   /** Before a span gets new keyframes: what comes before and after it goes on as it did, and what begins elsewhere jumps there. */
   private keepPace(p: AnimProp, type: ValueType, from: number, to: number, begin: PropValue): void {
     const kfs = p.keyframes ?? [];
@@ -1458,7 +1570,7 @@ export interface SceneApi {
   builder: SceneBuilder;
 }
 
-/** animate(), timeline() and audio(), for scene scripts and macros alike. */
+/** animate(), timeline(), physics() and audio(), for scene scripts and macros alike. */
 export function animationGlobals(b: SceneBuilder) {
   const animate = (target: Animatable | Animatable[], opts: Record<string, unknown>) => b.animate(target, opts);
   const timeline = (start = 0) => {
@@ -1489,7 +1601,7 @@ export function animationGlobals(b: SceneBuilder) {
     };
     return tl;
   };
-  return { animate, timeline, audio: (what?: unknown) => b.audio(what) };
+  return { animate, timeline, audio: (what?: unknown) => b.audio(what), physics: (options?: unknown) => Object.seal(new World(b, options)) };
 }
 
 /** Build the objects visible to a scene script. */

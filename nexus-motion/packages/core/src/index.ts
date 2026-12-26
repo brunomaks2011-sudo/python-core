@@ -34,7 +34,11 @@ export * from './animation/interpolate';
 export * from './animation/keyframes';
 export * from './animation/motion';
 export * from './animation/evaluator';
+export * from './animation/fit';
+export * from './animation/bounds';
 export * from './animation/sound';
+
+export * from './physics';
 
 export * from './project/ops';
 export * from './project/hierarchy';

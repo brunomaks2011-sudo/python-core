@@ -4,9 +4,10 @@
  * will rest (kerning included) and posed by `reveal.ts`; `textSheet.ts` draws them.
  */
 import { CanvasTextMetrics, Container, Graphics, TextStyle, fontStringFromTextStyle } from 'pixi.js';
-import { parseColor, type PropValue } from '@nexus/core';
+import { boxAround, parseColor, type Box, type PropValue, type TextLook, type Vec2 } from '@nexus/core';
+import type { AssetCache } from '../assets/AssetCache';
 import { KEEP_WHOLE, partPose, partProgress, revealRanks, textParts, typedLines } from './reveal';
-import { MAX_SHEET, TextSheet, advance, fitting, type Pen, type Run } from './textSheet';
+import { MAX_SHEET, TextSheet, advance, fitting, ink, type Pen, type Run } from './textSheet';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
 const num = (v: PropValue | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -56,6 +57,74 @@ interface Piece {
   show(text: string): void;
 }
 
+/** The lines of a text and where they stand. */
+function layOut(text: string, p: Readonly<Record<string, PropValue>>, families: string[]): Layout {
+  const style = (shrink: number) => {
+    const fontSize = Math.max(1, num(p.fontSize, 96)) * shrink;
+    const wrap = num(p.wrapWidth, 0);
+    return new TextStyle({
+      fontFamily: families,
+      fontSize,
+      fontWeight: String(p.fontWeight ?? '700') as TextStyle['fontWeight'],
+      fontStyle: String(p.fontStyle ?? 'normal') as TextStyle['fontStyle'],
+      letterSpacing: KEEP_WHOLE.test(text) ? 0 : num(p.letterSpacing, 0) * shrink,
+      lineHeight: fontSize * num(p.lineHeight, 1.15),
+      wordWrap: wrap > 0,
+      wordWrapWidth: wrap > 0 ? wrap : 100000,
+      stroke: p.strokeEnabled === true ? { color: 0, width: num(p.strokeWidth, 4) * shrink } : undefined,
+    });
+  };
+  let shrink = 1;
+  let m = CanvasTextMetrics.measureText(text || ' ', style(1));
+  const fit = num(p.fitWidth, 0);
+  if (fit > 0 && m.width > fit) {
+    shrink = fit / m.width;
+    m = CanvasTextMetrics.measureText(text || ' ', style(shrink));
+  }
+  const used = style(shrink);
+  const stroke = p.strokeEnabled === true ? num(p.strokeWidth, 4) * shrink : 0;
+  const align = String(p.align ?? 'center');
+  const k = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
+  const { width, height, lineHeight, fontProperties } = m;
+  const letterBox = fontProperties.ascent + fontProperties.descent;
+  return {
+    pen: {
+      font: fontStringFromTextStyle(used),
+      letterSpacing: used.letterSpacing,
+      fill: css(p.fill, '#FFFFFF'),
+      stroke: stroke > 0 ? { color: css(p.stroke, '#000000'), width: stroke } : null,
+    },
+    em: used.fontSize,
+    lines: m.lines.map((line, i) => ({ text: line, x: stroke / 2 + (m.maxLineWidth - m.lineWidths[i]) * k, width: m.lineWidths[i] })),
+    lineHeight,
+    baseline: stroke / 2 + fontProperties.ascent + Math.max(0, (lineHeight - fontProperties.fontSize) / 2),
+    box: Math.max(lineHeight, letterBox),
+    // the layer's position is the point the text is aligned to: its left edge, middle or right edge
+    bounds: { x: -width * k, y: -height / 2, width, height },
+  };
+}
+
+/** The text as it is shown, and the CSS families that draw it. This starts loading its fonts. */
+function lettering(p: Readonly<Record<string, PropValue>>, assets: AssetCache): { text: string; families: string[] } {
+  const text = applyCase(String(p.text ?? ''), String(p.textCase ?? 'none'));
+  const face = (font: string) => assets.fontFamily(font, String(p.fontWeight ?? '700'), String(p.fontStyle ?? 'normal'), text);
+  return { text, families: [...new Set([face(String(p.font || 'Inter')), face('Inter')]), 'Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'] };
+}
+
+/** The room that the letters of a text take, from the place of its layer. Its fonts have to be loaded. */
+export function textInk(look: TextLook, assets: AssetCache): Box {
+  const p = look as Record<string, PropValue>;
+  const { text, families } = lettering(p, assets);
+  const { lines, bounds, baseline, lineHeight, pen } = layOut(text, p, families);
+  const corners = lines.flatMap((l, i): Vec2[] => {
+    if (!l.text.trim()) return [];
+    const { left, top, right, bottom } = ink(l.text, pen);
+    const [x, y] = [bounds.x + l.x, bounds.y + i * lineHeight + baseline];
+    return [[x + left, y + top], [x + right, y + bottom]];
+  });
+  return boxAround(corners) ?? { x: 0, y: 0, width: 0, height: 0 };
+}
+
 export class TextContent implements LayerContent {
   readonly view = new Container();
   flat = false;
@@ -72,17 +141,14 @@ export class TextContent implements LayerContent {
 
   update(frame: ContentFrame): void {
     const p = frame.props;
-    const text = applyCase(String(p.text ?? ''), String(p.textCase ?? 'none'));
-    const assets = frame.services.assets;
-    const face = (font: string) => assets.fontFamily(font, String(p.fontWeight ?? '700'), String(p.fontStyle ?? 'normal'), text);
-    const family = face(String(p.font || 'Inter'));
+    const { assets } = frame.services;
+    const { text, families } = lettering(p, assets);
     const res = Math.min(4, Math.max(0.5, Math.ceil(frame.viewScale * frame.worldScale * 4) / 4));
-    const key = JSON.stringify([text, family, p.fontSize, p.fontWeight, p.fontStyle, p.align, p.fill, p.letterSpacing, p.lineHeight, p.wrapWidth, p.fitWidth, p.strokeEnabled, p.stroke, p.strokeWidth, assets.epoch]);
+    const key = JSON.stringify([text, families[0], p.fontSize, p.fontWeight, p.fontStyle, p.align, p.fill, p.letterSpacing, p.lineHeight, p.wrapWidth, p.fitWidth, p.strokeEnabled, p.stroke, p.strokeWidth, assets.epoch]);
     if (key !== this.layoutKey || !this.layout) {
       this.layoutKey = key;
       this.epoch++;
-      const families = [...new Set([family, face('Inter')]), 'Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'];
-      this.layout = this.measure(text, p, families);
+      this.layout = layOut(text, p, families);
     }
 
     const look = String(p.revealStyle ?? 'type');
@@ -90,52 +156,6 @@ export class TextContent implements LayerContent {
     const reveal = Math.max(0, Math.min(1, num(p.reveal, 1)));
     if (look === 'type' || reveal <= 0 || reveal >= 1) this.showLines(typedLines(this.layout.lines.map((l) => l.text), reveal, look === 'type' ? by : 'lines'), res);
     else this.showParts(look, by, reveal, p, res);
-  }
-
-  private measure(text: string, p: Record<string, PropValue>, families: string[]): Layout {
-    const style = (shrink: number) => {
-      const fontSize = Math.max(1, num(p.fontSize, 96)) * shrink;
-      const wrap = num(p.wrapWidth, 0);
-      return new TextStyle({
-        fontFamily: families,
-        fontSize,
-        fontWeight: String(p.fontWeight ?? '700') as TextStyle['fontWeight'],
-        fontStyle: String(p.fontStyle ?? 'normal') as TextStyle['fontStyle'],
-        letterSpacing: KEEP_WHOLE.test(text) ? 0 : num(p.letterSpacing, 0) * shrink,
-        lineHeight: fontSize * num(p.lineHeight, 1.15),
-        wordWrap: wrap > 0,
-        wordWrapWidth: wrap > 0 ? wrap : 100000,
-        stroke: p.strokeEnabled === true ? { color: 0, width: num(p.strokeWidth, 4) * shrink } : undefined,
-      });
-    };
-    let shrink = 1;
-    let m = CanvasTextMetrics.measureText(text || ' ', style(1));
-    const fit = num(p.fitWidth, 0);
-    if (fit > 0 && m.width > fit) {
-      shrink = fit / m.width;
-      m = CanvasTextMetrics.measureText(text || ' ', style(shrink));
-    }
-    const used = style(shrink);
-    const stroke = p.strokeEnabled === true ? num(p.strokeWidth, 4) * shrink : 0;
-    const align = String(p.align ?? 'center');
-    const k = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
-    const { width, height, lineHeight, fontProperties } = m;
-    const letterBox = fontProperties.ascent + fontProperties.descent;
-    return {
-      pen: {
-        font: fontStringFromTextStyle(used),
-        letterSpacing: used.letterSpacing,
-        fill: css(p.fill, '#FFFFFF'),
-        stroke: stroke > 0 ? { color: css(p.stroke, '#000000'), width: stroke } : null,
-      },
-      em: used.fontSize,
-      lines: m.lines.map((line, i) => ({ text: line, x: stroke / 2 + (m.maxLineWidth - m.lineWidths[i]) * k, width: m.lineWidths[i] })),
-      lineHeight,
-      baseline: stroke / 2 + fontProperties.ascent + Math.max(0, (lineHeight - fontProperties.fontSize) / 2),
-      box: Math.max(lineHeight, letterBox),
-      // the layer's position is the point the text is aligned to: its left edge, middle or right edge
-      bounds: { x: -width * k, y: -height / 2, width, height },
-    };
   }
 
   /** One container per line. */

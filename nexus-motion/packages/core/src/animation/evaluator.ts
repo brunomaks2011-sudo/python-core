@@ -299,6 +299,8 @@ export class CompositionEvaluator {
       guard.add(layer.id);
       world = M.multiply(this.worldMatrix(parent, compTime, guard), local);
     }
+    // whoever asks for very many moments does not ask for them again
+    if (this.worldCache.size > 20_000) this.worldCache.clear();
     this.worldCache.set(key, world);
     return world;
   }

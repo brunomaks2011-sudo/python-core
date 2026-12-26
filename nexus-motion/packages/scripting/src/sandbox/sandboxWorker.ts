@@ -17,6 +17,7 @@ import { createHelpers } from './helpers';
 import { lockdown } from './lockdown';
 import { createMacroApi } from './macroApi';
 import { describePlugin, PluginSet } from './plugins';
+import { Ruler } from './ruler';
 import { createSceneApi, plain, type LogLevel } from './sceneApi';
 import { ScriptError } from './values';
 
@@ -35,14 +36,14 @@ const MAX_LOGS = 1000;
 const PlainError = Error;
 
 /** Messages go to the host along with the place in the code that they come from (see placeIn). */
-function makeConsole(id: number, scripts: () => ReadonlyMap<string, string>) {
+function makeConsole(id: number, scripts: () => ReadonlyMap<string, string>, ruler?: Ruler) {
   let names: ReadonlyMap<string, string>;
   let count = 0;
   const emit = (level: LogLevel) => (...args: unknown[]) => {
     if (count > MAX_LOGS) return;
     count++;
     const text = count > MAX_LOGS ? `… more than ${MAX_LOGS} messages, output truncated` : formatArgs(args);
-    post({ type: 'log', id, level, text, time: Date.now(), ...placeIn(String(new PlainError().stack), (names ??= scripts())) });
+    post({ type: 'log', id, level, text, time: Date.now(), guess: !!ruler?.guesses, ...placeIn(String(new PlainError().stack), (names ??= scripts())) });
   };
   const log = emit('log');
   return { log, info: emit('info'), warn: emit('warn'), error: emit('error'), debug: log, trace: log, table: log, dir: log };
@@ -73,14 +74,14 @@ function tryExpression(code: string, { project, compId, layerId, path, times, pl
   }
 }
 
-async function handle(msg: WorkerRequest): Promise<unknown> {
+async function handle(msg: WorkerRequest, ruler: Ruler): Promise<unknown> {
   switch (msg.type) {
     case 'scene': {
       const comp = msg.project.compositions.find((c) => c.id === msg.compId);
       if (!comp) throw new ScriptError('The composition for this script no longer exists');
-      const console = makeConsole(msg.id, () => namesOf(msg.project.scripts, msg.name, plugins));
+      const console = makeConsole(msg.id, () => namesOf(msg.project.scripts, msg.name, plugins), ruler);
       const plugins = new PluginSet(msg.plugins, console);
-      const api = createSceneApi({ project: msg.project, comp, scriptId: msg.scriptId, seed: msg.seed as number | undefined, log: (level, args) => console[level](...args), plugins, controls: msg.controls });
+      const api = createSceneApi({ project: msg.project, comp, scriptId: msg.scriptId, seed: msg.seed as number | undefined, log: (level, args) => console[level](...args), plugins, ruler, controls: msg.controls });
       await runScript({
         code: msg.code,
         language: msg.language,
@@ -92,20 +93,20 @@ async function handle(msg: WorkerRequest): Promise<unknown> {
       return plain(api.builder.finish());
     }
     case 'macro': {
-      const console = makeConsole(msg.id, () => namesOf(msg.project.scripts, msg.name, plugins));
+      const console = makeConsole(msg.id, () => namesOf(msg.project.scripts, msg.name, plugins), ruler);
       const plugins = new PluginSet(msg.plugins, console);
-      const api = createMacroApi({ project: msg.project, compId: msg.compId, selection: msg.selection, time: msg.time, log: (level, args) => console[level](...args), plugins });
+      const api = createMacroApi({ project: msg.project, compId: msg.compId, selection: msg.selection, time: msg.time, log: (level, args) => console[level](...args), plugins, ruler });
       const { Math: _same, ...helpers } = createHelpers('__macro__').helpers;
       await runScript({ code: msg.code, language: msg.language, name: msg.name, scripts: msg.project.scripts, globals: { ...helpers, ...api.globals, console }, plugins });
       return { project: plain(msg.project) };
     }
     case 'command': {
       const { plugin, kind, key, params, file } = msg.call;
-      const console = makeConsole(msg.id, () => plugins.names);
+      const console = makeConsole(msg.id, () => plugins.names, ruler);
       const plugins = new PluginSet(msg.plugins, console);
       const command = msg.plugins.find((p) => p.manifest.id === plugin)?.manifest[kind].find((c) => c.key === key);
       if (!command) throw new ScriptError(`The plugin ${plugin} has no "${key}"`);
-      const api = createMacroApi({ project: msg.project, compId: msg.compId, selection: msg.selection, time: msg.time, log: (level, args) => console[level](...args), plugins });
+      const api = createMacroApi({ project: msg.project, compId: msg.compId, selection: msg.selection, time: msg.time, log: (level, args) => console[level](...args), plugins, ruler });
       const files = commandFiles(file);
       const message = await plugins.run(plugin, kind, key, { ...api.globals, ...files.globals, params: controlValues(command.params, params ?? {}, command.name) });
       return { project: plain(msg.project), files: files.saved, message: typeof message === 'string' ? message.slice(0, 500) : undefined };
@@ -153,9 +154,12 @@ intrinsics.listen((data) => {
   const msg = data as WorkerRequest | null;
   if (!msg || typeof msg !== 'object' || typeof msg.id !== 'number') return;
   const t0 = performance.now();
-  handle(msg).then(
-    (value) => post({ type: 'result', id: msg.id, ok: true, value, durationMs: performance.now() - t0 }),
-    (e) => post({ type: 'result', id: msg.id, ok: false, error: diagnose(e), durationMs: performance.now() - t0 }),
+  const texts = 'texts' in msg ? msg.texts : undefined;
+  const ruler = new Ruler(texts?.known, texts?.ask);
+  const rest = () => ({ id: msg.id, durationMs: performance.now() - t0, wants: ruler.wants });
+  handle(msg, ruler).then(
+    (value) => post({ type: 'result', ok: true, value, ...rest() }),
+    (e) => post({ type: 'result', ok: false, error: diagnose(e), ...rest() }),
   );
 });
 

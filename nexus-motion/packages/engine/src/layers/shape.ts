@@ -1,6 +1,6 @@
 import { Graphics, Matrix, type FillInput } from 'pixi.js';
 import {
-  dashPolyline, degToRad, flattenPath, gradientSpan, MAX_GRADIENT_COLORS, parseColor, pathBounds, shapePath, trimPolyline,
+  dashPolyline, flattenPath, gradientSpan, MAX_GRADIENT_COLORS, parseColor, pathBounds, shapeCopies, shapePath, trimPolyline,
   type PathValue, type PropValue, type Vec2,
 } from '@nexus/core';
 import { ShapeGradient } from './gradient';
@@ -94,7 +94,8 @@ export class ShapeContent implements LayerContent {
     const sc = colorNum(String(p.stroke ?? '#FFFFFF'));
     const strokeWidth = num(p.strokeWidth, 6);
     const cap = String(p.lineCap ?? 'round') as 'butt' | 'round' | 'square';
-    const count = Math.max(1, Math.min(500, Math.round(num(p.repeatCount, 1))));
+    const matrices = shapeCopies(p).map((m) => new Matrix(m.a, m.b, m.c, m.d, m.tx, m.ty));
+    const count = matrices.length;
     const corners = roundCorners(strokeWidth) * count;
     const join = corners * 2 * path.vertices.length > 2 * MAX_CORNERS ? 'bevel' : (String(p.lineJoin ?? 'round') as 'miter' | 'round' | 'bevel');
     const strokeStyle = (alphaMul: number) => ({ width: strokeWidth, color: sc.color, alpha: sc.alpha * num(p.strokeOpacity, 1) * alphaMul, join, cap });
@@ -109,9 +110,6 @@ export class ShapeContent implements LayerContent {
       pieces = trimmed ? trimPolyline(pts, path.closed, Math.min(trimStart, trimEnd), Math.max(trimStart, trimEnd), trimOffset) : [path.closed && pts.length ? [...pts, pts[0]] : pts];
     }
     this.flat = !strokeOn && count === 1 && (pieces?.length ?? 1) === 1;
-    const off = vec(p.repeatOffset, [0, 0]);
-    const rot = degToRad(num(p.repeatRotation, 0));
-    const scl = vec(p.repeatScale, [1, 1]);
     const endOpacity = num(p.repeatEndOpacity, 1);
     let lines = strokeOn && pieces ? pieces : [];
     if (dashed) {
@@ -119,13 +117,6 @@ export class ShapeContent implements LayerContent {
       lines = lines.flatMap((piece) => dashPolyline(piece, dash, gap, num(p.dashOffset, 0), Math.max(1, most)));
     }
     lines = lines.filter((line) => line.length > 1);
-    const step = new Matrix().scale(scl[0], scl[1]).rotate(rot).translate(off[0], off[1]);
-    const matrices: Matrix[] = [];
-    let m = new Matrix();
-    for (let i = 0; i < count; i++) {
-      matrices.push(m.clone());
-      m = step.clone().append(m);
-    }
     // AE repeater composites copies below the original
     for (let i = count - 1; i >= 0; i--) {
       const alphaMul = count > 1 ? 1 + (endOpacity - 1) * (i / (count - 1)) : 1;

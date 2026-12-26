@@ -68,6 +68,19 @@ function strokes(text: string, pen: Pen): Run[] {
   });
 }
 
+/** What the letters of a run cover, from where it starts on its baseline. */
+export function ink(text: string, pen: Pen): { left: number; top: number; right: number; bottom: number } {
+  const room = (pen.stroke?.width ?? 0) / 2;
+  const all = strokes(text, pen)
+    .filter((part) => part.text.trim())
+    .map(({ text: part, left }) => {
+      const m = measure(part, pen);
+      return [left - m.actualBoundingBoxLeft, -m.actualBoundingBoxAscent, left + m.actualBoundingBoxRight, m.actualBoundingBoxDescent];
+    });
+  const edge = (k: number) => all.map((b) => b[k]);
+  return { left: Math.min(...edge(0)) - room, top: Math.min(...edge(1)) - room, right: Math.max(...edge(2)) + room, bottom: Math.max(...edge(3)) + room };
+}
+
 interface Cell {
   /** Place on the sheet, in texels. */
   x: number;

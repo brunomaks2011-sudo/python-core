@@ -12,17 +12,20 @@ import {
   PROJECT_FORMAT,
   PROJECT_VERSION,
   recordScriptOverrides,
+  textKey,
+  type Box,
   type Composition,
   type Layer,
   type Project,
   type Script,
+  type TextLook,
 } from '@nexus/core';
 import { assetForSandbox, forSandbox } from '../changes';
 import { mentionsPlugin, PLUGIN_CODE_LIMIT, readManifest, type ActivePlugin, type PluginManifest, type PluginSource } from '../plugins';
-import type { CommandCall, PluginFile } from '../protocol';
+import type { CommandCall, Measured, PluginFile } from '../protocol';
 import type { ScriptDiagnostic } from '../sandbox/compile';
 import type { SceneOutput } from '../sandbox/sceneApi';
-import { WorkerChannel, type RunLog, type RunResult, type WorkerFactory } from './channel';
+import { WorkerChannel, type LogListener, type RunLog, type RunResult, type WorkerFactory } from './channel';
 
 export interface ScriptRuntimeOptions {
   createWorker: WorkerFactory;
@@ -34,6 +37,9 @@ export interface ScriptRuntimeOptions {
    */
   complete?: (project: Project, code: string[]) => Promise<Project>;
 }
+
+/** Measures the room that the letters of texts take, each from the place of its layer. */
+export type TextMeasure = (looks: TextLook[]) => Promise<Box[]>;
 
 export interface RunOptions {
   timeoutMs?: number;
@@ -101,7 +107,14 @@ function takeBack(project: Project, data: Project): Project {
   return edited;
 }
 
+/** How often code runs that asks for the sizes of more texts each time. After that it has to do with guesses. */
+const TEXT_ROUNDS = 6;
+/** Sizes that are kept for the next run. */
+const TEXTS_KEPT = 2000;
+
 export class ScriptRuntime {
+  private readonly texts = new Map<string, Box>();
+  private textBoxes: TextMeasure | null = null;
   private spare: WorkerChannel | null = null;
   private util: WorkerChannel | null = null;
   private readonly timeoutMs: number;
@@ -115,6 +128,12 @@ export class ScriptRuntime {
   /** Plugins that scripts, macros and commands can use from now on. */
   setPlugins(plugins: ActivePlugin[]): void {
     this.plugins = plugins;
+  }
+
+  /** Who knows how large texts are. Without it scripts have to guess. */
+  setTextMeasure(measure: TextMeasure): void {
+    this.textBoxes = measure;
+    this.texts.clear();
   }
 
   /** Start a worker in the background so the next run does not wait for startup. */
@@ -146,6 +165,41 @@ export class ScriptRuntime {
     }
   }
 
+  /**
+   * Run code that may ask how large texts are. When it had to guess, the texts are measured
+   * and it runs again. It does the same every time, and nothing that a run did counts before
+   * this has settled.
+   */
+  private async measured<T>(opts: RunOptions, run: (w: WorkerChannel, more: Measured, opts: { timeoutMs: number; onLog: LogListener; signal?: AbortSignal }) => Promise<RunResult<T>>): Promise<RunResult<T>> {
+    const timeoutMs = opts.timeoutMs ?? this.timeoutMs;
+    const { textBoxes } = this;
+    let told = 0;
+    for (let round = 1; ; round++) {
+      const held: RunLog[] = [];
+      let count = 0;
+      const onLog: LogListener = (l, guess) => {
+        if (guess) held.push(l);
+        // every round begins with the same messages
+        else if (++count > told) {
+          told = count;
+          opts.onLog?.(l);
+        }
+      };
+      const texts = { known: Object.fromEntries(this.texts), ask: !!textBoxes && round < TEXT_ROUNDS };
+      const res = await this.once((w) => run(w, { texts }, { timeoutMs, onLog, signal: opts.signal }));
+      const boxes = res.wants && !opts.signal?.aborted ? await textBoxes?.(res.wants).catch(() => null) : null;
+      if (!boxes) {
+        held.forEach((l) => opts.onLog?.(l));
+        return res;
+      }
+      res.wants!.forEach((look, i) => this.texts.set(textKey(look), boxes[i]));
+      for (const key of this.texts.keys()) {
+        if (this.texts.size <= TEXTS_KEPT) break;
+        this.texts.delete(key);
+      }
+    }
+  }
+
   /** The project as the code needs it: what is still being found out about its files may take a moment. */
   private async complete(project: Project, code: string): Promise<Project> {
     const modules = project.scripts.filter((s) => s.kind === 'module').map((s) => s.code);
@@ -159,10 +213,10 @@ export class ScriptRuntime {
     const compId = script.compositionId ?? project.activeCompositionId;
     const comp = project.compositions.find((c) => c.id === compId);
     if (!comp) return { ok: false, error: { message: 'This scene script is not attached to a composition' }, logs: [], durationMs: 0 };
-    const res = await this.once((w) =>
+    const res = await this.measured(opts, (w, more, options) =>
       w.request<'scene'>(
-        { type: 'scene', project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed, plugins: this.plugins, controls: script.controls?.filter((c) => c.value !== undefined) },
-        { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
+        { type: 'scene', ...more, project: projectForSandbox(project), compId: comp.id, scriptId: script.id, code: script.code, language: script.language, name: script.name, seed: opts.seed, plugins: this.plugins, controls: script.controls?.filter((c) => c.value !== undefined) },
+        options,
       ),
     );
     if (!res.ok) return res;
@@ -181,10 +235,10 @@ export class ScriptRuntime {
     opts: RunOptions = {},
   ): Promise<RunResult<Project>> {
     project = await this.complete(project, code);
-    const res = await this.once((w) =>
+    const res = await this.measured(opts, (w, more, options) =>
       w.request<'macro'>(
-        { type: 'macro', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, code, language: ctx.language ?? 'javascript', name: ctx.name ?? 'macro', plugins: this.plugins },
-        { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
+        { type: 'macro', ...more, project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, code, language: ctx.language ?? 'javascript', name: ctx.name ?? 'macro', plugins: this.plugins },
+        options,
       ),
     );
     if (!res.ok) return res;
@@ -198,10 +252,10 @@ export class ScriptRuntime {
   /** Run a command or preset of a plugin on the project. */
   async runCommand(project: Project, call: CommandCall, ctx: EditContext, opts: RunOptions = {}): Promise<RunResult<CommandOutput>> {
     project = await this.complete(project, `"${call.plugin}/${call.key}"`);
-    const res = await this.once((w) =>
+    const res = await this.measured(opts, (w, more, options) =>
       w.request<'command'>(
-        { type: 'command', project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, plugins: this.plugins, call },
-        { timeoutMs: opts.timeoutMs ?? this.timeoutMs, onLog: opts.onLog, signal: opts.signal },
+        { type: 'command', ...more, project: projectForSandbox(project), compId: ctx.compId, selection: ctx.selection, time: ctx.time, plugins: this.plugins, call },
+        options,
       ),
     );
     if (!res.ok) return res;
