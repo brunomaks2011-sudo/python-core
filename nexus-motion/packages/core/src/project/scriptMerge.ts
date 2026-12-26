@@ -15,11 +15,11 @@ import { normalizeGroups } from './hierarchy';
 import { markScriptOverride, setSeparatePosition } from './ops';
 
 /** Layer-level fields a user can override on script layers (`layer.<field>` paths). */
-export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'timing', 'timeRemap', 'objects', 'source', 'order', 'visible', 'muted', 'shy', 'collapsed', 'label', 'notes'] as const;
+export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'orient', 'timing', 'timeRemap', 'objects', 'source', 'order', 'visible', 'muted', 'shy', 'collapsed', 'label', 'notes'] as const;
 export type LayerOverrideField = (typeof LAYER_OVERRIDE_FIELDS)[number];
 
 /** Switches, for which missing is the same as off. */
-const SWITCHES = ['visible', 'muted', 'motionBlur', 'shy', 'collapsed'] as const;
+const SWITCHES = ['visible', 'muted', 'motionBlur', 'orient', 'shy', 'collapsed'] as const;
 
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
@@ -45,6 +45,7 @@ function copyLayerField(out: Layer, old: Layer, field: string): void {
     case 'effects':
     case 'masks':
     case 'motionBlur':
+    case 'orient':
     case 'timeRemap':
     case 'objects':
     case 'source':

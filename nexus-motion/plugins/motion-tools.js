@@ -29,6 +29,10 @@ const middleOf = (layers) => {
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 };
 
+const SHAPES = ["rectangle", "ellipse", "polygon", "star", "path"];
+
+const PACE = { linear: "Even", easeInOut: "Slow at both ends", easeOut: "Slow at the end", easeIn: "Slow at the start" };
+
 const drop = (t) => (t < 0.55 ? (t / 0.55) ** 2 : 1 - 4 * 0.18 * ((t - 0.55) / 0.45) * (1 - (t - 0.55) / 0.45));
 
 export default definePlugin({
@@ -93,6 +97,31 @@ export default definePlugin({
         const angles = selection.map((_, i) => start + (i / selection.length) * 360);
         if (turn) selection.forEach((layer, i) => layer.set("rotation", angles[i] + 90));
         return place(selection, angles.map((a) => [cx + Math.cos(rad(a)) * radius, cy + Math.sin(rad(a)) * radius]));
+      },
+    },
+    path: {
+      name: "Move Along a Path",
+      description: "The other selected layers follow the outline of a shape: of the path that is selected, or else of the lowest shape.",
+      needs: "selection",
+      params: {
+        seconds: { value: 3, min: 0.1, max: 60, step: 0.1, unit: "s", label: "Time for the way" },
+        delay: { value: 0.2, min: 0, max: 10, step: 0.05, unit: "s", label: "Delay between layers" },
+        pace: { value: "easeInOut", options: PACE },
+        turn: { value: true, label: "Turn along the path" },
+        loop: { value: false, label: "Again and again" },
+      },
+      run({ selection, time, comp, params: { seconds, delay, pace, turn, loop } }) {
+        const shapes = selection.filter((l) => SHAPES.includes(l.type));
+        const paths = shapes.filter((l) => l.type === "path");
+        const path = paths.length === 1 ? paths[0] : shapes.at(-1);
+        const layers = selection.filter((l) => l !== path);
+        if (!path || !layers.length) throw new Error("Select the layers that move and a shape whose outline they follow");
+        layers.forEach((layer, i) => {
+          const at = time + i * delay;
+          const rounds = loop ? Math.ceil((Math.min(layer.outPoint, comp.duration) - at) / seconds) : 1;
+          layer.animate({ along: path, at, duration: seconds, easing: pace, orient: turn, repeat: Math.max(0, rounds - 1) });
+        });
+        return `${layers.length} ${layers.length === 1 ? "layer follows" : "layers follow"} "${path.name}"`;
       },
     },
     scatter: {

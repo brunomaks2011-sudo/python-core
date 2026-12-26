@@ -150,6 +150,99 @@ describe('scene API', () => {
     expect(at(d('d1'), 'transform.positionY', 2)).toBe(400);
   });
 
+  it('moves layers along paths', async () => {
+    const { out, logs } = await run(`
+      const ball = (name) => scene.create("circle", { name, radius: 10, x: 5, y: 6 });
+      animate(ball("curve"), { along: [[100, 100], [200, 50], [300, 100]], duration: 2, easing: "linear" });
+      animate(ball("corners"), { along: path([[100, 100], [200, 100], [200, 200]], false), duration: 2, delay: 1, easing: "linear", orient: true });
+      animate(ball("svg"), { along: "M 100 100 L 300 100", duration: 1, easing: "easeOutBack" });
+      animate(ball("own"), { along: { path: "M0 0 h100", relative: true }, duration: 1 });
+      const star = scene.create("rect", { name: "track", width: 200, height: 100, x: 400, y: 300, rotation: 90 });
+      animate(ball("shape"), { along: star, duration: 4, easing: "linear" });
+      animate(ball("part"), { along: { path: star, from: 0.25, to: 1.25 }, duration: 4, easing: "linear", opacity: 0 });
+      const child = scene.create("circle", { name: "child", radius: 5, parent: scene.create("null", { name: "hub", x: 1000, y: 500, scale: 2 }) });
+      animate(child, { along: star, duration: 4, easing: "linear" });
+      const early = ball("early");
+      animate(early, { x: 50, duration: 1 });
+      animate(early, { along: [[50, 6], [80, 90], [120, 6]], delay: 2, duration: 0 });
+    `);
+    expect(logs).toEqual([]);
+    expect(out.warnings).toEqual([]);
+    const l = (name: string) => out.layers.find((x) => x.name === name)!;
+    const place = (name: string, t: number) => (at(l(name), 'transform.position', t) as number[]).map((v) => Math.round(v));
+    expect([0, 1, 2, 9].map((t) => place('curve', t))).toEqual([[100, 100], [200, 50], [300, 100], [300, 100]]);
+    expect(l('curve').transform.position.keyframes).toHaveLength(3);
+    expect(l('curve').orient).toBeFalsy();
+    // steady speed over corners
+    expect([0, 1.5, 2, 2.5, 3].map((t) => place('corners', t))).toEqual([[100, 100], [150, 100], [200, 100], [200, 150], [200, 200]]);
+    expect(l('corners').orient).toBe(true);
+    expect(place('svg', 0.7)[0]).toBeGreaterThan(300);
+    expect(l('svg').transform.position.keyframes!.map((k) => k.easing)).toEqual([{ type: 'named', name: 'easeOutBack' }, undefined]);
+    expect([0, 1].map((t) => place('own', t))).toEqual([[5, 6], [105, 6]]);
+    // the outline of a turned rectangle, once round: from its top left corner, which is at the right now
+    expect([0, 4 / 3, 2, 4].map((t) => place('shape', t))).toEqual([[450, 200], [450, 400], [350, 400], [450, 200]]);
+    expect(place('part', 0)).toEqual(place('part', 4));
+    expect(place('part', 1)).toEqual(place('shape', 2));
+    expect(l('part').transform.opacity.keyframes).toHaveLength(2);
+    // in the space of the parent
+    expect(place('child', 0)).toEqual([-275, -150]);
+    // zero duration: there at once
+    expect([1.5, 2, 5].map((t) => place('early', t))).toEqual([[50, 6], [120, 6], [120, 6]]);
+  });
+
+  it('repeats movements along paths, and combines them with others', async () => {
+    const { out } = await run(`
+      const ball = (name) => scene.create("circle", { name, radius: 10, x: 0, y: 0 });
+      const ring = scene.create("circle", { name: "ring", radius: 100, x: 400, y: 300 });
+      const a = animate(ball("round"), { along: ring, duration: 2, repeat: 2, easing: "linear" });
+      const b = animate(ball("back"), { along: "M0 0 L100 0 L100 100", duration: 1, repeat: 1, yoyo: true, easing: "linear" });
+      const c = animate(ball("again"), { along: "M0 0 L100 0", duration: 1, repeat: 1, easing: "linear" });
+      console.log(a.end, b.end, c.end);
+      const all = [0, 1, 2].map((i) => ball("all" + i));
+      timeline(1).to(all, { along: ring, duration: 1, stagger: 0.5, easing: "linear" }).to(all[0], { x: 500, y: 600, duration: 1 });
+    `);
+    const l = (name: string) => out.layers.find((x) => x.name === name)!;
+    const place = (name: string, t: number) => (at(l(name), 'transform.position', t) as number[]).map((v) => Math.round(v));
+    expect(l('round').transform.position.keyframes).toHaveLength(13);
+    expect(place('round', 0.5)).toEqual(place('round', 4.5));
+    expect([0.5, 1, 1.5, 2].map((t) => place('back', t))).toEqual([[100, 0], [100, 100], [100, 0], [0, 0]]);
+    expect([1, 1.5, 2.001].map((t) => place('again', t))).toEqual([[100, 0], [50, 0], [100, 0]]);
+    const first = l('all0').transform.position.keyframes!;
+    expect(first[0].time).toBe(1);
+    expect(l('all2').transform.position.keyframes![0].time).toBe(2);
+    // the next movement goes on from there
+    expect(place('all0', 3)).toEqual(place('all0', 2));
+    expect(place('all0', 4)).toEqual([500, 600]);
+  });
+
+  it('says what is wrong with a path', async () => {
+    const bad = (code: string) => run(`const c = scene.create("circle", { name: "Dot" }); const t = scene.create("text", { name: "Hello" }); ${code}`);
+    await expect(bad('animate(c, { along: t })')).rejects.toThrow('"Hello" is no shape, so it has no outline');
+    await expect(bad('animate(c, { along: c })')).rejects.toThrow('cannot follow its own outline');
+    await expect(bad('animate(c, { along: "Helo" })')).rejects.toThrow('along: "Helo" is not a layer');
+    await expect(bad('animate(c, { along: 5 })')).rejects.toThrow('give a path, a list of points, SVG path data or a shape');
+    await expect(bad('animate(c, { along: [] })')).rejects.toThrow('the path has no points');
+    await expect(bad('animate(c, { along: [[0, 0], [9, 9]], x: 5 })')).rejects.toThrow('along moves the layer already. Leave out x');
+    await expect(bad('animate(c.effect("blur", {}), { along: [[0, 0], [9, 9]] })')).rejects.toThrow('along is for layers, not for effects');
+  });
+
+  it('gives places on paths and outlines', async () => {
+    const { logs } = await run(`
+      const box = scene.create("rect", { width: 100, height: 100, x: 200, y: 200, scale: 2 });
+      console.log(JSON.stringify(box.outline().vertices.map((v) => v.p)));
+      console.log(JSON.stringify([pointOn(box, 0), pointOn(box, 0.375), pointOn(path([[0, 0], [10, 10]], false), 0.5)]));
+      console.log(curve([[0, 0], [50, 50], [100, 0]]).vertices[1].o[0] > 10, curve([[0, 0], [9, 0], [9, 9]], true).closed);
+      const beads = range(4).map((i) => scene.create("circle", { ...pointOn(box, i / 4), radius: 5 }));
+      console.log(beads.map((b) => b.position.join()).join(" "));
+    `);
+    expect(logs).toEqual([
+      '[[100,100],[300,100],[300,300],[100,300]]',
+      '[{"x":100,"y":100,"rotation":0},{"x":300,"y":200,"rotation":90},{"x":5,"y":5,"rotation":45}]',
+      'true true',
+      '100,100 300,100 300,300 100,300',
+    ]);
+  });
+
   it('creates effects, masks, mattes, parents, groups and 3D objects', async () => {
     const { out } = await run(`
       const bg = scene.create("solid", { color: "#112233" });

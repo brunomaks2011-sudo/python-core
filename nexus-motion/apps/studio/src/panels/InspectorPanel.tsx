@@ -137,6 +137,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
             <SwitchBtn on={layer.locked} label="Lock" onClick={() => A.setLayerFields(ids, { locked: !layer.locked }, 'Toggle lock')} />
             <SwitchBtn on={!!layer.shy} label="Shy" onClick={() => A.setLayerFields(ids, { shy: !layer.shy }, 'Toggle shy')} />
             <SwitchBtn on={!!layer.motionBlur} label="Motion blur" onClick={() => A.setLayerFields(ids, { motionBlur: !layer.motionBlur }, 'Toggle motion blur')} />
+            {layer.type === 'audio' ? null : <SwitchBtn on={!!layer.orient} label="Orient to path" title="Turn the way the layer moves; its rotation is added" onClick={() => A.toggleOrient(ids)} />}
             {layerCanSound(layer) ? <SwitchBtn on={!!layer.muted} label="Mute" onClick={() => A.setLayerFields(ids, { muted: !layer.muted }, 'Toggle mute')} /> : null}
           </div>
           <label>Label</label>
@@ -196,9 +197,9 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
   );
 }
 
-function SwitchBtn({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
+function SwitchBtn({ on, label, title, onClick }: { on: boolean; label: string; title?: string; onClick: () => void }) {
   return (
-    <button className={`chip${on ? ' on' : ''}`} onClick={onClick} aria-pressed={on}>
+    <button className={`chip${on ? ' on' : ''}`} title={title} onClick={onClick} aria-pressed={on}>
       {label}
     </button>
   );

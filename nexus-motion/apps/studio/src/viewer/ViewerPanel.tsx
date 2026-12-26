@@ -53,6 +53,7 @@ import { Select } from '../components/fields';
 import { useBlockBrowserWheelZoom } from '../components/hooks';
 import { FloorGrid, SceneOverlay } from './SceneOverlay';
 import { panned, pixelAt, pull, type Handle, type HandleDrag } from './handles';
+import { addPointOn, EditablePath, gripOf, MotionPath, movesByKeyframes, pathAt, type Grip } from './paths';
 import { anchorMoved, dragState, evaluator, movedPosition, rotatedValue, scaledValue, type LayerDragState } from './transforms';
 
 type Drag =
@@ -62,7 +63,8 @@ type Drag =
   | { kind: 'scale'; start: Vec2; state: LayerDragState; axis: 'x' | 'y' | 'xy' }
   | { kind: 'rotate'; start: Vec2; states: LayerDragState[] }
   | { kind: 'anchor'; start: Vec2; state: LayerDragState; anchor: Vec2; snaps: Vec2[] }
-  | { kind: 'vertex'; start: Vec2; state: LayerDragState; path: string; index: number; part: 'p' | 'i' | 'o'; base: PathValue }
+  /** `free`: with Alt, which pulls handles out of a point. */
+  | { kind: 'point'; start: Vec2; grip: Grip; free: boolean; moved?: boolean }
   | { kind: 'pan'; startClient: Vec2; pan: [number, number] }
   | { kind: 'marquee'; start: Vec2; cur: Vec2; additive: boolean }
   | { kind: 'shape'; start: Vec2; cur: Vec2; tool: 'rect' | 'ellipse' | 'star' }
@@ -267,6 +269,21 @@ function ViewerStage({ comp }: { comp: Composition }) {
     };
   }, []);
 
+  // Escape lets go of what is dragged and puts it back
+  const held = !!drag && drag.kind !== 'pen-handle';
+  useEffect(() => {
+    if (!held) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDragBoth(null);
+      doc.cancel();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [held]);
+
   // pen: Enter finishes, Escape cancels
   useEffect(() => {
     if (!pen) return;
@@ -404,17 +421,17 @@ function ViewerStage({ comp }: { comp: Composition }) {
         setDragBoth({ kind: 'rotate', start: pt, states: [st] });
       } else if (kind === 'anchor') {
         beginAnchorDrag(st, pt);
-      } else if (kind === 'vertex') {
-        const [path, index, part] = [rest[0], Number(rest[1]), (rest[2] ?? 'p') as 'p' | 'i' | 'o'];
-        const layer = findLayer(comp, layerId)!;
-        const prop = path === 'props.path' ? layer.props.path : layer.masks.find((m) => `masks.${m.id}.path` === path)?.path;
-        if (!prop) return;
-        const base = evaluateProp(prop, (t - layer.startTime) / (layer.stretch || 1), 'path') as PathValue;
-        doc.begin('Edit path');
-        setDragBoth({ kind: 'vertex', start: pt, state: st, path, index, part, base });
+      } else {
+        const grip = gripOf(comp, kind, layerId, rest, t);
+        if (grip?.here && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          doc.begin(`Move ${st.layer.name}`);
+          setDragBoth({ kind: 'move', start: pt, states: [st] });
+        } else if (grip) setDragBoth({ kind: 'point', start: pt, grip, free: e.altKey });
       }
       return;
     }
+    // a double-click on a curve adds a point, so a click there does not select something else
+    if (effectiveTool === 'select' && (e.target as Element).closest('[data-line]') && !selection.layers.includes(engineHost.hitTest(pt) ?? '')) return;
 
     switch (effectiveTool) {
       case 'zoom': {
@@ -575,21 +592,12 @@ function ViewerStage({ comp }: { comp: Composition }) {
         if (moved) A.previewProps([d.layerId], () => [['props.cameraPosition', moved[0]], ['props.cameraTarget', moved[1]]], t);
         break;
       }
-      case 'vertex': {
-        const dl = Mat.applyVector(d.state.inverse, [pt[0] - d.start[0], pt[1] - d.start[1]]);
-        const next: PathValue = JSON.parse(JSON.stringify(d.base));
-        const vx = next.vertices[d.index];
-        if (!vx) break;
-        if (d.part === 'p') vx.p = [round(vx.p[0] + dl[0]), round(vx.p[1] + dl[1])];
-        else {
-          const key = d.part;
-          vx[key] = [round(vx[key][0] + dl[0]), round(vx[key][1] + dl[1])];
-          if (!e.altKey) {
-            const other = key === 'i' ? 'o' : 'i';
-            vx[other] = [-vx[key][0], -vx[key][1]];
-          }
-        }
-        A.previewProps([d.state.id], () => [[d.path, next]], t);
+      case 'point': {
+        const delta: Vec2 = [pt[0] - d.start[0], pt[1] - d.start[1]];
+        if (!d.moved && Math.hypot(delta[0], delta[1]) * zoom < CLICK) break;
+        if (!d.moved) doc.begin(d.grip.label);
+        d.moved = true;
+        d.grip.pull(delta, { free: d.free, snap: e.shiftKey });
         break;
       }
       case 'marquee':
@@ -634,10 +642,16 @@ function ViewerStage({ comp }: { comp: Composition }) {
         doc.commit();
         if (d.object && !d.moved && d.states.length === 1) editor.select({ object: d.object });
         break;
+      case 'point':
+        if (d.moved) doc.commit();
+        else if (e.type === 'pointercancel') break;
+        else if (e.ctrlKey || e.metaKey) d.grip.remove();
+        else if (d.free) d.grip.toggle();
+        else d.grip.select(e.shiftKey);
+        break;
       case 'scale':
       case 'rotate':
       case 'anchor':
-      case 'vertex':
       case 'object':
       case 'orbit':
       case 'pan-camera':
@@ -767,6 +781,12 @@ function ViewerStage({ comp }: { comp: Composition }) {
           finishPen(pen.slice(0, -1).length >= 2 ? pen.slice(0, -1) : pen, false);
           return;
         }
+        // the presses before it were captured, so the event does not say what is under the pointer
+        const line = effectiveTool === 'select' && document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-line]')?.getAttribute('data-line');
+        if (line) {
+          addPointOn(comp, line, compPoint(e), editor.time());
+          return;
+        }
         const hit = engineHost.hitTest(compPoint(e));
         const l = hit ? findLayer(comp, hit) : undefined;
         if (l?.type === 'precomp' && l.source?.compositionId) editor.openComp(l.source.compositionId, { trail: true });
@@ -840,6 +860,7 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
   const v = useEditor((s) => s.viewer);
   const selMask = useEditor((s) => s.selection.mask);
   const selObject = useEditor((s) => s.selection.object);
+  const selKeys = useEditor((s) => s.selection.keys);
   const w = comp.width * zoom;
   const h = comp.height * zoom;
   const pts = (q: Vec2[]) => q.map((p) => toScreen(p).join(',')).join(' ');
@@ -872,9 +893,9 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
   for (const layer of selectedLayers) {
     const g = engineHost.geometry(layer.id);
     // motion path
-    if (v.motionPaths && (isAnimated(layer.transform.position) || (layer.separatePosition && (isAnimated(layer.transform.positionX) || isAnimated(layer.transform.positionY))))) {
-      els.push(<MotionPath key={`mp${layer.id}`} comp={comp} layer={layer} toScreen={toScreen} />);
-    }
+    const motion = v.motionPaths && movesByKeyframes(layer) ? <MotionPath key={`mp${layer.id}`} comp={comp} layer={layer} time={time} toScreen={toScreen} keys={selKeys} of={tool === 'select' && !inScene ? selectedLayers.length : Math.max(2, selectedLayers.length)} /> : null;
+    // where its points can be taken hold of, they are above the box of the layer
+    if (motion && !g) els.push(motion);
     if (!g) continue;
     const quad = g.quad as Vec2[];
     if (space && v.grid) els.push(<FloorGrid key="floor" scene={space} matrix={g.matrix} toScreen={toScreen} clip={pts(quad)} />);
@@ -922,7 +943,10 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
     if (space && showHandles) {
       const selected = inScene ? selObject!.objectId : null;
       els.push(<SceneOverlay key={`s${layer.id}`} layer={layer} scene={space} matrix={g.matrix} toScreen={toScreen} zoom={zoom} selected={selected} tool={tool} held={drag?.kind === 'object' ? drag.handle : null} />);
-      if (inScene) continue;
+      if (inScene) {
+        if (motion) els.push(motion);
+        continue;
+      }
     }
     // anchor point: only a mark unless the anchor tool is active, so dragging a layer by its center moves it
     const a = toScreen(g.anchor as Vec2);
@@ -937,11 +961,15 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
     // editable paths: shape path and masks
     if (selectedLayers.length === 1 && showHandles) {
       const paths: Array<{ path: string; value: PathValue; color: string }> = [];
-      const lt = (time - layer.startTime) / (layer.stretch || 1);
-      if (layer.type === 'shape' && layer.props.shape?.value === 'path' && layer.props.path) paths.push({ path: 'props.path', value: evaluateProp(layer.props.path, lt, 'path') as PathValue, color: '#ffc94a' });
-      for (const m of layer.masks) if (!selMask || selMask.maskId === m.id) paths.push({ path: `masks.${m.id}.path`, value: evaluateProp(m.path, lt, 'path') as PathValue, color: '#ff6bd6' });
+      const add = (path: string, color: string) => {
+        const value = pathAt(layer, path, time);
+        if (value) paths.push({ path, value, color });
+      };
+      if (layer.type === 'shape' && layer.props.shape?.value === 'path') add('props.path', '#7dff9b');
+      for (const m of layer.masks) if (!selMask || selMask.maskId === m.id) add(`masks.${m.id}.path`, '#ff6bd6');
       for (const pth of paths) els.push(<EditablePath key={pth.path} layerId={layer.id} matrix={g.matrix} {...pth} toScreen={toScreen} />);
     }
+    if (motion) els.push(motion);
   }
 
   if (drag?.kind === 'marquee' || drag?.kind === 'shape') {
@@ -982,80 +1010,6 @@ function Overlay({ comp, time, toScreen, zoom, left, top, drag, pen, selectedLay
       <rect x={left - 0.5} y={top - 0.5} width={w + 1} height={h + 1} fill="none" stroke="rgba(255,255,255,0.12)" />
       {els}
     </svg>
-  );
-}
-
-function MotionPath({ comp, layer, toScreen }: { comp: Composition; layer: Layer; toScreen: (p: Vec2) => Vec2 }) {
-  const ev = evaluator(comp);
-  const a = Math.max(layer.inPoint, 0);
-  const b = Math.min(layer.outPoint, comp.duration);
-  const n = Math.min(400, Math.max(2, Math.round((b - a) * comp.fps)));
-  const anchorAt = (t: number): Vec2 => Mat.apply(ev.renderMatrix(layer, t), ev.transform(layer, t).anchor);
-  const pts: string[] = [];
-  for (let i = 0; i <= n; i++) pts.push(toScreen(anchorAt(a + ((b - a) * i) / n)).join(','));
-  const prop = layer.separatePosition ? layer.transform.positionX : layer.transform.position;
-  const keys = (prop?.keyframes ?? []).map((k) => layer.startTime + k.time * (layer.stretch || 1)).filter((t) => t >= a && t <= b);
-  return (
-    <g pointerEvents="none">
-      <polyline points={pts.join(' ')} fill="none" stroke="rgba(255,201,74,0.65)" strokeWidth={1} strokeDasharray="3 3" />
-      {keys.map((t, i) => {
-        const p = toScreen(anchorAt(t));
-        return <rect key={i} x={p[0] - 3} y={p[1] - 3} width={6} height={6} fill="#ffc94a" transform={`rotate(45 ${p[0]} ${p[1]})`} />;
-      })}
-    </g>
-  );
-}
-
-function EditablePath({ layerId, matrix, path, value, color, toScreen }: { layerId: string; matrix: import('@nexus/core').Mat2D; path: string; value: PathValue; color: string; toScreen: (p: Vec2) => Vec2 }) {
-  if (!value?.vertices?.length) return null;
-  const P = (p: number[]) => toScreen(Mat.apply(matrix, p as Vec2));
-  const vs = value.vertices;
-  const segs: string[] = [];
-  vs.forEach((vx, i) => {
-    const p = P(vx.p);
-    if (i === 0) segs.push(`M${p[0]},${p[1]}`);
-    else {
-      const prev = vs[i - 1];
-      const c1 = P([prev.p[0] + prev.o[0], prev.p[1] + prev.o[1]]);
-      const c2 = P([vx.p[0] + vx.i[0], vx.p[1] + vx.i[1]]);
-      segs.push(`C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p[0]},${p[1]}`);
-    }
-  });
-  if (value.closed && vs.length > 2) {
-    const last = vs[vs.length - 1];
-    const first = vs[0];
-    const c1 = P([last.p[0] + last.o[0], last.p[1] + last.o[1]]);
-    const c2 = P([first.p[0] + first.i[0], first.p[1] + first.i[1]]);
-    const p = P(first.p);
-    segs.push(`C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p[0]},${p[1]}Z`);
-  }
-  return (
-    <g>
-      <path d={segs.join(' ')} fill="none" stroke={color} strokeWidth={1.2} pointerEvents="none" />
-      {vs.map((vx, i) => {
-        const p = P(vx.p);
-        const hasT = (t: number[]) => Math.abs(t[0]) > 0.01 || Math.abs(t[1]) > 0.01;
-        const ti = P([vx.p[0] + vx.i[0], vx.p[1] + vx.i[1]]);
-        const to = P([vx.p[0] + vx.o[0], vx.p[1] + vx.o[1]]);
-        return (
-          <g key={i}>
-            {hasT(vx.i) ? (
-              <>
-                <line x1={p[0]} y1={p[1]} x2={ti[0]} y2={ti[1]} stroke={color} strokeWidth={0.8} pointerEvents="none" />
-                <circle className="handle" data-handle={`vertex:${layerId}:${path}:${i}:i`} cx={ti[0]} cy={ti[1]} r={3.5} fill={color} style={{ cursor: 'crosshair' }} />
-              </>
-            ) : null}
-            {hasT(vx.o) ? (
-              <>
-                <line x1={p[0]} y1={p[1]} x2={to[0]} y2={to[1]} stroke={color} strokeWidth={0.8} pointerEvents="none" />
-                <circle className="handle" data-handle={`vertex:${layerId}:${path}:${i}:o`} cx={to[0]} cy={to[1]} r={3.5} fill={color} style={{ cursor: 'crosshair' }} />
-              </>
-            ) : null}
-            <rect className="handle" data-handle={`vertex:${layerId}:${path}:${i}:p`} x={p[0] - 4} y={p[1] - 4} width={8} height={8} fill="#0b0d12" stroke={color} strokeWidth={1.5} style={{ cursor: 'move' }} />
-          </g>
-        );
-      })}
-    </g>
   );
 }
 

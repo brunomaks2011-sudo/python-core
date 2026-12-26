@@ -123,6 +123,7 @@ function layerLit(l: Layer, comp: Composition, ind: string): string {
   if (l.groupId) push('group', JSON.stringify(l.groupId));
   if (l.blendMode !== 'normal') push('blendMode', JSON.stringify(l.blendMode));
   if (l.motionBlur) push('motionBlur', 'true');
+  if (l.orient) push('orient', 'true');
   if (l.separatePosition) push('separatePosition', 'true');
   if (l.source?.assetId) push('asset', JSON.stringify(l.source.assetId));
   if (l.source?.compositionId) push('composition', JSON.stringify(l.source.compositionId));
@@ -303,6 +304,7 @@ export function buildLayer(decl: DeclLayerSpec, comp: Composition): Layer {
   if (s.group) l.groupId = String(s.group);
   if (s.blendMode) l.blendMode = s.blendMode as Layer['blendMode'];
   if (s.motionBlur) l.motionBlur = true;
+  if (s.orient) l.orient = true;
   if (s.separatePosition) l.separatePosition = true;
   if (s.asset) l.source = { ...(l.source ?? {}), assetId: String(s.asset) };
   if (s.composition) l.source = { ...(l.source ?? {}), compositionId: String(s.composition) };

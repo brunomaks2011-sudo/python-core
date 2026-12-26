@@ -5,8 +5,9 @@
  * handles `i` / `o` stored *relative* to `p` (After Effects / Lottie convention).
  * All geometry operations here are pure and DOM-free so they run in workers and tests.
  */
-import { cubicPoint, buildArcLengthTableN, arcFractionToT } from './bezier';
-import type { Vec2 } from './vec';
+import { arcFractionToT, buildArcLengthTableN, cubicDerivative, cubicPoint, cubicPointN, type ArcLengthTable } from './bezier';
+import { apply, applyVector, type Mat2D } from './matrix';
+import { len2, norm2, sub2, type Vec2 } from './vec';
 
 export interface PathVertex {
   p: Vec2;
@@ -185,25 +186,77 @@ export function pathLength(path: PathValue): number {
   return polylineLength(flattenPath(path, 2), path.closed);
 }
 
-/** Point & tangent angle at a distance fraction along the path (constant speed). */
-export function pointAtFraction(path: PathValue, fraction: number): { point: Vec2; angle: number } {
-  const pts = flattenPath(path, 1.5);
-  if (path.closed && pts.length > 1) pts.push([pts[0][0], pts[0][1]]);
-  if (pts.length === 0) return { point: [0, 0], angle: 0 };
-  if (pts.length === 1) return { point: pts[0], angle: 0 };
-  const total = polylineLength(pts);
-  let target = Math.min(1, Math.max(0, fraction)) * total;
-  for (let k = 1; k < pts.length; k++) {
-    const a = pts[k - 1];
-    const b = pts[k];
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (target <= d || k === pts.length - 1) {
-      const f = d > 1e-9 ? Math.min(1, target / d) : 0;
-      return { point: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], angle: Math.atan2(b[1] - a[1], b[0] - a[0]) };
-    }
-    target -= d;
+/** A path that was measured, to find places by the way there. */
+export interface PathMeasure {
+  readonly closed: boolean;
+  readonly length: number;
+  /** How far along the path its vertices are, from 0 to the length. */
+  readonly stops: readonly number[];
+  /** The place this far along the path and the direction there, in radians. Closed paths go round again, open ones go straight on. */
+  at(way: number): { point: Vec2; angle: number };
+  /** The curve between two places on the same segment, backwards when `to` comes first. */
+  between(from: number, to: number): Segment;
+}
+
+/** A straight segment with handles that do not change its speed. */
+const even = (s: Segment): Segment => {
+  const at = (t: number): Vec2 => [s.p0[0] + (s.p3[0] - s.p0[0]) * t, s.p0[1] + (s.p3[1] - s.p0[1]) * t];
+  return { p0: s.p0, p1: at(1 / 3), p2: at(2 / 3), p3: s.p3 };
+};
+
+/** The direction of a curve, also where its handles have no length. */
+function directionOn(s: Segment, t: number): Vec2 {
+  const d = cubicDerivative(s.p0, s.p1, s.p2, s.p3, t);
+  if (len2(d) > 1e-6) return norm2(d);
+  return norm2(sub2(cubicPoint(s.p0, s.p1, s.p2, s.p3, Math.min(1, t + 1e-3)), cubicPoint(s.p0, s.p1, s.p2, s.p3, Math.max(0, t - 1e-3))));
+}
+
+export function measurePath(path: PathValue): PathMeasure {
+  const segs: Segment[] = [];
+  const tables: ArcLengthTable[] = [];
+  const stops = [0];
+  for (const seg of pathSegments(path)) {
+    const s = isStraight(seg) ? even(seg) : seg;
+    const table = buildArcLengthTableN(s.p0, s.p1, s.p2, s.p3);
+    if (table.total <= 1e-9) continue;
+    segs.push(s);
+    tables.push(table);
+    stops.push(stops[stops.length - 1] + table.total);
   }
-  return { point: pts[pts.length - 1], angle: 0 };
+  const { closed } = path;
+  const length = stops[stops.length - 1];
+  /** The segment at a way, and the way to its beginning. */
+  const segment = (way: number): [number, number] => {
+    const round = closed ? Math.floor(way / length) * length : 0;
+    let k = segs.length - 1;
+    while (k > 0 && stops[k] > way - round) k--;
+    return [k, round + stops[k]];
+  };
+  const parameter = (k: number, way: number) => arcFractionToT(tables[k], way / tables[k].total);
+  return {
+    closed,
+    length,
+    stops,
+    at(way) {
+      if (!segs.length) return { point: path.vertices[0] ? [...path.vertices[0].p] : [0, 0], angle: 0 };
+      const [k, begin] = segment(way);
+      const s = segs[k];
+      const t = parameter(k, way - begin);
+      const point = cubicPoint(s.p0, s.p1, s.p2, s.p3, t);
+      const d = directionOn(s, t);
+      const past = way < 0 && !closed ? way : way > length && !closed ? way - length : 0;
+      return { point: [point[0] + d[0] * past, point[1] + d[1] * past], angle: Math.atan2(d[1], d[0]) };
+    },
+    between(from, to) {
+      const [k, begin] = segment((from + to) / 2);
+      const s = segs[k];
+      const [a, b] = [parameter(k, from - begin), parameter(k, to - begin)];
+      const [p0, p3] = [cubicPoint(s.p0, s.p1, s.p2, s.p3, a), cubicPoint(s.p0, s.p1, s.p2, s.p3, b)];
+      const [d0, d3] = [cubicDerivative(s.p0, s.p1, s.p2, s.p3, a), cubicDerivative(s.p0, s.p1, s.p2, s.p3, b)];
+      const w = (b - a) / 3;
+      return { p0, p1: [p0[0] + d0[0] * w, p0[1] + d0[1] * w], p2: [p3[0] - d3[0] * w, p3[1] - d3[1] * w], p3 };
+    },
+  };
 }
 
 /**
@@ -309,6 +362,13 @@ export function dashPolyline(pts: Vec2[], dash: number, gap: number, offset = 0,
 
 function splitSegment(s: Segment, t: number): [Segment, Segment] {
   const lerp = (a: Vec2, b: Vec2): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  if (isStraight(s)) {
+    const mid = lerp(s.p0, s.p3);
+    return [
+      { p0: s.p0, p1: s.p0, p2: mid, p3: mid },
+      { p0: mid, p1: mid, p2: s.p3, p3: s.p3 },
+    ];
+  }
   const p01 = lerp(s.p0, s.p1);
   const p12 = lerp(s.p1, s.p2);
   const p23 = lerp(s.p2, s.p3);
@@ -426,6 +486,11 @@ export function transformPath(path: PathValue, fn: (p: Vec2) => Vec2, vecFn?: (v
     closed: path.closed,
     vertices: path.vertices.map((v) => ({ p: fn(v.p), i: vf(v.i), o: vf(v.o) })),
   };
+}
+
+/** The path in another space. */
+export function projectPath(path: PathValue, m: Mat2D): PathValue {
+  return transformPath(path, (p) => apply(m, p), (v) => applyVector(m, v));
 }
 
 export function translatePath(path: PathValue, dx: number, dy: number): PathValue {
@@ -653,12 +718,207 @@ export function pathToSvg(path: PathValue): string {
   return d;
 }
 
-/** Spatial interpolation helper for motion paths: point on segment by eased fraction of arc length. */
-export function spatialSegmentPoint(p0: number[], out: number[], inn: number[], p3: number[], fraction: number): number[] {
+interface Curve {
+  p1: number[];
+  p2: number[];
+  table: ArcLengthTable;
+  /** What it was made of. */
+  of: number[][];
+}
+
+const curves = new WeakMap<number[], Curve>();
+const same = (a: number[], b: number[]) => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
+
+/** The curve between two keyframes. It is measured once, because it is asked for on every frame. */
+function curveBetween(p0: number[], out: number[], inn: number[], p3: number[]): Curve {
+  const known = curves.get(p0);
+  if (known && same(known.of[0], p0) && same(known.of[1], out) && same(known.of[2], inn) && same(known.of[3], p3)) return known;
   const p1 = p0.map((v, k) => v + (out[k] ?? 0));
   const p2 = p3.map((v, k) => v + (inn[k] ?? 0));
-  const table = buildArcLengthTableN(p0, p1, p2, p3, 32);
+  const curve = { p1, p2, table: buildArcLengthTableN(p0, p1, p2, p3), of: [p0, out, inn, p3].map((v) => [...v]) };
+  curves.set(p0, curve);
+  return curve;
+}
+
+/** Unit vector along the curve between two keyframes, at a fraction of its length. */
+export function spatialDirection(p0: number[], out: number[], inn: number[], p3: number[], fraction: number): number[] {
+  const { p1, p2, table } = curveBetween(p0, out, inn, p3);
   const t = arcFractionToT(table, fraction);
+  const unit = (d: number[]) => {
+    const l = Math.hypot(...d);
+    return l > 1e-9 ? d.map((v) => v / l) : null;
+  };
   const mt = 1 - t;
-  return p0.map((_, k) => mt * mt * mt * p0[k] + 3 * mt * mt * t * p1[k] + 3 * mt * t * t * p2[k] + t * t * t * p3[k]);
+  const [a, b] = [cubicPointN(p0, p1, p2, p3, Math.max(0, t - 1e-3)), cubicPointN(p0, p1, p2, p3, Math.min(1, t + 1e-3))];
+  return unit(p0.map((_, k) => mt * mt * (p1[k] - p0[k]) + 2 * mt * t * (p2[k] - p1[k]) + t * t * (p3[k] - p2[k]))) ?? unit(b.map((v, k) => v - a[k])) ?? p0.map(() => 0);
+}
+
+/** Spatial interpolation helper for motion paths: point on segment by eased fraction of arc length. Easings that overshoot go straight on. */
+export function spatialSegmentPoint(p0: number[], out: number[], inn: number[], p3: number[], fraction: number): number[] {
+  const { p1, p2, table } = curveBetween(p0, out, inn, p3);
+  const point = cubicPointN(p0, p1, p2, p3, arcFractionToT(table, fraction));
+  const past = fraction < 0 ? fraction : fraction > 1 ? fraction - 1 : 0;
+  if (!past) return point;
+  const d = spatialDirection(p0, out, inn, p3, fraction);
+  return point.map((v, k) => v + d[k] * past * table.total);
+}
+
+/** Handles that divide the curve between two keyframes at a fraction of its length, without changing it. */
+export function splitSpatial(p0: number[], out: number[], inn: number[], p3: number[], fraction: number): { before: Handles; after: Handles } {
+  const { p1, p2, table } = curveBetween(p0, out, inn, p3);
+  const t = arcFractionToT(table, Math.min(1, Math.max(0, fraction)));
+  const mix = (a: number[], b: number[]) => a.map((v, k) => v + (b[k] - v) * t);
+  const minus = (a: number[], b: number[]) => a.map((v, k) => v - b[k]);
+  const [a, b, c] = [mix(p0, p1), mix(p1, p2), mix(p2, p3)];
+  const [d, e] = [mix(a, b), mix(b, c)];
+  const mid = mix(d, e);
+  return { before: { o: minus(a, p0), i: minus(d, mid) }, after: { o: minus(e, mid), i: minus(c, p3) } };
+}
+
+/* ------------------------------------------------------------------ round curves */
+
+export interface Handles {
+  i: number[];
+  o: number[];
+}
+
+/**
+ * Handles that lead a curve through points in arcs, like a pencil would. The direction in a
+ * point is that of the circle through it and its two neighbors; points on a circle give the
+ * circle. Works in any number of dimensions.
+ */
+export function roundHandles(points: readonly (readonly number[])[], closed: boolean): Handles[] {
+  const n = points.length;
+  const none = () => (points[0] ?? []).map(() => 0);
+  const minus = (a: readonly number[], b: readonly number[]) => a.map((v, k) => v - b[k]);
+  const dot = (a: number[], b: number[]) => a.reduce((sum, v, k) => sum + v * b[k], 0);
+  const legs = points.map((p, k) => {
+    const way = closed || k < n - 1 ? minus(points[(k + 1) % n], p) : none();
+    const length = Math.hypot(...way);
+    return { length, u: length > 1e-9 ? way.map((v) => v / length) : none() };
+  });
+  const directions = points.map((_, k) => {
+    const before = closed ? legs[(k + n - 1) % n] : (legs[k - 1] ?? { length: 0, u: none() });
+    const after = legs[k];
+    const d = before.u.map((v, j) => v * after.length + after.u[j] * before.length);
+    const l = Math.hypot(...d);
+    return l > 1e-9 ? d.map((v) => v / l) : null;
+  });
+  // the ends of an open curve bend like the rest of their arc
+  const mirrored = (d: number[] | null, u: number[]) => (d ? u.map((v, k) => 2 * dot(d, u) * v - d[k]) : u);
+  if (!closed && n > 1) {
+    directions[0] = mirrored(directions[1], legs[0].u);
+    directions[n - 1] = mirrored(n > 2 ? directions[n - 2] : null, legs[n - 2].u);
+  }
+  const handle = (d: number[] | null, leg: { length: number; u: number[] }, sign: number) => {
+    if (!d || !leg.length) return none();
+    const k = (2 * leg.length) / (3 * (1 + Math.max(0, dot(d, leg.u))));
+    return d.map((v) => sign * v * k);
+  };
+  return points.map((_, k) => ({
+    i: closed || k > 0 ? handle(directions[k], legs[(k + n - 1) % n], -1) : none(),
+    o: closed || k < n - 1 ? handle(directions[k], legs[k], 1) : none(),
+  }));
+}
+
+/** A round curve through points. */
+export function curvePath(points: readonly Vec2[], closed = false): PathValue {
+  const handles = roundHandles(points, closed);
+  return { closed, vertices: points.map((p, k) => ({ p: [p[0], p[1]], i: handles[k].i as Vec2, o: handles[k].o as Vec2 })) };
+}
+
+const isCorner = (v: PathVertex) => !v.i[0] && !v.i[1] && !v.o[0] && !v.o[1];
+
+/** Make a corner of a path round, or a round place a corner. */
+export function toggleCorner(path: PathValue, index: number): PathValue {
+  const out = clonePath(path);
+  const v = out.vertices[index];
+  if (!v) return out;
+  const handles = isCorner(v) ? roundHandles(path.vertices.map((x) => x.p), path.closed)[index] : { i: [0, 0], o: [0, 0] };
+  v.i = handles.i as Vec2;
+  v.o = handles.o as Vec2;
+  return out;
+}
+
+const EVEN = 0.02;
+
+/** Whether the handles of a vertex lie in one line, so that the curve has no corner there. */
+export function isSmooth(v: PathVertex): boolean {
+  const [a, b] = [len2(v.i), len2(v.o)];
+  return a > 1e-6 && b > 1e-6 && v.i[0] * v.o[0] + v.i[1] * v.o[1] < 0 && Math.abs(v.i[0] * v.o[1] - v.i[1] * v.o[0]) <= EVEN * a * b;
+}
+
+/**
+ * Move a vertex or one of its handles. When the handles lie in one line they stay in one,
+ * unless `free` breaks them. A vertex that is moved with `free` stays: new handles are
+ * pulled out of it. `snap` moves along one axis, and turns handles in steps of 45°.
+ */
+export function dragVertex(path: PathValue, index: number, part: 'p' | 'i' | 'o', delta: Vec2, { free = false, snap = false } = {}): PathValue {
+  const out = clonePath(path);
+  const v = out.vertices[index];
+  if (!v) return out;
+  const straight = (d: Vec2): Vec2 => {
+    if (!snap) return d;
+    const [step, l] = [Math.PI / 4, len2(d)];
+    const a = Math.round(Math.atan2(d[1], d[0]) / step) * step;
+    return [Math.cos(a) * l, Math.sin(a) * l];
+  };
+  if (part === 'p') {
+    if (free) {
+      v.o = straight(delta);
+      v.i = [-v.o[0], -v.o[1]];
+    } else {
+      const [x, y] = snap ? (Math.abs(delta[0]) > Math.abs(delta[1]) ? [delta[0], 0] : [0, delta[1]]) : delta;
+      v.p = [v.p[0] + x, v.p[1] + y];
+    }
+    return out;
+  }
+  const smooth = isSmooth(v);
+  const other = part === 'i' ? 'o' : 'i';
+  v[part] = straight([v[part][0] + delta[0], v[part][1] + delta[1]]);
+  const l = len2(v[part]);
+  if (smooth && !free && l > 1e-6) {
+    const k = -len2(v[other]) / l;
+    v[other] = [v[part][0] * k, v[part][1] * k];
+  }
+  return out;
+}
+
+/** Add a vertex on a segment, at a parameter from 0 to 1. The path keeps its shape. */
+export function insertVertex(path: PathValue, segment: number, t: number): PathValue {
+  const segs = pathSegments(path);
+  const s = segs[segment];
+  if (!s) return clonePath(path);
+  return segmentsToPath([...segs.slice(0, segment), ...splitSegment(s, t), ...segs.slice(segment + 1)], path.closed);
+}
+
+/** Take a vertex out of a path. The rest keeps its handles; at least two vertices stay. */
+export function removeVertex(path: PathValue, index: number): PathValue {
+  const out = clonePath(path);
+  if (out.vertices.length > 2) out.vertices.splice(index, 1);
+  return out;
+}
+
+/** A path with numbers that are short to write. */
+export function tidyPath(path: PathValue, decimals = 3): PathValue {
+  const k = 10 ** decimals;
+  const short = (v: Vec2): Vec2 => [Math.round(v[0] * k) / k + 0, Math.round(v[1] * k) / k + 0];
+  return { closed: path.closed, vertices: path.vertices.map((v) => ({ p: short(v.p), i: short(v.i), o: short(v.o) })) };
+}
+
+/** The place on a path that is closest to a point: the segment, the parameter on it, and how far away it is. */
+export function nearestOnPath(path: PathValue, point: Vec2): { segment: number; t: number; distance: number } | null {
+  let best: { segment: number; t: number; distance: number } | null = null;
+  pathSegments(path).forEach((seg, segment) => {
+    const s = isStraight(seg) ? even(seg) : seg;
+    const away = (t: number) => {
+      const p = cubicPoint(s.p0, s.p1, s.p2, s.p3, t);
+      return Math.hypot(p[0] - point[0], p[1] - point[1]);
+    };
+    let [t, distance] = [0, Infinity];
+    for (let i = 0; i <= 40; i++) if (away(i / 40) < distance) [t, distance] = [i / 40, away(i / 40)];
+    for (let step = 1 / 80; step > 1e-4; step /= 2) for (const x of [t - step, t + step]) if (x >= 0 && x <= 1 && away(x) < distance) [t, distance] = [x, away(x)];
+    if (!best || distance < best.distance) best = { segment, t, distance };
+  });
+  return best;
 }

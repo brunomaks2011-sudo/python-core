@@ -216,6 +216,8 @@ interface CommonCreateProps {
   group?: LayerHandle | string;
   blendMode?: BlendMode;
   motionBlur?: boolean;
+  /** Turn the way the layer moves. Its rotation is added to that: a picture that points up needs rotation: 90. */
+  orient?: boolean;
   visible?: boolean;
   /** No sound from this layer, or from anything in it. */
   muted?: boolean;
@@ -310,7 +312,24 @@ interface Tween {
   end: number;
 }
 
+/** A curve through points, a path, SVG path data, or a shape whose outline is followed; or one of these with a part of it. */
+type Along = readonly PointLike[] | PathValue | string | LayerHandle | {
+  path?: readonly PointLike[] | PathValue | string | LayerHandle;
+  points?: readonly PointLike[];
+  /** Close the curve through the points. */
+  closed?: boolean;
+  /** Where on the path to begin and to end, 0 to 1. On a closed path 1.5 is one and a half rounds. */
+  from?: number;
+  to?: number;
+  /** Move the path to where the layer is, so that it starts there. */
+  relative?: boolean;
+}
+
 interface AnimateOptions {
+  /** Layers: move along a path, at a steady speed or with the easing. In the coordinates of x and y. */
+  along?: Along;
+  /** Layers: turn the way the layer moves. Stays switched on. */
+  orient?: boolean;
   /** Seconds (default 1). */
   duration?: number;
   /** Start time in composition seconds (default 0). Alias: at. */
@@ -371,6 +390,8 @@ declare class LayerHandle {
   /** Add a 3D object (3D scene layers only). */
   object<K extends Object3DKind>(kind: K, props?: ObjectPropsMap[K]): ObjectHandle;
   trim(start: number, end: number): this;
+  /** The outline of a shape in composition coordinates, at a time (default: the layer start). */
+  outline(time?: number): PathValue;
 }
 
 declare class EffectHandle {
@@ -469,6 +490,10 @@ declare function hsl(h: number, s: number, l: number, a?: number): string;
 declare function rgb(r: number, g: number, b: number, a?: number): string;
 declare function mixColor(a: string, b: string, t: number): string;
 declare function path(points: readonly PointLike[], closed?: boolean): PathValue;
+/** A smooth curve through points. */
+declare function curve(points: readonly PointLike[], closed?: boolean): PathValue;
+/** The place on a path at a fraction of its length, and the direction there: \`scene.create("circle", { ...pointOn(road, 0.5), radius: 8 })\`. */
+declare function pointOn(path: PathValue | LayerHandle, fraction?: number): { x: number; y: number; rotation: number };
 declare function svgPath(d: string): PathValue | null;
 declare function polygon(sides: number, radius: number): PathValue;
 declare function starShape(points: number, outerRadius: number, innerRadius: number): PathValue;
@@ -714,6 +739,18 @@ interface TransformGroup {
   readonly opacity: PropertyRef;
   readonly skew: PropertyRef; readonly skewAxis: PropertyRef; readonly depth: PropertyRef; readonly zPosition: PropertyRef;
 }
+/** A path, in the space of its layer. Fractions go from 0, its beginning, to 1, its end. */
+type PathRef = PathValue & PropertyMethods & {
+  pointOnPath(fraction?: number, t?: number): [number, number];
+  /** The direction there, 1 long. */
+  tangentOnPath(fraction?: number, t?: number): [number, number];
+  /** At a right angle to the path, 1 long. */
+  normalOnPath(fraction?: number, t?: number): [number, number];
+  isClosed(t?: number): boolean;
+  points(t?: number): [number, number][];
+  inTangents(t?: number): [number, number][];
+  outTangents(t?: number): [number, number][];
+};
 type EffectRef = ((param: string | number) => PropertyRef) & { readonly name: string; readonly active: boolean; param(p: string | number): PropertyRef; [param: string]: any };
 interface TextGroup { readonly sourceText: PropertyMethods & string }
 interface LayerRef extends TransformGroup {
@@ -726,16 +763,21 @@ interface LayerRef extends TransformGroup {
   readonly width: number; readonly height: number;
   readonly transform: TransformGroup;
   /** Content properties by key (fontSize, fill, size...). */
-  readonly props: Record<string, PropertyRef>;
+  readonly props: { readonly path: PathRef } & { readonly [key: string]: PropertyRef };
+  prop(key: "path"): PathRef;
   prop(key: string): PropertyRef;
   readonly text: TextGroup;
   effect(nameOrIndex: string | number): EffectRef;
-  mask(nameOrIndex: string | number): { readonly maskPath: PropertyRef; readonly maskFeather: PropertyRef; readonly maskOpacity: PropertyRef };
+  mask(nameOrIndex: string | number): { readonly maskPath: PathRef; readonly maskFeather: PropertyRef; readonly maskOpacity: PropertyRef };
   object(nameOrIndex: string | number): Record<string, PropertyRef>;
   /** Layer space → composition space. */
   toComp(point: readonly number[], t?: number): [number, number];
   fromComp(point: readonly number[], t?: number): [number, number];
   sourceTime(t?: number): number;
+  /** A place on the outline of a shape, from 0 to 1, in the composition. */
+  pointAlong(fraction?: number, t?: number): [number, number];
+  /** The direction of the outline there, in degrees. */
+  angleAlong(fraction?: number, t?: number): number;
   readonly timeRemap: PropertyRef | undefined;
   /** What is heard in this layer. */
   readonly audio: SoundRef;
@@ -785,7 +827,7 @@ declare function layer(nameOrIndex: string | number): LayerRef;
 /** What is heard of a layer or file, by name; without a name of the first layer with sound. */
 declare function audio(name?: string): SoundRef;
 declare function effect(nameOrIndex: string | number): EffectRef;
-declare function mask(nameOrIndex: string | number): { readonly maskPath: PropertyRef; readonly maskFeather: PropertyRef; readonly maskOpacity: PropertyRef };
+declare function mask(nameOrIndex: string | number): { readonly maskPath: PathRef; readonly maskFeather: PropertyRef; readonly maskOpacity: PropertyRef };
 /** linear(t, tMin, tMax, value1, value2) or linear(t, value1, value2) with t in 0..1. */
 declare function linear(t: number, tMin: number, tMax: number, value1: Num, value2: Num): any;
 declare function linear(t: number, value1: Num, value2: Num): any;
@@ -834,6 +876,10 @@ declare function radiansToDegrees(r: number): number;
 declare function timeToFrames(t?: number, fps?: number): number;
 declare function framesToTime(frames: number, fps?: number): number;
 declare function timeToTimecode(t?: number, base?: number): string;
+/** A path of points and their handles, for shapes and masks. */
+declare function createPath(points: readonly (readonly number[])[], inTangents?: readonly (readonly number[])[], outTangents?: readonly (readonly number[])[], closed?: boolean): PathValue;
+/** A smooth path through points. */
+declare function curve(points: readonly (readonly number[])[], closed?: boolean): PathValue;
 /** [h, s, l, a] in 0..1 → [r, g, b, a] in 0..1 */
 declare function hslToRgb(hsla: readonly number[]): number[];
 declare function rgbToHsl(rgba: readonly number[]): number[];

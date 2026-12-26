@@ -4,19 +4,20 @@
  * mark edited script-generated layers so their next script run keeps the change.
  */
 import {
-  CompositionEvaluator,
-  Mat,
-  OBJECT3D_LABELS,
   canParent,
   canParentObject,
+  changeKeyframe,
   cloneLayers,
+  clonePath,
   cloneValue,
+  CompositionEvaluator,
   createComposition,
   createEffect,
   createLayer,
   createMask,
   createObject3D,
   createScript,
+  DEFAULT_SCENE_SCRIPT,
   deleteLayers as coreDeleteLayers,
   duplicateLayers as coreDuplicateLayers,
   easyEase,
@@ -25,15 +26,20 @@ import {
   findComposition,
   findLayer,
   getEffectDescriptor,
+  getProp,
   getPropDescriptor,
   getPropForEdit,
   getPropType,
   groupLayers as coreGroupLayers,
+  insertKeyframe,
+  isPathValue,
   layerIndex,
   markScriptOverride,
+  Mat,
   moveKeyframes,
   moveToFolder,
   normalizeGroups,
+  OBJECT3D_LABELS,
   precompose as corePrecompose,
   projectItems,
   rectPath,
@@ -52,13 +58,13 @@ import {
   sortKfs,
   splitLayer,
   starPath,
+  tidyPath,
   toggleAnimated,
   translatePath,
   uid,
   ungroupLayers,
   withMembers,
   wouldCreateCycle,
-  DEFAULT_SCENE_SCRIPT,
   type AnimProp,
   type Composition,
   type CompositionInit,
@@ -351,7 +357,7 @@ function freeNames(named: ReadonlyArray<{ name: string }>): (name: string, first
   };
 }
 
-export type LayerFieldPatch = Partial<Pick<Layer, 'name' | 'visible' | 'solo' | 'locked' | 'shy' | 'muted' | 'label' | 'blendMode' | 'motionBlur' | 'notes' | 'collapsed'>>;
+export type LayerFieldPatch = Partial<Pick<Layer, 'name' | 'visible' | 'solo' | 'locked' | 'shy' | 'muted' | 'label' | 'blendMode' | 'motionBlur' | 'orient' | 'notes' | 'collapsed'>>;
 
 export function setLayerFields(ids: string[], patch: LayerFieldPatch, label = 'Layer settings'): void {
   doc.apply(label, (p) =>
@@ -361,6 +367,17 @@ export function setLayerFields(ids: string[], patch: LayerFieldPatch, label = 'L
       for (const k of Object.keys(patch)) if (k !== 'solo' && k !== 'locked') markScriptOverride(l, `layer.${k}`);
     }),
   );
+}
+
+/** Whether all of the layers turn the way they move. */
+export function isOriented(ids: string[]): boolean {
+  const comp = activeComp();
+  return !!comp && ids.length > 0 && ids.every((id) => findLayer(comp, id)?.orient);
+}
+
+export function toggleOrient(ids: string[]): void {
+  const on = !isOriented(ids);
+  setLayerFields(ids, { orient: on }, on ? 'Orient to path' : 'Stop orienting to path');
 }
 
 /** Show or hide layers. Sound layers have nothing to see: they fall silent instead. */
@@ -642,17 +659,19 @@ export function toggleStopwatch(layerId: string, path: string): void {
 }
 
 export function addKeyframeAtPlayhead(layerId: string, path: string): void {
-  const comp = activeComp();
-  const layer = comp && findLayer(comp, layerId);
-  if (!layer) return;
-  const lt = (editor.time() - layer.startTime) / (layer.stretch || 1);
+  addKeyframes(layerId, [path], editor.time());
+}
+
+/** Keyframes at a time of the composition, without a change of the animation. */
+export function addKeyframes(layerId: string, paths: string[], time: number): void {
   doc.apply('Add keyframe', (p) =>
     eachLayer(p, [layerId], (l) => {
-      const prop = getPropForEdit(l, path);
-      if (!prop) return;
-      const v = evaluateProp(prop, lt, getPropType(l, path));
-      setKeyframe(prop, lt, v);
-      markScriptOverride(l, path);
+      for (const path of paths) {
+        const prop = getPropForEdit(l, path);
+        if (!prop) continue;
+        insertKeyframe(prop, (time - l.startTime) / (l.stretch || 1), getPropType(l, path));
+        markScriptOverride(l, path);
+      }
     }),
   );
 }
@@ -761,6 +780,17 @@ export function setKeysEasing(keys: string[], easing: Easing | string): void {
   });
 }
 
+/** Keyframes hold their value until the next one, or go there evenly when all of them hold already. */
+export function toggleHold(keys: string[]): void {
+  const comp = activeComp();
+  const holds = keys.every((key) => {
+    const { layerId, path, kfId } = parseKeyId(key);
+    const layer = comp && findLayer(comp, layerId);
+    return (layer && getProp(layer, path))?.keyframes?.find((k) => k.id === kfId)?.easing?.type === 'hold';
+  });
+  setKeysEasing(keys, { type: holds ? 'linear' : 'hold' });
+}
+
 export function easyEaseKeys(keys: string[], mode: 'both' | 'in' | 'out' = 'both'): void {
   if (!keys.length) return;
   doc.apply(mode === 'both' ? 'Easy ease' : mode === 'in' ? 'Easy ease in' : 'Easy ease out', (p) => {
@@ -781,8 +811,9 @@ export function setKeyframeValue(key: string, value: PropValue): void {
   const { layerId, path, kfId } = parseKeyId(key);
   doc.apply('Edit keyframe', (p) =>
     eachLayer(p, [layerId], (l) => {
-      const kf = getPropForEdit(l, path)?.keyframes?.find((k) => k.id === kfId);
-      if (kf) kf.value = cloneValue(value);
+      const prop = getPropForEdit(l, path);
+      const kf = prop?.keyframes?.find((k) => k.id === kfId);
+      if (prop && kf) changeKeyframe(prop, kf, value);
       markScriptOverride(l, path);
     }),
   );
@@ -809,7 +840,7 @@ export function previewKeyEdits(edits: Array<{ key: string; value?: PropValue; t
         const prop = getPropForEdit(l, path);
         const kf = prop?.keyframes?.find((k) => k.id === kfId);
         if (!prop || !kf) return;
-        if (e.value !== undefined) kf.value = cloneValue(e.value);
+        if (e.value !== undefined) changeKeyframe(prop, kf, e.value);
         if (e.time !== undefined) {
           kf.time = e.time;
           sortKfs(prop);
@@ -818,6 +849,82 @@ export function previewKeyEdits(edits: Array<{ key: string; value?: PropValue; t
       });
     }
   });
+}
+
+/* ================================================================== paths */
+
+export interface MotionPoint {
+  value: Vec2;
+  inTangent: Vec2;
+  outTangent: Vec2;
+}
+
+/** Move a keyframe of a motion path, or bend the path there. Without a label inside an open transaction. */
+export function setMotionPoint(key: string, point: MotionPoint, label?: string): void {
+  const { layerId, path, kfId } = parseKeyId(key);
+  const recipe = (p: D) =>
+    eachLayer(p, [layerId], (l) => {
+      const prop = getPropForEdit(l, path);
+      const kfs = prop?.keyframes ?? [];
+      const i = kfs.findIndex((k) => k.id === kfId);
+      if (!prop || i < 0) return;
+      changeKeyframe(prop, kfs[i], point.value);
+      // nothing comes before the first keyframe or after the last one
+      const bent = (t: Vec2, ok: boolean) => ok && (t[0] !== 0 || t[1] !== 0);
+      if (bent(point.inTangent, i > 0)) kfs[i].inTangent = [...point.inTangent];
+      else delete kfs[i].inTangent;
+      if (bent(point.outTangent, i < kfs.length - 1)) kfs[i].outTangent = [...point.outTangent];
+      else delete kfs[i].outTangent;
+      markScriptOverride(l, path);
+    });
+  if (label) doc.apply(label, recipe);
+  else doc.preview(recipe);
+}
+
+const POSITION = ['transform.position', 'transform.positionX', 'transform.positionY'];
+
+/** A change of motion paths: of the selected position keyframes, or of whole layers when there are none. */
+export function editMotionPaths(label: string, change: (position: AnimProp, ids?: Set<string>) => void): void {
+  const { layers, keys } = useEditor.getState().selection;
+  const chosen = groupKeys(keys.filter((k) => POSITION.includes(parseKeyId(k).path)));
+  doc.apply(label, (p) =>
+    eachLayer(p, chosen.size ? [...chosen.keys()] : layers, (l) => {
+      const ids = chosen.get(l.id);
+      const times = POSITION.flatMap((path) => getPropForEdit(l, path)?.keyframes?.filter((k) => ids?.get(path)?.has(k.id)).map((k) => k.time) ?? []);
+      if (l.separatePosition) {
+        setSeparatePosition(l, false);
+        POSITION.forEach((path) => markScriptOverride(l, path));
+      }
+      const { position } = l.transform;
+      if ((position.keyframes?.length ?? 0) < 2) return;
+      change(position, ids && new Set(position.keyframes!.filter((k) => times.some((t) => Math.abs(t - k.time) < 1e-4)).map((k) => k.id)));
+      markScriptOverride(l, 'transform.position');
+    }),
+  );
+}
+
+/**
+ * Add or remove vertices of a path. An animated one is changed in all keyframes that have as
+ * many as the path that is seen, so that it still turns from one into the other smoothly.
+ */
+export function changeVertices(layerId: string, path: string, seen: PathValue, label: string, change: (path: PathValue) => PathValue): void {
+  let found = false;
+  doc.apply(label, (p) =>
+    eachLayer(p, [layerId], (l) => {
+      const prop = getPropForEdit(l, path);
+      if (!prop) return;
+      const changed = (v: PropValue): PropValue => {
+        if (!isPathValue(v) || v.vertices.length !== seen.vertices.length) return v;
+        found = true;
+        return tidyPath(change(clonePath(v)));
+      };
+      for (const k of prop.keyframes ?? []) k.value = changed(k.value);
+      if (!prop.keyframes?.length) prop.value = changed(prop.value);
+      if (found) markScriptOverride(l, path);
+    }),
+  );
+  // between keyframes that differ: a keyframe of its own
+  if (!found) setProp([layerId], path, tidyPath(change(seen)), { label });
 }
 
 let keyClipboard: Array<{ path: string; time: number; value: PropValue; easing?: Easing }> = [];

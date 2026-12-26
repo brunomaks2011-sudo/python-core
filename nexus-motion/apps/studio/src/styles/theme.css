@@ -1096,6 +1096,14 @@ button.list-item {
 .viewer-overlay .handle {
   pointer-events: all;
 }
+/* a wide line that nobody sees, to press a thin one */
+.viewer-overlay .curve {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 10;
+  pointer-events: stroke;
+  cursor: copy;
+}
 /* handles of 3D objects: a thin line that is shown, and a wide one to press */
 .viewer-overlay .grip path {
   fill: none;

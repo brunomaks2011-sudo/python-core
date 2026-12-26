@@ -25,12 +25,14 @@ export * from './registry/labels';
 export * from './registry/layerTypes';
 export * from './registry/effects';
 export * from './registry/objects3d';
+export * from './registry/shapes';
 export * from './registry/fonts';
 export * from './shaders/annotations';
 
 export * from './animation/easing';
 export * from './animation/interpolate';
 export * from './animation/keyframes';
+export * from './animation/motion';
 export * from './animation/evaluator';
 export * from './animation/sound';
 

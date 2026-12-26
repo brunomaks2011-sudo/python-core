@@ -51,7 +51,9 @@ export type Easing =
   | { type: 'named'; name: string }
   | { type: 'spring'; stiffness: number; damping: number; mass: number; velocity?: number }
   | { type: 'steps'; steps: number; jump?: 'start' | 'end' }
-  | { type: 'sampled'; values: number[] };
+  | { type: 'sampled'; values: number[] }
+  /** What runs between two moments (0 to 1) of another easing, stretched to a whole one. */
+  | { type: 'part'; of: Easing; from: number; to: number };
 
 /* ------------------------------------------------------------------ keyframes & properties */
 
@@ -215,6 +217,8 @@ export interface Layer {
   groupId?: ID | null;
   blendMode: BlendMode;
   motionBlur?: boolean;
+  /** The layer turns the way it moves; its rotation is added to that. */
+  orient?: boolean;
   /** Position separated into positionX/positionY tracks. */
   separatePosition?: boolean;
   transform: Record<string, AnimProp>;

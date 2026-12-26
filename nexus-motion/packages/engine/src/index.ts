@@ -34,6 +34,5 @@ export { EFFECT_IMPLS, registerEffectImpl, type EffectFrame, type EffectImpl, ty
 export { compileUserShader, createCustomEffect, createLayerShader, shaderEffect, type ShaderEffectSpec } from './effects/custom';
 export { validateFragment, type GlslDiagnostic } from './gl/filters';
 export { simulateParticles, particleParams, type ParticleParams } from './particles/simulate';
-export { shapePath } from './layers/shape';
 export { partPose, partProgress, revealRanks, textParts, typedLines, type PartPose, type TextPart } from './layers/reveal';
 export type { EngineServices, LayerContent, ContentFrame, Rect } from './layers/types';

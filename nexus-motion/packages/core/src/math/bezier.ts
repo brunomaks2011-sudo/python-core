@@ -68,30 +68,40 @@ export function solveCubicBezierEasing(x1: number, y1: number, x2: number, y2: n
   return sampleY(t);
 }
 
+/** Where on a curve one is after which way. */
 export interface ArcLengthTable {
-  /** cumulative lengths at uniformly spaced parameter values 0..1 */
+  /** Length up to evenly spaced parameters from 0 to 1. */
   lengths: Float64Array;
+  /** How fast the point moves there, per unit of the parameter. */
+  speeds: Float64Array;
   total: number;
 }
 
-export function buildArcLengthTableN(p0: number[], p1: number[], p2: number[], p3: number[], samples = 48): ArcLengthTable {
-  const lengths = new Float64Array(samples + 1);
-  let prev = p0;
-  let total = 0;
-  for (let i = 1; i <= samples; i++) {
-    const pt = cubicPointN(p0, p1, p2, p3, i / samples);
-    let d2 = 0;
-    for (let k = 0; k < pt.length; k++) d2 += (pt[k] - prev[k]) ** 2;
-    total += Math.sqrt(d2);
-    lengths[i] = total;
-    prev = pt;
+function speedAt(p0: number[], p1: number[], p2: number[], p3: number[], t: number): number {
+  const mt = 1 - t;
+  let sum = 0;
+  for (let k = 0; k < p0.length; k++) {
+    const d = 3 * mt * mt * (p1[k] - p0[k]) + 6 * mt * t * (p2[k] - p1[k]) + 3 * t * t * (p3[k] - p2[k]);
+    sum += d * d;
   }
-  return { lengths, total };
+  return Math.sqrt(sum);
+}
+
+export function buildArcLengthTableN(p0: number[], p1: number[], p2: number[], p3: number[], samples = 32): ArcLengthTable {
+  const lengths = new Float64Array(samples + 1);
+  const speeds = new Float64Array(samples + 1);
+  speeds[0] = speedAt(p0, p1, p2, p3, 0);
+  for (let i = 1; i <= samples; i++) {
+    speeds[i] = speedAt(p0, p1, p2, p3, i / samples);
+    // Simpson's rule
+    lengths[i] = lengths[i - 1] + (speeds[i - 1] + 4 * speedAt(p0, p1, p2, p3, (i - 0.5) / samples) + speeds[i]) / (6 * samples);
+  }
+  return { lengths, speeds, total: lengths[samples] };
 }
 
 /** Map a distance fraction (0..1) along the curve to the bezier parameter t. */
 export function arcFractionToT(table: ArcLengthTable, fraction: number): number {
-  const { lengths, total } = table;
+  const { lengths, speeds, total } = table;
   const n = lengths.length - 1;
   if (total <= 1e-9) return fraction;
   const target = Math.min(1, Math.max(0, fraction)) * total;
@@ -103,9 +113,12 @@ export function arcFractionToT(table: ArcLengthTable, fraction: number): number 
     else hi = mid;
   }
   if (lo === 0) return 0;
-  const l0 = lengths[lo - 1];
-  const l1 = lengths[lo];
-  const seg = l1 - l0;
-  const f = seg > 1e-12 ? (target - l0) / seg : 0;
+  const seg = lengths[lo] - lengths[lo - 1];
+  if (seg <= 1e-12) return lo / n;
+  // between two samples the parameter follows a cubic, so that the speed has no steps
+  const u = (target - lengths[lo - 1]) / seg;
+  const slope = (speed: number) => Math.min(3, (seg * n) / Math.max(speed, 1e-12));
+  const [a, b] = [slope(speeds[lo - 1]), slope(speeds[lo])];
+  const f = u * (a + u * (3 - 2 * a - b + u * (a + b - 2)));
   return (lo - 1 + f) / n;
 }

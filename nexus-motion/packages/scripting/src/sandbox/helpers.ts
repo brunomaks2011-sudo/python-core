@@ -1,6 +1,6 @@
 /** Functions that scripts, macros and plugins all have: random numbers, math, colors, paths. */
-import { createRandom, hsl, lerpColor, listEasingNames, noise3, parseSvgPath, polygonPath, starPath, type PathValue } from '@nexus/core';
-import { coerce, ScriptError } from './values';
+import { createRandom, curvePath, hsl, isPathValue, lerpColor, listEasingNames, measurePath, noise3, parseSvgPath, polygonPath, radToDeg, roundTo, starPath, type PathValue } from '@nexus/core';
+import { coerce, describe, ScriptError } from './values';
 
 export function pointsPath(points: unknown[], closed: boolean): PathValue {
   const vertices = points.map((pt, i) => {
@@ -45,6 +45,15 @@ export function createHelpers(seedKey: number | string): { helpers: Record<strin
     rgb: (r: number, g: number, bb: number, a = 1) => coerce('color', [r, g, bb, a], 'rgb()'),
     mixColor: (a: string, c: string, t: number) => lerpColor(String(a), String(c), Number(t)),
     path: (points: unknown[], closed = true) => pointsPath(points, closed),
+    curve: (points: unknown[], closed = false) => curvePath(pointsPath(points, closed).vertices.map((v) => v.p), closed),
+    pointOn: (on: unknown, fraction = 0) => {
+      const shape = on as { outline?: () => PathValue } | null | undefined;
+      const path = typeof shape?.outline === 'function' ? shape.outline() : on;
+      if (!isPathValue(path)) throw new ScriptError(`pointOn(path, fraction): expected a path or a shape, got ${describe(path)}`);
+      const m = measurePath(path);
+      const { point, angle } = m.at(Number(fraction) * m.length);
+      return { x: roundTo(point[0], 1000), y: roundTo(point[1], 1000), rotation: roundTo(radToDeg(angle), 1000) };
+    },
     svgPath: (d: string) => parseSvgPath(String(d))[0] ?? null,
     polygon: (sides: number, radius: number) => polygonPath(sides, radius),
     starShape: (points: number, outer: number, inner: number) => starPath(points, outer, inner),

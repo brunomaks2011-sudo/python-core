@@ -95,12 +95,12 @@ export class ExpressionService {
     this.timeoutMs = opts.timeoutMs ?? 4000;
     this.maxBatch = opts.maxBatch ?? 48;
     this.cacheSize = opts.cacheSize ?? 6000;
-    const resolver = ((compId: string, layerId: string, path: string, t: number) => {
+    const resolver = ((compId: string, layerId: string, path: string, t: number, aside?: boolean) => {
       if (!this.compsWithExpr.has(compId)) return undefined;
       const entry = this.cache.get(frameKey(compId, t));
-      if (entry) this.shown.set(compId, entry);
-      else this.enqueue(compId, t);
-      return this.shown.get(compId)?.[exprKey(layerId, path)];
+      if (!entry) this.enqueue(compId, t);
+      else if (!aside) this.shown.set(compId, entry);
+      return (entry ?? this.shown.get(compId))?.[exprKey(layerId, path)];
     }) as AsyncExpressionResolver;
     resolver.flush = () => this.flush();
     resolver.pending = () => this.queue.size > 0 || this.inflight !== null;

@@ -5,12 +5,14 @@
  * same way.
  */
 import { cloneValue, valuesEqual } from '../animation/interpolate';
-import { evaluateProp } from '../animation/keyframes';
-import { parseEasing } from '../animation/easing';
+import { evaluateProp, findSegment } from '../animation/keyframes';
+import { calmEasing, divisionOf, easingFunction, parseEasing, partOfEasing } from '../animation/easing';
+import { buildArcLengthTableN } from '../math/bezier';
+import { roundHandles, splitSpatial } from '../math/path';
 import { uid } from '../model/ids';
 import { getPropForEdit, getPropType, findLayer } from '../model/query';
 import { parseShaderParams } from '../shaders/annotations';
-import type { AnimProp, Composition, Easing, Keyframe, Layer, PropValue } from '../model/types';
+import type { AnimProp, Composition, Easing, Keyframe, Layer, PropValue, ValueType } from '../model/types';
 
 const EPS = 1e-6;
 
@@ -21,28 +23,79 @@ export function sortKfs(prop: AnimProp): void {
 }
 
 export function findKeyframeAt(prop: AnimProp, time: number, tolerance = 1e-4): Keyframe | undefined {
-  return prop.keyframes?.find((k) => Math.abs(k.time - time) <= tolerance);
+  const kfs = prop.keyframes ?? [];
+  const last = kfs[findSegment(kfs, time + tolerance)];
+  return last && last.time >= time - tolerance ? last : undefined;
+}
+
+const tidy = (v: number[]) => v.map((x) => Math.round(x * 1000) / 1000 + 0);
+const bends = (t: number[] | undefined) => !!t?.some((v) => Math.abs(v) > 1e-9);
+
+/** Put a keyframe between two others, at a moment of the way (0 to 1). Both parts keep their curve and their pace. */
+function divide(a: Keyframe, kf: Keyframe, b: Keyframe, u: number): void {
+  const { easing } = a;
+  if (Array.isArray(a.value) && (bends(a.outTangent) || bends(b.inTangent))) {
+    const { before, after } = splitSpatial(a.value as number[], a.outTangent ?? [], b.inTangent ?? [], b.value as number[], easingFunction(easing)(u));
+    const bend = (k: Keyframe, side: 'inTangent' | 'outTangent', v: number[]) => {
+      if (bends(tidy(v))) k[side] = tidy(v);
+      else delete k[side];
+    };
+    bend(a, 'outTangent', before.o);
+    bend(kf, 'inTangent', before.i);
+    bend(kf, 'outTangent', after.o);
+    bend(b, 'inTangent', after.i);
+  }
+  if (!easing) return;
+  a.easing = partOfEasing(easing, 0, u);
+  kf.easing = partOfEasing(easing, u, 1);
+}
+
+function addKeyframe(prop: AnimProp, time: number, value: (time: number) => PropValue): Keyframe {
+  const kfs = (prop.keyframes ??= []);
+  const kf: Keyframe = { id: uid('kf'), time, value: 0 };
+  const i = findSegment(kfs, time);
+  const [a, b] = [kfs[i], kfs[i + 1]];
+  const u = a && b ? divisionOf(a.easing, (time - a.time) / (b.time - a.time)) : 0;
+  kf.value = cloneValue(value(u ? a.time + u * (b.time - a.time) : time));
+  if (u) divide(a, kf, b, u);
+  // what is added at the end goes on like the last segment
+  else if (a?.easing) kf.easing = JSON.parse(JSON.stringify(a.easing));
+  kfs.splice(i + 1, 0, kf);
+  return kfs[i + 1];
+}
+
+/** Add a keyframe where the property is at that time. The animation stays as it is. */
+export function insertKeyframe(prop: AnimProp, time: number, type: ValueType): Keyframe {
+  const short = (v: PropValue) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : Array.isArray(v) ? v.map((n) => Math.round(n * 1e4) / 1e4) : v) as PropValue;
+  return findKeyframeAt(prop, time) ?? addKeyframe(prop, time, (t) => short(evaluateProp(prop, t, type)));
+}
+
+/** Give a keyframe of a property another value. */
+export function changeKeyframe(prop: AnimProp, kf: Keyframe, value: PropValue): void {
+  kf.value = cloneValue(value);
+  const before = prop.keyframes?.[prop.keyframes.indexOf(kf) - 1];
+  for (const k of [before, kf]) if (k?.easing) k.easing = calmEasing(k.easing);
 }
 
 /** Insert or replace a keyframe at `time`. Returns the keyframe. */
 export function setKeyframe(prop: AnimProp, time: number, value: PropValue, easing?: Easing | string): Keyframe {
-  prop.keyframes ??= [];
-  const existing = findKeyframeAt(prop, time);
-  if (existing) {
-    existing.value = cloneValue(value);
-    if (easing !== undefined) existing.easing = typeof easing === 'string' ? parseEasing(easing) : easing;
-    return existing;
-  }
-  // inherit easing from the segment we split so curves don't change abruptly
-  const kf: Keyframe = { id: uid('kf'), time, value: cloneValue(value) };
+  const kf = findKeyframeAt(prop, time) ?? addKeyframe(prop, time, () => value);
+  changeKeyframe(prop, kf, value);
   if (easing !== undefined) kf.easing = typeof easing === 'string' ? parseEasing(easing) : easing;
-  else {
-    const prev = [...prop.keyframes].reverse().find((k) => k.time < time);
-    if (prev?.easing) kf.easing = JSON.parse(JSON.stringify(prev.easing));
-  }
-  prop.keyframes.push(kf);
-  sortKfs(prop);
   return kf;
+}
+
+/** Put a row of keyframes in the place of those that a property has in the same span of time. */
+export function replaceKeyframes(prop: AnimProp, row: Keyframe[]): void {
+  if (!row.length) return;
+  const [first, last] = [row[0], row[row.length - 1]];
+  const [before, after] = [findKeyframeAt(prop, first.time, EPS), findKeyframeAt(prop, last.time, EPS)];
+  // the curves that lead to it and on from it stay
+  if (before?.inTangent && !first.inTangent) first.inTangent = before.inTangent;
+  if (after?.outTangent && !last.outTangent) last.outTangent = after.outTangent;
+  if (after?.easing && !last.easing) last.easing = after.easing;
+  prop.keyframes = [...(prop.keyframes ?? []).filter((k) => k.time < first.time - EPS || k.time > last.time + EPS), ...row];
+  sortKfs(prop);
 }
 
 export function removeKeyframe(prop: AnimProp, id: string): void {
@@ -121,29 +174,62 @@ export function easyEase(prop: AnimProp, ids: Set<string>, mode: 'both' | 'in' |
   });
 }
 
-/** Catmull-Rom spatial tangents for a vec2/vec3 keyframe track (smooth motion path). */
-export function smoothSpatialTangents(prop: AnimProp, tension = 0.5): void {
+/* ---------------------------------------------------------------- motion paths */
+
+/** Lead a motion path through its keyframes in round curves; with `ids` only through these. */
+export function smoothMotionPath(prop: AnimProp, ids?: ReadonlySet<string>): void {
   const kfs = prop.keyframes ?? [];
   if (kfs.length < 2 || !Array.isArray(kfs[0].value)) return;
-  const v = (k: Keyframe) => k.value as number[];
-  for (let i = 0; i < kfs.length; i++) {
-    const prev = kfs[Math.max(0, i - 1)];
-    const next = kfs[Math.min(kfs.length - 1, i + 1)];
-    const cur = v(kfs[i]);
-    const dir = v(next).map((n, d) => (n - v(prev)[d]) * tension);
-    const lenPrev = i > 0 ? Math.hypot(...cur.map((c, d) => c - v(prev)[d])) : 0;
-    const lenNext = i < kfs.length - 1 ? Math.hypot(...cur.map((c, d) => v(next)[d] - c)) : 0;
-    const total = lenPrev + lenNext || 1;
-    kfs[i].inTangent = i > 0 ? dir.map((x) => (-x * lenPrev) / total) : undefined;
-    kfs[i].outTangent = i < kfs.length - 1 ? dir.map((x) => (x * lenNext) / total) : undefined;
-  }
+  const points = kfs.map((k) => k.value as number[]);
+  const last = kfs.length - 1;
+  // what ends where it began is round there too
+  const loops = last > 2 && Math.hypot(...points[0].map((v, k) => v - points[last][k])) < 0.01;
+  const handles = roundHandles(loops ? points.slice(0, last) : points, loops);
+  kfs.forEach((k, i) => {
+    if (ids && !ids.has(k.id)) return;
+    const { i: before, o: after } = handles[i % handles.length];
+    if (i > 0) k.inTangent = tidy(before);
+    if (i < last) k.outTangent = tidy(after);
+  });
 }
 
-export function clearSpatialTangents(prop: AnimProp): void {
+/** Go straight from keyframe to keyframe; with `ids` only these become corners. */
+export function straightenMotionPath(prop: AnimProp, ids?: ReadonlySet<string>): void {
   for (const k of prop.keyframes ?? []) {
+    if (ids && !ids.has(k.id)) continue;
     delete k.inTangent;
     delete k.outTangent;
   }
+}
+
+/**
+ * Move the keyframes in time so that the speed is the same all along the way. The first and
+ * the last one stay when they are; with `ids` those of the ones that are given.
+ */
+export function evenMotionSpeed(prop: AnimProp, ids?: ReadonlySet<string>): void {
+  const kfs = prop.keyframes ?? [];
+  const chosen = kfs.map((_, i) => i).filter((i) => !ids || ids.has(kfs[i].id));
+  const [from, to] = [chosen[0], chosen[chosen.length - 1]];
+  if (chosen.length < 2 || !Array.isArray(kfs[0].value)) return;
+  const ways = kfs.slice(from, to).map((a, i) => {
+    const [b, p, q] = [kfs[from + i + 1], a.value as number[], kfs[from + i + 1].value as number[]];
+    const curved = bends(a.outTangent) || bends(b.inTangent);
+    return curved ? buildArcLengthTableN(p, p.map((v, k) => v + (a.outTangent?.[k] ?? 0)), q.map((v, k) => v + (b.inTangent?.[k] ?? 0)), q).total : Math.hypot(...p.map((v, k) => q[k] - v));
+  });
+  const whole = ways.reduce((sum, w) => sum + w, 0);
+  if (whole < 1e-6) return;
+  const [start, end] = [kfs[from].time, kfs[to].time];
+  let way = 0;
+  const gone = new Set<string>();
+  ways.forEach((w, i) => {
+    kfs[from + i].easing = { type: 'linear' };
+    way += w;
+    if (i === ways.length - 1) return;
+    // no time passes where nothing moves
+    if (w < 1e-6 || whole - way < 1e-6) gone.add(kfs[from + i + 1].id);
+    kfs[from + i + 1].time = start + ((end - start) * way) / whole;
+  });
+  if (gone.size) prop.keyframes = kfs.filter((k) => !gone.has(k.id));
 }
 
 /* ---------------------------------------------------------------- layers */

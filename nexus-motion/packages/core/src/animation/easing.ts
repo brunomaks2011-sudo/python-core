@@ -4,7 +4,8 @@
  *
  * Every easing maps normalized segment time u ∈ [0,1] to progress (may overshoot).
  */
-import { solveCubicBezierEasing } from '../math/bezier';
+import { cubicDerivative, cubicPoint, solveCubicBezierEasing } from '../math/bezier';
+import { clamp01, type Vec2 } from '../math/vec';
 import type { Easing } from '../model/types';
 
 export type EasingFn = (t: number) => number;
@@ -206,9 +207,9 @@ export function registerEasing(name: string, values: number[]): () => void {
 export const EASING_SAMPLES = 65;
 
 /** The curve of an easing function. */
-export function sampleEasing(fn: EasingFn): number[] {
-  return Array.from({ length: EASING_SAMPLES }, (_, i) => {
-    const t = i / (EASING_SAMPLES - 1);
+export function sampleEasing(fn: EasingFn, samples = EASING_SAMPLES): number[] {
+  return Array.from({ length: samples }, (_, i) => {
+    const t = i / (samples - 1);
     const v = Number(fn(t));
     return Number.isFinite(v) ? Math.round(v * 1e5) / 1e5 : t;
   });
@@ -299,6 +300,7 @@ export function springEasing(stiffness: number, damping: number, mass: number, v
 /* ------------------------------------------------------------------ evaluation */
 
 const sampledCache = new WeakMap<number[], EasingFn>();
+const partCache = new WeakMap<Easing, EasingFn>();
 
 export function easingFunction(e: Easing | undefined): EasingFn {
   if (!e) return BASE.linear;
@@ -334,6 +336,16 @@ export function easingFunction(e: Easing | undefined): EasingFn {
       }
       return fn;
     }
+    case 'part': {
+      let fn = partCache.get(e);
+      if (!fn) {
+        const whole = easingFunction(e.of);
+        const [a, b] = [whole(e.from), whole(e.to)];
+        fn = Math.abs(b - a) < 1e-9 ? BASE.linear : (t) => (whole(e.from + (e.to - e.from) * t) - a) / (b - a);
+        partCache.set(e, fn);
+      }
+      return fn;
+    }
     default:
       return BASE.linear;
   }
@@ -341,6 +353,94 @@ export function easingFunction(e: Easing | undefined): EasingFn {
 
 export function evaluateEasing(e: Easing | undefined, t: number): number {
   return easingFunction(e)(t);
+}
+
+const tidy = (v: number) => Math.round(v * 1e6) / 1e6 + 0;
+
+/** The part of a bezier easing between two moments. Mostly it is one again, with its handles within its time. */
+function partOfBezier([x1, y1, x2, y2]: [number, number, number, number], from: number, to: number): Easing | null {
+  const curve = [[0, 0], [x1, y1], [x2, y2], [1, 1]] as const;
+  const [at, slope] = [cubicPoint, cubicDerivative].map((fn) => (t: number) => fn(...(curve as unknown as [Vec2, Vec2, Vec2, Vec2]), t));
+  const when = (time: number) => {
+    let [lo, hi] = [0, 1];
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (at(mid)[0] < time) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  const [a, b] = [from <= 0 ? 0 : when(from), to >= 1 ? 1 : when(to)];
+  const [p, q, dp, dq] = [at(a), at(b), slope(a), slope(b)];
+  const [w, h, k] = [q[0] - p[0], q[1] - p[1], (b - a) / 3];
+  if (w < 1e-9 || Math.abs(h) < 1e-9) return null;
+  const [x1b, x2b] = [tidy((dp[0] * k) / w), tidy(1 - (dq[0] * k) / w)];
+  if (x1b > 1 || x2b < 0) return null;
+  return { type: 'bezier', x1: x1b, y1: tidy((dp[1] * k) / h), x2: x2b, y2: tidy(1 - (dq[1] * k) / h) };
+}
+
+/** The cubic that is closest to a curve from 0 to 1. With its handles at a third and two thirds of the time a bezier is one. */
+export function closestCubic(fn: EasingFn): Easing {
+  let [aa, ab, bb, ay, by] = [0, 0, 0, 0, 0];
+  for (let t = 1 / 64; t < 1; t += 1 / 64) {
+    const [a, b, y] = [3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, fn(t) - t ** 3];
+    [aa, ab, bb, ay, by] = [aa + a * a, ab + a * b, bb + b * b, ay + a * y, by + b * y];
+  }
+  const det = aa * bb - ab * ab;
+  return { type: 'bezier', x1: 1 / 3, y1: tidy((ay * bb - by * ab) / det), x2: 2 / 3, y2: tidy((by * aa - ay * ab) / det) };
+}
+
+/** The part of an easing between two moments (0..1), stretched to a whole one. A bezier whenever one runs the same way. */
+export function partOfEasing(easing: Easing | undefined, from: number, to: number): Easing {
+  if (!easing || easing.type === 'linear') return { type: 'linear' };
+  if (easing.type === 'hold' || (from <= 0 && to >= 1)) return easing;
+  const exact = easing.type === 'bezier' || (easing.type === 'named' && BEZIER_PRESETS[ALIASES[easing.name] ?? easing.name]);
+  const split = exact && partOfBezier(easingToBezier(easing)!, from, to);
+  if (split) return split;
+  // a part of a part is one of the whole
+  const [of, start, span] = easing.type === 'part' ? [easing.of, easing.from, easing.to - easing.from] : [easing, 0, 1];
+  const moment = (t: number) => Math.round((start + span * clamp01(t)) * 1e9) / 1e9;
+  const part: Easing = { type: 'part', of: JSON.parse(JSON.stringify(of)) as Easing, from: moment(from), to: moment(to) };
+  const fn = easingFunction(part);
+  const cubic = closestCubic(fn);
+  const other = easingFunction(cubic);
+  for (let t = 0.5 / 128; t < 1; t += 1 / 128) if (Math.abs(other(t) - fn(t)) > 5e-4) return part;
+  return cubic;
+}
+
+/** How far an easing goes from where it is at a moment until another one, compared to the way it has made then. */
+function reach(fn: EasingFn, from: number, to: number): number {
+  const start = fn(from);
+  let most = 0;
+  for (let i = 1; i <= 256; i++) most = Math.max(most, Math.abs(fn(from + ((to - from) * i) / 256) - start));
+  return most < 1e-9 ? 0 : most / Math.abs(fn(to) - start);
+}
+
+/**
+ * The moment at which an easing is divided so that both parts have a way to go. That is the
+ * one that is asked for, or one next to it when a swinging easing is back at an end just there.
+ */
+export function divisionOf(easing: Easing | undefined, at: number): number {
+  const fn = easingFunction(easing);
+  for (let d = 0; d < 2e-3; d += 1e-4) for (const u of d ? [at + d, at - d] : [at]) if (u > 0 && u < 1 && reach(fn, 0, u) < 1e3 && reach(fn, u, 1) < 1e3) return u;
+  return at;
+}
+
+/** How far an easing may go beyond its ends where a value was changed. */
+const FAR = 2;
+
+/**
+ * The part of a swinging easing that comes back to nearly where it began goes far beyond its
+ * two ends, compared to the way between them. That is right as long as these are where they
+ * were. After one of them has moved, an easing of the same kind that stays near takes its place.
+ */
+export function calmEasing(easing: Easing | undefined): Easing | undefined {
+  if (easing?.type === 'bezier') {
+    const near = (y: number) => Math.min(1 + FAR, Math.max(-FAR, y));
+    return near(easing.y1) === easing.y1 && near(easing.y2) === easing.y2 ? easing : { ...easing, y1: near(easing.y1), y2: near(easing.y2) };
+  }
+  if (easing?.type !== 'part') return easing;
+  return reach(easingFunction(easing), 0, 1) > 1 + FAR ? easing.of : easing;
 }
 
 /**
@@ -366,6 +466,8 @@ export function parseEasing(input: unknown): Easing {
   const s = String(input).trim();
   if (s === 'linear') return { type: 'linear' };
   if (s === 'hold' || s === 'step' || s === 'none') return { type: 'hold' };
+  const part = s.match(/^part\s*\((.+),\s*([-+\d.e]+)\s*,\s*([-+\d.e]+)\s*\)$/i);
+  if (part) return partOfEasing(parseEasing(part[1]), clamp01(Number(part[2]) || 0), clamp01(Number(part[3]) || 0));
   const fn = s.match(/^([a-zA-Z-]+)\s*\(([^)]*)\)$/);
   if (fn) {
     const name = fn[1].toLowerCase();
@@ -413,6 +515,8 @@ export function easingLabel(e: Easing | undefined): string {
       return `steps(${e.steps})`;
     case 'sampled':
       return 'custom';
+    case 'part':
+      return `part of ${easingLabel(e.of)}`;
     default:
       return 'linear';
   }
@@ -425,6 +529,10 @@ export function easingToString(e: Easing | undefined): string | null {
   switch (e.type) {
     case 'sampled':
       return null;
+    case 'part': {
+      const of = easingToString(e.of);
+      return of && `part(${of}, ${e.from}, ${e.to})`;
+    }
     case 'bezier': {
       for (const [name, b] of Object.entries(BEZIER_PRESETS)) {
         if (Math.abs(b[0] - e.x1) < 1e-6 && Math.abs(b[1] - e.y1) < 1e-6 && Math.abs(b[2] - e.x2) < 1e-6 && Math.abs(b[3] - e.y2) < 1e-6) return name;

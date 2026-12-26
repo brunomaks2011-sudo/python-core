@@ -40,6 +40,12 @@ describe('typings of the code editor', () => {
           const holder = s.object("group");
           s.object("sphere", { parent: holder, position: 0 }).animate({ position: [1, 2, 3], duration: 1 });
           timeline().to(g, { x: 100 }).with([s, g], { opacity: 1 });
+          const road = scene.create("circle", { ...pointOn(curve(corners), 0.5), radius: 90, orient: true });
+          animate(g, { along: road, orient: true, duration: 2 });
+          animate(g, { along: { points: corners, closed: true, from: 0.5, to: 1.5 } });
+          animate([g, s], { along: "M0 0 L 10 10", stagger: 0.2 });
+          animate(g, { along: corners });
+          animate(g, { along: { path: road.outline(2), relative: true } });
         `,
         'short.js': `
           const c = scene.create("circle", { x: 200, y: 300, radius: 80, color: "#00FFFF" });
@@ -82,6 +88,9 @@ describe('typings of the code editor', () => {
       'thisComp.layer(index - 1).position.valueAtTime(time - 0.1)',
       'scale.map((v) => clamp(v * 2, 0, 3))',
       'if (numKeys === 0) return value;\nkey(1).time',
+      'const road = thisComp.layer("Road");\nadd(road.pointAlong(time / 4), [0, road.angleAlong(0.5)])',
+      'const p = thisComp.layer("Road").props.path;\ncreatePath(p.points().map(([x, y]) => [x, y + 10]), p.inTangents(), p.outTangents(), p.isClosed())',
+      'curve([[0, 0], mask(1).maskPath.pointOnPath(0.5), mask(1).maskPath.normalOnPath(0.5, 2)], true)',
     ];
     expect(check(expressionTypings(), Object.fromEntries(expressions.map((code, i) => [`${i}.js`, code])))).toEqual([]);
     expect(check(declarativeTypings(), { 'd.js': 'composition({ name: "Main", width: 100, height: 100, layers: [] });' })).toEqual([]);

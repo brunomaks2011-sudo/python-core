@@ -157,7 +157,7 @@ describe('examples in the documentation', () => {
       const comp = project.compositions[0];
       const box = createLayer('shape', comp, { name: 'Box' });
       const other = createLayer('null', comp, { name: 'Controller' });
-      comp.layers.push(box, other, createLayer('audio', comp, { name: 'Music', source: { assetId: project.assets[0].id } }));
+      comp.layers.push(box, other, createLayer('shape', comp, { name: 'Road', props: { shape: 'star' } }), createLayer('audio', comp, { name: 'Music', source: { assetId: project.assets[0].id } }));
       const path = l.name.startsWith('Listing') ? 'transform.position' : l.name;
       const layer = path.startsWith('props.text') ? createLayer('text', comp, { name: 'Text' }) : box;
       if (layer !== box) comp.layers.push(layer);

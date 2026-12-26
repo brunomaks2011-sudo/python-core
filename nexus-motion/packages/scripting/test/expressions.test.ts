@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEffect, createLayer, createMask, createObject3D, createProject, getProp, isAnimatableDescriptor, listLayerProps, propReference, setKeyframe, type Layer, type Project } from '@nexus/core';
+import { createEffect, createLayer, createMask, createObject3D, createProject, getProp, isAnimatableDescriptor, listLayerProps, propReference, setKeyframe, type Layer, type PathValue, type Project } from '@nexus/core';
 import { checkExpression, ExpressionEngine, exprKey } from '../src/sandbox/expressions';
 
 function setup(build: (p: Project, add: (l: Layer) => Layer) => void) {
@@ -188,6 +188,61 @@ describe('expression engine', () => {
     expect(r.errors).toEqual({});
     expect(r.values[exprKey(l.id, 'transform.rotation')]).toBe(45);
     expect(r.values[exprKey(l.id, 'transform.opacity')]).toBe(0.25);
+  });
+
+  it('follows and makes paths', () => {
+    let road!: Layer;
+    let car!: Layer;
+    let trail!: Layer;
+    const { comp, engine } = setup((p, add) => {
+      const c = p.compositions[0];
+      road = add(createLayer('shape', c, { name: 'Road', transform: { position: [500, 400], rotation: 90 }, props: { shape: 'path' } }));
+      road.props.path.value = { closed: false, vertices: [[-100, 0], [100, 0], [100, 200]].map(([x, y]) => ({ p: [x, y], i: [0, 0], o: [0, 0] })) } as PathValue;
+      car = add(createLayer('shape', c, { name: 'Car', props: { shape: 'circle' } }));
+      car.transform.position.expression = 'thisComp.layer("Road").pointAlong(time / 4)';
+      car.transform.rotation.expression = 'thisComp.layer("Road").angleAlong(time / 4)';
+      car.transform.scale.expression = 'thisComp.layer("Road").props.path.normalOnPath(0.25)';
+      car.transform.anchor.expression = 'thisComp.layer("Road").props.path.pointOnPath(0.75)';
+      trail = add(createLayer('shape', c, { name: 'Trail', props: { shape: 'path' } }));
+      trail.props.path.expression = `const p = thisComp.layer("Road").props.path;
+createPath(p.points().slice(0, 2), p.inTangents(), [[0, 9]], p.isClosed())`;
+      trail.masks.push(createMask());
+      trail.masks[0].path.expression = 'curve([[0, 0], [100, time * 50], [200, 0]])';
+    });
+    const near = (id: string, path: string, wanted: number[], r = engine.evaluateComp(comp.id, 1)) => {
+      expect(r.errors).toEqual({});
+      (r.values[exprKey(id, path)] as number[]).forEach((v, k) => expect(v).toBeCloseTo(wanted[k], 6));
+    };
+    // the road is turned to the right, so it goes down and then to the left
+    near(car.id, 'transform.position', [500, 400]);
+    expect(engine.evaluateComp(comp.id, 1).values[exprKey(car.id, 'transform.rotation')]).toBeCloseTo(90, 6);
+    near(car.id, 'transform.position', [400, 500], engine.evaluateComp(comp.id, 3));
+    near(car.id, 'transform.scale', [0, -1]);
+    near(car.id, 'transform.anchor', [100, 100]);
+    const { values } = engine.evaluateComp(comp.id, 1);
+    expect(values[exprKey(trail.id, 'props.path')]).toEqual({ closed: false, vertices: [{ p: [-100, 0], i: [0, 0], o: [0, 9] }, { p: [100, 0], i: [0, 0], o: [0, 0] }] });
+    expect((values[exprKey(trail.id, `masks.${trail.masks[0].id}.path`)] as PathValue).vertices.map((v) => v.p)).toEqual([[0, 0], [100, 50], [200, 0]]);
+
+    // what turns the way it moves looks at other moments as well
+    car.orient = true;
+    for (const key of ['rotation', 'scale', 'anchor']) car.transform[key].expression = undefined;
+    trail.transform.position.expression = 'thisComp.layer("Car").toComp([10, 0])';
+    engine.setProject({ ...engine['project']! });
+    near(trail.id, 'transform.position', [500, 410]);
+    car.transform.position.expression = 'add(thisLayer.toComp([0, 0]), [time, 0])';
+    engine.setProject({ ...engine['project']! });
+    const own = engine.evaluateComp(comp.id, 1);
+    expect(own.errors[exprKey(car.id, 'transform.position')]).toMatch(/Circular|nested/);
+
+    trail.props.path.expression = 'createPath("a")';
+    trail.masks[0].path.expression = '[1, 2]';
+    comp.layers.push(createLayer('text', comp, { name: 'Words' }));
+    trail.transform.position.expression = 'thisComp.layer("Words").pointAlong(0)';
+    engine.setProject({ ...engine['project']! });
+    const { errors } = engine.evaluateComp(comp.id, 1);
+    expect(errors[exprKey(trail.id, 'props.path')]).toMatch(/list of points/);
+    expect(errors[exprKey(trail.id, `masks.${trail.masks[0].id}.path`)]).toMatch(/must be a path/);
+    expect(errors[exprKey(trail.id, 'transform.position')]).toMatch(/"Words" is no shape/);
   });
 
   it('finds every property under the name that the app gives it', () => {

@@ -62,6 +62,7 @@ describe('composition as code', () => {
     shape.masks.push(createMask({ name: 'M', feather: 4 }));
     shape.matte = { layerId: title.id, mode: 'luma' };
     shape.blendMode = 'screen';
+    shape.orient = true;
     shape.script = { scriptId: 's1', key: 'blob', overrides: ['props.fill'] };
     const scene = createLayer('scene3d', c, { name: '3D' });
     scene.objects = [createObject3D('torusKnot', { color: '#ff00aa' }, 'Knot')];

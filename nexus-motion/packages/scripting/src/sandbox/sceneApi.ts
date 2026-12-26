@@ -13,10 +13,12 @@ import {
   BLEND_MODES,
   canParent,
   canParentObject,
+  CompositionEvaluator,
   createEffect,
   createLayer,
   createMask,
   createObject3D,
+  curvePath,
   ellipsePath,
   evaluateProp,
   formatColor,
@@ -25,20 +27,27 @@ import {
   gradientColor,
   getPropForEdit,
   getPropType,
+  insertKeyframe,
   isBlendMode,
   isPathValue,
   layerPropDescriptors,
+  Mat,
+  measurePath,
   object3DDescriptors,
   OBJECT3D_KINDS,
   MAX_GRADIENT_COLORS,
   parseColor,
   parseEasing,
   parseSvgPath,
+  pathKeyframes,
+  projectPath,
   rectPath,
   reparentLayers,
+  replaceKeyframes,
   setGroupPivot,
   setKeyframe,
   setSeparatePosition,
+  shapePath,
   TRANSFORM_PROPS,
   translatePath,
   effectRegistry,
@@ -46,7 +55,9 @@ import {
   type Asset,
   type Composition,
   type GeneratorDescriptor,
+  type Easing,
   type Effect,
+  type Keyframe,
   type Layer,
   type LayerType,
   type Marker,
@@ -60,6 +71,7 @@ import {
   type Sound,
   type PropertyDescriptor,
   type ValueType,
+  type Vec2,
 } from '@nexus/core';
 import { controlValues, describeControls, valueInForce } from '../controls';
 import { createHelpers, pointsPath } from './helpers';
@@ -139,7 +151,7 @@ export const TYPE_ALIASES: Record<string, LayerType> = {
   camera: 'camera',
 };
 
-const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold']);
+const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold', 'along', 'orient']);
 const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
 /** Other names for properties; which of them a layer has depends on its type (see find()). */
 const SHORT_NAMES = ['z', 'anchorX', 'anchorY', 'scaleX', 'scaleY', 'color', 'strokeColor', 'radius', 'width', 'height', 'size', 'sides'];
@@ -158,6 +170,7 @@ interface Target {
 }
 
 const isHandle = (v: unknown): v is LayerHandle => v instanceof LayerHandle;
+
 
 /** A layer with separate X and Y has no position of its own: what is asked of it goes to both. */
 export const isApart = (h: LayerHandle, prop: string): boolean => prop === 'position' && !!h.layer.separatePosition;
@@ -310,6 +323,11 @@ export class LayerHandle {
   parent(target: LayerHandle | string | null): this {
     this.b.attach(this, target, this.layer.inPoint);
     return this;
+  }
+
+  /** The outline of a shape in composition coordinates. */
+  outline(time: number = this.layer.inPoint): PathValue {
+    return this.b.outlineOf(this, Number(time), 'outline()');
   }
 
   /** Add a 3D object to a 3D scene layer. */
@@ -622,11 +640,15 @@ export class SceneBuilder {
     layer.transform.position = { value: [props.x === undefined ? at[0] : cur[0], props.y === undefined ? at[1] : cur[1]] };
   }
 
+  /** The composition with the layers of this script, as they are now, and those that others made. */
+  private withAll(layer: Layer): Composition {
+    return { ...this.comp, layers: [...new Set([...this.handles.map((x) => x.layer), ...this.comp.layers, layer])] };
+  }
+
   /** Parent a layer that already has its place: the place stays, x and y become relative to the parent. */
   attach(h: LayerHandle, target: LayerHandle | string | null, time: number): void {
     const parent = target === null ? null : this.resolveLayer(target, 'parent');
-    const layers = new Set([...this.handles.map((x) => x.layer), ...this.comp.layers, h.layer]);
-    const comp: Composition = { ...this.comp, layers: [...layers] };
+    const comp = this.withAll(h.layer);
     if (parent && !canParent(comp, h.id, parent.id)) throw new ScriptError(`${h.name} cannot follow ${parent.name}, because ${parent.name === h.name ? 'a layer cannot follow itself' : `${parent.name} already follows ${h.name}`}`);
     reparentLayers(comp, h.layer, { parentId: parent?.id ?? null }, Math.max(0, time));
   }
@@ -967,6 +989,9 @@ export class SceneBuilder {
       case 'motionBlur':
         layer.motionBlur = !!v;
         break;
+      case 'orient':
+        layer.orient = !!v;
+        break;
       case 'visible':
         layer.visible = !!v;
         break;
@@ -1205,9 +1230,14 @@ export class SceneBuilder {
     const yoyo = !!opts.yoyo;
     const keysToAnimate = Object.keys(opts).filter((k) => !ANIM_KEYS.has(k));
     for (const k of Object.keys(from)) if (!keysToAnimate.includes(k)) keysToAnimate.push(k);
-    if (!keysToAnimate.length) this.warn('animate(): nothing to animate — pass target values such as { x: 900, opacity: 1 }');
+    const along = opts.along !== undefined && opts.along !== null;
+    if (!keysToAnimate.length && !along) this.warn('animate(): nothing to animate — pass target values such as { x: 900, opacity: 1 }');
 
     const owner = target instanceof LayerHandle ? target : target.owner;
+    if (opts.orient !== undefined || along) {
+      if (!(target instanceof LayerHandle)) throw new ScriptError(`animate(): ${along ? 'along' : 'orient'} is for layers, not for ${target instanceof EffectHandle ? 'effects' : '3D objects'}`);
+      if (opts.orient !== undefined) target.layer.orient = !!opts.orient;
+    }
     // one-dimensional position animation uses separated X/Y tracks so x and y can be timed independently
     if (target instanceof LayerHandle) {
       const hasX = keysToAnimate.includes('x');
@@ -1215,6 +1245,11 @@ export class SceneBuilder {
       if (hasX !== hasY && !target.layer.separatePosition) this.ensureSeparate(target);
     }
     let end = t1;
+    if (along) {
+      const both = keysToAnimate.find((k) => k === 'x' || k === 'y' || k === 'position');
+      if (both) throw new ScriptError(`animate(): along moves the layer already. Leave out ${both}`);
+      end = Math.max(end, this.follow(owner, opts.along, t0, t1, easing, repeat, yoyo));
+    }
     for (const k of keysToAnimate) {
       const t = target instanceof LayerHandle ? this.target(target, k) : target instanceof EffectHandle ? this.effectTarget(target, k) : this.objectTarget(target, k);
       if (target instanceof LayerHandle && k === 'position' && target.layer.separatePosition) {
@@ -1230,6 +1265,93 @@ export class SceneBuilder {
     return { start: t0, end };
   }
 
+  /** What `along` says, in the space in which the position of the layer is given. */
+  private pathOf(h: LayerHandle, spec: unknown, time: number): { path: PathValue; from: number; to: number } {
+    const plain = isPathValue(spec) || isHandle(spec) || Array.isArray(spec) || typeof spec !== 'object' || !spec;
+    const o = (plain ? { path: spec } : spec) as { path?: unknown; points?: unknown; closed?: unknown; from?: unknown; to?: unknown; relative?: unknown };
+    const fraction = (key: 'from' | 'to', d: number) => (o[key] === undefined ? d : (coerce('number', o[key], `along.${key}`) as number));
+    const [from, to] = [fraction('from', 0), fraction('to', 1)];
+    let path = this.outline(h, o.path ?? o.points, !!o.closed, time);
+    if (!path.vertices.length) throw new ScriptError('along: the path has no points');
+    if (o.relative) {
+      const m = measurePath(path);
+      const start = m.at(from * m.length).point;
+      const here = evaluateProp(h.layer.transform.position, this.localTime(h.layer, time), 'vec2') as Vec2;
+      path = translatePath(path, here[0] - start[0], here[1] - start[1]);
+    }
+    return { path, from, to };
+  }
+
+  private outline(h: LayerHandle, v: unknown, closed: boolean, time: number): PathValue {
+    if (isPathValue(v)) return v;
+    if (Array.isArray(v)) {
+      const path = pointsPath(v, closed);
+      return v.some((p) => p.length > 2) ? path : curvePath(path.vertices.map((x) => x.p), closed);
+    }
+    if (typeof v === 'string' && /^\s*m[\s,]*[-+.\d]/i.test(v)) return parseSvgPath(v)[0] ?? { closed: false, vertices: [] };
+    if (!isHandle(v) && typeof v !== 'string') throw new ScriptError(`along: give a path, a list of points, SVG path data or a shape, not ${describe(v)}`);
+    const shape = this.resolveLayer(v, 'along');
+    if (shape.layer === h.layer) throw new ScriptError(`along: "${h.name}" cannot follow its own outline`);
+    const ev = new CompositionEvaluator(null, this.withAll(h.layer));
+    const parent = ev.transformParent(h.layer);
+    const outline = this.outlineOf(shape, time, 'along');
+    return parent ? projectPath(outline, Mat.invert(ev.worldMatrix(parent, time))) : outline;
+  }
+
+  /** The outline of a shape in composition coordinates. */
+  outlineOf(h: LayerHandle, time: number, what: string): PathValue {
+    const { layer } = h;
+    if (layer.type !== 'shape') throw new ScriptError(`${what}: "${layer.name}" is no shape, so it has no outline`);
+    const ev = new CompositionEvaluator(null, this.withAll(layer));
+    return projectPath(shapePath(ev.props(layer, time)), ev.worldMatrix(layer, time));
+  }
+
+  /** Move a layer along a path. */
+  private follow(h: LayerHandle, spec: unknown, t0: number, t1: number, easing: Easing, repeat: number, yoyo: boolean): number {
+    const { layer } = h;
+    setSeparatePosition(layer, false);
+    const { path, from, to } = this.pathOf(h, spec, t0);
+    const start = this.localTime(layer, t0);
+    const span = this.localTime(layer, t1) - start;
+    if (span < 1e-6) {
+      const m = measurePath(path);
+      return this.tween(h, this.target(h, 'position'), undefined, m.at(to * m.length).point, t0, t1, easing, 0, false);
+    }
+    const row: Keyframe[] = [];
+    for (let i = 0; i <= repeat; i++) {
+      const back = yoyo && i % 2 === 1;
+      const last = row[row.length - 1];
+      const run = pathKeyframes(path, easing, 0, span, back ? to : from, back ? from : to);
+      this.keyframeCount += run.length;
+      if (this.keyframeCount > this.limits.maxKeyframes) throw new ScriptError(`Too many keyframes (limit ${this.limits.maxKeyframes})`);
+      const joined = !!last && Math.hypot(...(last.value as Vec2).map((v, k) => v - (run[0].value as Vec2)[k])) < 0.01;
+      const begin = last ? last.time + (joined ? 0 : 1e-3) : start;
+      for (const k of run) k.time += begin;
+      if (joined) row[row.length - 1] = { ...run[0], id: last.id, ...(last.inTangent && { inTangent: last.inTangent }) };
+      else {
+        // the jump back to the beginning
+        if (last) last.easing = { type: 'hold' };
+        row.push(run[0]);
+      }
+      row.push(...run.slice(1));
+    }
+    const p = this.prop(layer, 'transform.position');
+    this.keepPace(p, 'vec2', start, row[row.length - 1].time, row[0].value);
+    replaceKeyframes(p, row);
+    return t0 + (row[row.length - 1].time - start) * (layer.stretch || 1);
+  }
+
+  /** Before a span gets new keyframes: what comes before and after it goes on as it did, and what begins elsewhere jumps there. */
+  private keepPace(p: AnimProp, type: ValueType, from: number, to: number, begin: PropValue): void {
+    const kfs = p.keyframes ?? [];
+    if (!kfs.length) return;
+    if (kfs[kfs.length - 1].time > to) insertKeyframe(p, to, type);
+    if (kfs[0].time > from - 1e-3) return;
+    const here = evaluateProp(p, from, type);
+    if (Array.isArray(here) ? here.some((v, i) => Math.abs((v as number) - (begin as number[])[i]) > 0.01) : here !== begin) insertKeyframe(p, from - 1e-3, type).easing = { type: 'hold' };
+    else insertKeyframe(p, from, type);
+  }
+
   private tween(h: LayerHandle, t: Target, fromV: unknown, toV: unknown, t0: number, t1: number, easing: ReturnType<typeof parseEasing>, repeat: number, yoyo: boolean): number {
     const layer = h.layer;
     const p = this.prop(layer, t.path);
@@ -1242,6 +1364,7 @@ export class SceneBuilder {
     // scaleX and scaleY in one call (or x and y) composes instead of overwriting
     const endBase = evaluateProp(p, lt1, t.type);
     const b = toV !== undefined ? this.fullValue(layer, t, toV, endBase, what) : endBase;
+    if (lt1 - lt0 > 1e-6) this.keepPace(p, t.type, lt0, lt1, a);
     // a tween overrides keyframes inside its span
     if (p.keyframes?.length) p.keyframes = p.keyframes.filter((k) => k.time < lt0 - 1e-6 || k.time > lt1 + 1e-6);
     this.keyframeCount += 2 + repeat * 2;

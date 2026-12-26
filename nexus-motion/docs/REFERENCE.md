@@ -1124,6 +1124,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Toggle Lock | `Ctrl+L` |
 | Enable / Disable Time Remapping | `Ctrl+Alt+T` |
 | Separate Position Dimensions |  |
+| Orient to Path | `Ctrl+Alt+O` |
 | New Mask (Rectangle) | `Ctrl+Shift+N` |
 | Aim 3D Camera at Selected Object |  |
 | Detach from Script (bake) |  |
@@ -1146,6 +1147,9 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Easy Ease Out | `Ctrl+Shift+F9` |
 | Linear Interpolation |  |
 | Toggle Hold Keyframe | `Ctrl+Alt+H` |
+| Smooth Motion Path |  |
+| Straighten Motion Path |  |
+| Even Out Speed Along Path |  |
 | Go to Next Keyframe | `K` |
 | Go to Previous Keyframe | `J` |
 | Toggle Graph Editor | `Shift+F3` |

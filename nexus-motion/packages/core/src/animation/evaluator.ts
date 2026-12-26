@@ -10,7 +10,8 @@ import * as M from '../math/matrix';
 import type { Mat2D } from '../math/matrix';
 import type { Vec2 } from '../math/vec';
 import { degToRad } from '../math/vec';
-import { evaluateProp, hasExpression, isAnimated } from './keyframes';
+import { evaluateProp, hasExpression, isAnimated, keyframeTimes } from './keyframes';
+import { measuredHeading, pathHeading } from './motion';
 import { getPropDescriptor, getPropType, findLayer } from '../model/query';
 import { withinLimits, type PropertyDescriptor } from '../registry/descriptors';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
@@ -18,14 +19,19 @@ import { effectParamDescriptors } from '../registry/effects';
 import { object3DDescriptors } from '../registry/objects3d';
 import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, PathValue, Project, PropValue, ValueType } from '../model/types';
 
-/** Supplies expression results (baked by the expression worker). Return undefined when unavailable. */
-export type ExpressionResolver = (compId: string, layerId: string, path: string, compTime: number) => PropValue | undefined;
+/**
+ * Supplies expression results (baked by the expression worker). Return undefined when
+ * unavailable. `aside`: asked in passing, for another time than the one that is shown.
+ */
+export type ExpressionResolver = (compId: string, layerId: string, path: string, compTime: number, aside?: boolean) => PropValue | undefined;
 
 export interface EvaluatedTransform {
   anchor: Vec2;
   position: Vec2;
   scale: Vec2;
   rotation: number;
+  /** Direction in which the layer moves, in degrees, when it turns that way. It comes on top of the rotation. */
+  heading: number;
   opacity: number;
   skew: number;
   skewAxis: number;
@@ -103,9 +109,10 @@ function byKey(descriptors: PropertyDescriptor[]): Map<string, PropertyDescripto
 }
 
 /** Matrix from a layer's own space to that of its parent. */
-export function transformMatrix(tr: Pick<EvaluatedTransform, 'position' | 'rotation' | 'skew' | 'skewAxis' | 'scale' | 'anchor'>): Mat2D {
+export function transformMatrix(tr: Pick<EvaluatedTransform, 'position' | 'rotation' | 'skew' | 'skewAxis' | 'scale' | 'anchor'> & { heading?: number }): Mat2D {
   let m = M.translate(tr.position[0], tr.position[1]);
-  if (tr.rotation) m = M.multiply(m, M.rotation(degToRad(tr.rotation)));
+  const turn = tr.rotation + (tr.heading ?? 0);
+  if (turn) m = M.multiply(m, M.rotation(degToRad(turn)));
   if (tr.skew) {
     const axis = degToRad(tr.skewAxis);
     m = M.multiply(m, M.rotation(axis));
@@ -200,11 +207,36 @@ export class CompositionEvaluator {
       position,
       scale: vec('scale', [1, 1]),
       rotation: num('rotation', 0),
+      heading: layer.orient ? this.heading(layer, compTime) : 0,
       opacity: num('opacity', 1),
       skew: num('skew', 0),
       skewAxis: num('skewAxis', 0),
       depth: num('depth', 0),
     };
+  }
+
+  /** The direction in which a layer moves, in the space of its parent. */
+  private heading(layer: Layer, compTime: number): number {
+    const { position, positionX, positionY } = layer.transform;
+    const { expressions } = this.options;
+    const separate = layer.separatePosition && positionX && positionY;
+    const props = separate ? [positionX, positionY] : [position];
+    if (!expressions || !props.some(hasExpression)) {
+      const time = this.localTime(layer, compTime);
+      if (!separate) return pathHeading(position?.keyframes ?? [], time) ?? 0;
+      if (!props.some(isAnimated)) return 0;
+      const place = (t: number): Vec2 => [evaluateProp(positionX, t, 'number') as number, evaluateProp(positionY, t, 'number') as number];
+      const times = props.flatMap(keyframeTimes).sort((a, b) => a - b);
+      return measuredHeading(place, time, 1 / 240, times) ?? 0;
+    }
+    const value = (path: string, prop: AnimProp, t: number) =>
+      (hasExpression(prop) ? expressions(this.comp.id, layer.id, path, t, true) : undefined) ?? evaluateProp(prop, this.localTime(layer, t), separate ? 'number' : 'vec2');
+    const place = (t: number): Vec2 =>
+      separate ? [Number(value('transform.positionX', positionX, t)), Number(value('transform.positionY', positionY, t))] : (value('transform.position', position, t) as Vec2);
+    // whole frames, because those are evaluated anyway; and when it rests, a look around in steps of a quarter of a second
+    const times: number[] = [];
+    for (let t = Math.max(Math.ceil(layer.inPoint * 4), Math.ceil(compTime * 4) - 80) / 4; t <= Math.min(layer.outPoint, compTime + 20); t += 0.25) times.push(t);
+    return measuredHeading(place, compTime, 1 / (this.comp.fps || 30), times) ?? 0;
   }
 
   /** Content props evaluated (keyed by descriptor key). */
@@ -329,7 +361,16 @@ export class CompositionEvaluator {
 
   /** Final composition-space matrix used for rendering (world + camera when applicable). `tr`: the transform, if it is known. */
   renderMatrix(layer: Layer, compTime: number, tr?: EvaluatedTransform): Mat2D {
-    const world = this.worldMatrix(layer, compTime, undefined, tr);
+    return this.seen(layer, compTime, this.worldMatrix(layer, compTime, undefined, tr));
+  }
+
+  /** The same for the space in which the position of a layer is given: that of its parent or group. */
+  parentMatrix(layer: Layer, compTime: number): Mat2D {
+    const parent = this.transformParent(layer);
+    return this.seen(layer, compTime, parent ? this.worldMatrix(parent, compTime) : M.identity());
+  }
+
+  private seen(layer: Layer, compTime: number, world: Mat2D): Mat2D {
     if (layer.type === 'adjustment' || layer.type === 'camera') return world;
     const view = this.viewMatrix(compTime, this.worldDepth(layer, compTime));
     return view ? M.multiply(view, world) : world;

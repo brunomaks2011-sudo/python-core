@@ -152,7 +152,7 @@ A composition can be a layer of another one: drag it from the Project panel into
 - **Shift** keeps a movement straight, a scale in proportion, a rotation in steps. The arrow keys move layers by one pixel, with Shift by ten.
 - **Double-click** a text to edit it (Ctrl+Enter ends that), or a nested composition to go inside.
 - **The mask button** makes the shape tools and the pen draw masks on the selected layer.
-- **Paths** of animated positions show in the picture, with their keyframes.
+- **Motion paths** show where a layer goes. They can be [bent in the picture](#motion-paths).
 - **Resolution.** *Auto* lowers it while playing if the scene is heavy, and draws the full picture when it stops. Exports always have full quality.
 - Below the picture are the playback buttons. Click the time to type a timecode or a frame number.
 - The other buttons: grid, safe areas for titles, the transparency grid, *Save frame as PNG*.
@@ -185,7 +185,27 @@ How a value gets from one keyframe to the next is its *easing*. F9 makes both en
 
 **Shift+F3** opens the graph editor. It draws the values of the selected properties over time. Drag points in time and value, and the handles for the easing; Shift keeps a handle flat. The buttons above it do the same as the menu. *Normalize* draws every curve over its own range, so that a movement of 1000 px and a fade can be compared.
 
+A keyframe that you put between two others changes nothing at first: both parts keep their pace and their curve.
+
 Texts, switches and choices cannot be in between two values. Their keyframes change them in steps.
+
+## Motion paths
+
+A layer with a keyframed position shows its way in the picture: a diamond for every keyframe, and a dot for every frame around the playhead. The farther apart the dots, the faster it moves. Select the layer to change its way:
+
+| | |
+|---|---|
+| Drag a diamond | Move the layer at the time of this keyframe |
+| Alt+click a diamond | Make a curve of a corner, or a corner of a curve |
+| Drag the end of a handle | Bend the curve. Alt moves one handle without the other |
+| Double-click the line | Add a keyframe there |
+| Ctrl+click a diamond | Remove it |
+
+Shift keeps a diamond on one line, and turns handles in steps. The points of drawn paths and masks work the same way.
+
+- **Layer ▸ Orient to Path** (Ctrl+Alt+O) turns a layer the way it moves. Its rotation is added.
+- **Animation ▸ Motion Path** makes one smooth curve through all keyframes, or straight lines. *Even Out Speed* moves the keyframes in between in time, until the layer is equally fast everywhere.
+- **Plugins ▸ Motion Tools ▸ Move Along a Path** sends layers along a path that you have drawn, or around any other shape. Select them and the shape together.
 
 ## Text
 
@@ -275,7 +295,7 @@ Nothing is sent before you press Send, and the box under the message shows what 
 | Plugin | Adds |
 |---|---|
 | Looks | Effects: line art, oil paint, light leaks, heat haze, frosted glass, long shadows, mirrors |
-| Motion Tools | Stagger, sequence and arrange many layers at once; presets, easings and expression functions |
+| Motion Tools | Stagger, sequence and arrange many layers at once, or send them along a path; presets, easings and expression functions |
 | Music | Layers that follow the beat or the bass, cuts on the beat, sound shown as bars |
 | HUD Parts | Dials, progress rings, level bars, gears and callouts that animate by themselves |
 | Subtitles | SRT and VTT files to text layers and back |

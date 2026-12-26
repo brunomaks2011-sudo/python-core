@@ -21,6 +21,7 @@ import {
   CompositionEvaluator,
   createLayer,
   createProject,
+  curvePath,
   easingFunction,
   evaluateLooped,
   evaluateProp,
@@ -35,11 +36,15 @@ import {
   layerPropDescriptors,
   loopTime,
   Mat,
+  measurePath,
   noise3,
   normalizeColor,
   object3DDescriptors,
   parseColor,
+  projectPath,
+  radToDeg,
   rgbToHsl,
+  shapePath,
   wiggle1,
   effectParamDescriptors,
   isColorString,
@@ -47,6 +52,8 @@ import {
   type Composition,
   type Layer,
   type LoopType,
+  type PathMeasure,
+  type PathValue,
   type Project,
   type PropValue,
   type ValueType,
@@ -156,6 +163,14 @@ function toExprValue(type: ValueType, v: PropValue): unknown {
 /** Arithmetic with a list gives NaN, which says nothing to the one who wrote `value * 2`. */
 const LIST_HINT = 'value is a list of numbers here: write mul(value, 2) instead of value * 2, or value[0] for one of them';
 
+/** Points that somebody wrote. */
+function pointList(v: unknown): [number, number][] {
+  const list = unwrap(v);
+  const points = Array.isArray(list) ? list.map((p) => toNums(p)) : [];
+  if (!Array.isArray(list) || points.some((p) => p.length < 2 || !p.every(Number.isFinite))) throw new ExpressionError('A path needs a list of points, such as [[0, 0], [100, 50], [200, 0]]');
+  return points.map((p) => [p[0], p[1]]);
+}
+
 /** Expression result → stored property value. */
 export function fromExprValue(type: ValueType, v: unknown): PropValue {
   v = unwrap(v);
@@ -192,7 +207,7 @@ export function fromExprValue(type: ValueType, v: unknown): PropValue {
       return !!v;
     case 'path':
       if (isPathValue(v)) return JSON.parse(JSON.stringify(v));
-      throw new ExpressionError('The result must be a path, such as value or valueAtTime(0)');
+      throw new ExpressionError('The result must be a path, such as value, valueAtTime(0) or curve([[0, 0], [100, 50], [200, 0]])');
     default:
       if (v === null || v === undefined) return '';
       return typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -301,6 +316,8 @@ export class ExpressionEngine {
   private batchErrors: Record<string, string> = {};
   private skip = new Set<string>();
   private functions: Record<string, unknown> = {};
+  /** Outlines of shapes, by composition, layer and time. */
+  private outlines = new Map<string, PathMeasure>();
   /** Found by audio() before, by composition and name or layer. */
   private sounds = new Map<string, FoundSound | string>();
 
@@ -318,6 +335,7 @@ export class ExpressionEngine {
   private forget(): void {
     this.memo.clear();
     this.failed.clear();
+    this.outlines.clear();
   }
 
   /** Functions that plugins add. They cannot take the place of what every expression has. */
@@ -569,6 +587,11 @@ export class ExpressionEngine {
         const [tx, ty] = toNums(to);
         return (Math.atan2(ty - fy, tx - fx) * 180) / Math.PI;
       },
+      createPath: (points: unknown, inTangents: unknown = [], outTangents: unknown = [], closed = true): PathValue => {
+        const [p, i, o] = [points, inTangents, outTangents].map(pointList);
+        return { closed: !!closed, vertices: p.map((v, k) => ({ p: v, i: i[k] ?? [0, 0], o: o[k] ?? [0, 0] })) };
+      },
+      curve: (points: unknown, closed = false): PathValue => curvePath(pointList(points), !!closed),
       hslToRgb: (v: unknown) => {
         const [h, s, l, a = 1] = toNums(v);
         return [...hslToRgb(h * 360, s, l), a];
@@ -774,7 +797,47 @@ export class ExpressionEngine {
       loopInDuration: (kind = 'cycle', d = 0) => loopDur('in', kind, d),
       name: spec.name,
     };
-    return augment(at(t), methods);
+    return augment(at(t), type === 'path' ? this.pathMethods(methods, spec, t) : methods);
+  }
+
+  /** Paths have places and directions too. */
+  private pathMethods(methods: RefMethods, spec: RefSpec, t: number): RefMethods {
+    let measured: [time: number, PathMeasure] | undefined;
+    const path = (tt: number) => spec.valueAt(tt) as PathValue;
+    const at = (fraction: number, tt: number) => {
+      if (measured?.[0] !== tt) measured = [tt, measurePath(path(tt))];
+      return measured[1].at(Number(fraction) * measured[1].length);
+    };
+    const all = (key: 'p' | 'i' | 'o') => (tt: number = t) => path(Number(tt)).vertices.map((v) => [...v[key]]);
+    return Object.assign(methods, {
+      pointOnPath: (fraction = 0, tt = t) => at(fraction, Number(tt)).point,
+      tangentOnPath: (fraction = 0, tt = t) => {
+        const { angle } = at(fraction, Number(tt));
+        return [Math.cos(angle), Math.sin(angle)];
+      },
+      normalOnPath: (fraction = 0, tt = t) => {
+        const { angle } = at(fraction, Number(tt));
+        return [Math.sin(angle), -Math.cos(angle)];
+      },
+      isClosed: (tt = t) => path(Number(tt)).closed,
+      points: all('p'),
+      inTangents: all('i'),
+      outTangents: all('o'),
+    });
+  }
+
+  /** The outline of a shape in the composition. */
+  private outline(comp: Composition, layer: Layer, t: number): PathMeasure {
+    if (layer.type !== 'shape') throw new ExpressionError(`"${layer.name}" is no shape, so it has no outline`);
+    const key = `${comp.id}|${layer.id}@${t}`;
+    let m = this.outlines.get(key);
+    if (!m) {
+      const ev = this.evaluator(comp, t);
+      m = measurePath(projectPath(shapePath(ev.props(layer, t)), ev.worldMatrix(layer, t)));
+      if (this.outlines.size > 500) this.outlines.clear();
+      this.outlines.set(key, m);
+    }
+    return m;
   }
 
   private layerRef(comp: Composition, layer: Layer, t: number, state: EvalState): Record<string, unknown> {
@@ -873,6 +936,14 @@ export class ExpressionEngine {
         return Mat.apply(Mat.invert(ev2.worldMatrix(layer, Number(tt))), [x, y ?? 0]);
       },
       sourceTime: (tt: number = t) => ev().sourceTime(layer, Number(tt)),
+      pointAlong: (fraction: number = 0, tt: number = t) => {
+        const m = this.outline(comp, layer, Number(tt));
+        return m.at(Number(fraction) * m.length).point;
+      },
+      angleAlong: (fraction: number = 0, tt: number = t) => {
+        const m = this.outline(comp, layer, Number(tt));
+        return radToDeg(m.at(Number(fraction) * m.length).angle);
+      },
     };
     defineGetters(out, {
       ...tGetters,

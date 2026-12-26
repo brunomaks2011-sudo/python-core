@@ -46,6 +46,20 @@ lookAt(position, thisComp.layer("Controller").position)
 
 You do not have to type such names: right-click a property ▸ **Copy for Expressions** copies how to refer to it, and **Same as Layer** makes the property follow the same one of another layer.
 
+**Follow a path** that another layer draws, also while it moves or changes. `angleAlong()` is for the rotation:
+
+```js expression transform.position
+thisComp.layer("Road").pointAlong(ease(time, 0, 4, 0, 1))
+```
+
+**Draw with a formula.** This is the path of a shape:
+
+```js expression props.path
+const points = [];
+for (let x = -300; x <= 300; x += 50) points.push([x, Math.sin(x / 80 + time * 3) * 60]);
+curve(points)
+```
+
 **Fade in and out** with the length of the layer:
 
 ```js expression transform.opacity
@@ -119,8 +133,17 @@ An expression can have several statements. Its result is the value of the last o
 | `comp("Name").layer("Name")` | A layer of another composition |
 | `….props.fontSize`, `….effect("Glow")("outerStrength")` | A property of its content, a parameter of an effect |
 | `….toComp([x, y])` | Where a point of the layer is in the composition |
+| `….pointAlong(0.5)`, `….angleAlong(0.5)` | A place on the outline of a shape, from 0 to 1, in the composition, and the direction there in degrees |
 | `parent`, `hasParent` | The layer that this one follows |
 | `thisComp.width`, `.height`, `.duration`, `.marker` | The composition and its markers |
+
+| About paths | |
+|---|---|
+| `….props.path`, `….mask("Mask 1").maskPath` | The path of a shape or a mask, in the space of its layer |
+| `….pointOnPath(0.5)`, `….tangentOnPath(0.5)`, `….normalOnPath(0.5)` | A place on it, from 0 to 1; the direction there, and the one at a right angle to it, both one pixel long |
+| `….points()`, `….inTangents()`, `….outTangents()`, `….isClosed()` | What it is made of |
+| `curve(points, closed)` | A smooth path through points |
+| `createPath(points, inTangents, outTangents, closed)` | A path of points and their handles; closed, unless the last value is `false` |
 
 | About sound | |
 |---|---|
@@ -151,6 +174,7 @@ An expression can have several statements. Its result is the value of the last o
 - **Scale** is a multiplier: `[1, 1]` is 100 %.
 - **Colors** arrive as `[r, g, b, a]` from 0 to 1. You can also return `"#FF2E88"`.
 - **Text** is what you return, as text.
+- **Paths** come from `curve()`, `createPath()` or another path.
 
 Anyone who knows expressions from After Effects will find most of them here. The differences are scale (1 instead of 100) and opacity (1 instead of 100).
 

@@ -74,6 +74,7 @@ Every property is listed in the [Reference](REFERENCE.md). A `precomp` shows ano
 | --- | --- |
 | `name` | What the layer is called. It is also how it is recognized when the script runs again. |
 | `x` `y` `scale` `rotation` `opacity` `anchor` | Where and how it is shown |
+| `orient` | Turn the way it moves. `rotation` is added to that. |
 | `start` `end` `duration` | When it is shown. Without them: from the beginning to the end. |
 | `startTime` `speed` | When its own time begins, and how fast it runs. (`speed` of a particle layer is the speed of the particles.) |
 | `parent` | Follow another layer. `x` and `y` then count from the middle of that layer. |
@@ -158,6 +159,37 @@ Motion that has a formula rather than keyframes is an [expression](EXPRESSIONS.m
 const moon = scene.create("circle", { radius: 40, color: "#FFFFFF" });
 moon.expression("position", "[thisComp.width / 2 + Math.cos(time * 2) * 300, thisComp.height / 2 + Math.sin(time * 2) * 300]");
 moon.expression("opacity", "0.6 + 0.4 * Math.sin(time * 6)");
+```
+
+### Along a path
+
+`along` moves a layer over a path. The keyframes that it makes are bent like the path, so it can still be pulled into another shape in the viewer.
+
+```js scene
+// a smooth curve through four points of the composition, and a line that shows it
+const road = curve([[200, 800], [700, 300], [1200, 850], [1750, 350]]);
+scene.create("path", { path: road, x: 0, y: 0, fill: false, stroke: { color: "#3A4363", width: 6, dash: 20, gap: 16 } });
+
+// orient turns the arrow the way it goes
+const arrow = scene.create("polygon", { points: 3, radius: 50, rotation: 90, color: "#00E5FF" });
+animate(arrow, { along: road, orient: true, duration: 3, easing: "easeInOutCubic" });
+
+// round and round the outline of a shape, one after the other
+const track = scene.create("rect", { x: 960, y: 540, width: 1500, height: 800, radius: 200, fill: false, stroke: { color: "#222A44", width: 4 } });
+const beads = range(6).map((i) => scene.create("circle", { name: `Bead ${i}`, radius: 16, color: "#FFB020" }));
+animate(beads, { along: track, duration: 6, stagger: 0.2, repeat: 2, easing: "linear" });
+```
+
+- **A path** is what `curve(points)` or `path(points)` gives, a list of points, the data of an SVG path (`"M0 0 C …"`), or a shape: its outline is taken as it is at the start of the animation.
+- **A part of it**, or more than one round: `along: { path: road, from: 0.25, to: 0.75 }`. From 1 to 0 is backwards, from 0 to 2 is twice around a closed path.
+- **From where it is**: `along: { path: road, relative: true }` moves the path to the layer instead of the layer to the path.
+- **The pace** is even with `"linear"`, whatever the path looks like. Other easings speed up and slow down along the whole of it.
+
+`pointOn(path, fraction)` finds a place on a path or on the outline of a shape. Its result fits into `create()`:
+
+```js scene
+const ring = scene.create("ellipse", { x: 960, y: 540, width: 1100, height: 600, fill: false, stroke: { color: "#3A4363", width: 3 } });
+range(24).forEach((i) => scene.create("rect", { name: `Tick ${i}`, ...pointOn(ring, i / 24), width: 34, height: 6, color: "#7C5CFF" }));
 ```
 
 ### Text, one letter at a time

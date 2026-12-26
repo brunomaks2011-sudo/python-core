@@ -29,14 +29,12 @@ export function dragState(comp: Composition, layerId: string, time: number): Lay
   const ev = evaluator(comp);
   const tr = ev.transform(layer, time);
   const matrix = ev.renderMatrix(layer, time);
-  const local = ev.localMatrix(layer, time, tr);
-  const parent = Mat.multiply(matrix, Mat.invert(local));
   return {
     id: layerId,
     layer,
     matrix,
     inverse: Mat.invert(matrix),
-    parentInverse: Mat.invert(parent),
+    parentInverse: Mat.invert(ev.parentMatrix(layer, time)),
     position: [...tr.position] as Vec2,
     anchor: [...tr.anchor] as Vec2,
     scale: [...tr.scale] as Vec2,

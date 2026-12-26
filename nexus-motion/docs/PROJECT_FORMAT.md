@@ -92,7 +92,7 @@ Only the format and one composition are required. What is left out gets its defa
 | `objects` | 3D objects of a `scene3d` layer: `id`, `name`, `kind`, `parentId`, `props` |
 | `script` | Set when a script made the layer: `scriptId`, `key`, and `overrides`, the properties edited by hand |
 
-Also `visible`, `solo`, `locked`, `shy`, `muted`, `label`, `collapsed`, `notes`, `motionBlur`, `separatePosition`.
+Also `visible`, `solo`, `locked`, `shy`, `muted`, `label`, `collapsed`, `notes`, `motionBlur`, `orient` (turn along the path), `separatePosition`.
 
 **Places.** Pixels from the top left corner of the composition, y points down. A layer's own zero point is its middle, and `anchor` is relative to it. Rotation is in degrees, clockwise. A scale of `1` is the original size, an opacity of `1` is opaque.
 
@@ -119,6 +119,7 @@ Depending on the property, a value is a number, `true` or `false`, a text, a col
 | `spring` | `stiffness`, `damping`, `mass`, `velocity` |
 | `steps` | `steps`, `jump` (`start` or `end`) |
 | `sampled` | `values`: a curve as a list of numbers. Easings of plugins are stored like this |
+| `part` | `of`: another easing; `from` and `to`: the moments of it (0 to 1) between which it runs here. It appears when a keyframe is added between two others, so that both parts keep their pace |
 
 ## Files
 

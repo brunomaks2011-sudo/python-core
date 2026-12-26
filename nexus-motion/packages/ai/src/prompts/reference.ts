@@ -129,13 +129,14 @@ Uniforms can be float, int, bool, vec2, vec3 (vec4 for color with alpha). No tex
 
 const CONTROLS = `const { title, accent, dots, look } = controls({ title: "Hello", accent: "#00E5FF", dots: { value: 12, min: 3, max: 60, step: 1, label: "Number of dots" }, look: { options: ["soft", "hard"] } }) declares values that the user can change in the inspector without touching the code, and returns what they are now. Give the value itself, or {value, min, max, step, unit, label, options, type: "text" (several lines) | "angle" | "percent" | "font", group}. Call it once, at the top.`;
 
-const HELPERS = `Helpers (globals): random(), random(max), random(min,max), randomInt(min,max), pick(array), seed(value) — seeded, the same on every run; noise(x,y?,z?) in -1..1; lerp, clamp, map(v,inMin,inMax,outMin,outMax), range(n) or range(a,b,step); hsl(h 0-360, s 0-1, l 0-1, a?), rgb(r,g,b) 0-255, mixColor(a,b,t); path(points, closed), svgPath(d), polygon(sides, radius), starShape(points, outer, inner); deg, rad, PI, TAU; console.log. There is no DOM, network, timer or file access.`;
+const HELPERS = `Helpers (globals): random(), random(max), random(min,max), randomInt(min,max), pick(array), seed(value) — seeded, the same on every run; noise(x,y?,z?) in -1..1; lerp, clamp, map(v,inMin,inMax,outMin,outMax), range(n) or range(a,b,step); hsl(h 0-360, s 0-1, l 0-1, a?), rgb(r,g,b) 0-255, mixColor(a,b,t); path(points, closed) with corners, curve(points, closed) smooth through the points, svgPath(d), polygon(sides, radius), starShape(points, outer, inner); pointOn(path or shape, 0..1) → {x, y, rotation}; deg, rad, PI, TAU; console.log. There is no DOM, network, timer or file access.`;
 
 const SOUND = `Sound: audio("file or layer name"), without a name the first layer with sound, tells what can be heard: tempo (bpm, 0 without a steady beat), beats (times of all beats), hits (times when anything starts to sound), level(part, time, fall = 0) from 0 to 1, how loud "all", "bass", "mid", "treble" or a tone from 0 (lowest) to 1 (highest) is, going down over fall seconds; pulse(fade, time) is 1 on every beat and fades, beat(time) counts beats with their fraction. Times are those of the composition, starting where the layer does. The file has to be among the assets. Put it into the composition with scene.create("audio", { asset: "song.mp3" }).
 Keyframes at the beats: for (const t of audio().beats) dot.keys("scale", [[t, 1.4], [t + 0.3, 1, "easeOut"]]); or as an expression, where time is the default: dot.expression("scale", "1 + 0.4 * audio().pulse(0.3)").`;
 
 const HANDLE = `A layer handle has:
 - animate({x, y, scale, rotation, opacity, any property..., from: {...}, duration, delay, easing, stagger, repeat, yoyo})
+- animate({along: path, orient: true, duration, easing}) moves it over a path in composition pixels: curve([[x, y], …]), a list of points, SVG path data or a shape layer (its outline). orient turns it the way it goes. {along: {path, from: 0, to: 1}} takes a part (to: 2 is twice around a closed one). Prefer this to x and y for curved ways
 - set({...}), key(prop, time, value, easing?), keys(prop, [[time, value, easing?], ...])
 - expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"). scale is a multiplier, opacity 0..1.
 - effect(type, params) → handle with animate, key, keys, set, expression
@@ -151,7 +152,7 @@ const CONVENTIONS = `Conventions
 - Positions are composition pixels, origin top left. x, y is the center of a layer (text: see align). Rotation in degrees clockwise. scale 1 = 100% (number or [x, y]). opacity 0..1. Colors "#RRGGBB" or "#RRGGBBAA".
 - Times are seconds in the composition. "delay" in animate() is the absolute start time, not relative to anything. "repeat" is the number of extra plays.
 - Later layers are drawn on top of earlier ones.
-- Every layer takes: name, x, y, z, scale, rotation, opacity, start, end, duration, parent, group, blendMode, motionBlur, matte.
+- Every layer takes: name, x, y, z, scale, rotation, opacity, start, end, duration, parent, group, blendMode, motionBlur, orient, matte.
 - Unknown property names are errors in animate() and are ignored with a warning in create(). Use only what is listed here.`;
 
 /** The scene-script API (global `scene`). */

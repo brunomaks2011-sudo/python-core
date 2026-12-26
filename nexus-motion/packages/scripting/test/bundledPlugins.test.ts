@@ -206,6 +206,27 @@ describe('Motion Tools', () => {
     expect(circle.comp.layers.map((l) => l.transform.rotation.value)).toEqual([0, 90, 180, 270]);
   });
 
+  it('moves layers along a path', async () => {
+    const ws = workspace(['A', 'B', 'Road']);
+    const [a, b, road] = ws.comp.layers;
+    road.props.shape = { value: 'path' };
+    road.props.path = { value: { closed: false, vertices: [[-200, 0], [200, 0], [200, 200]].map(([x, y]) => ({ p: [x, y], i: [0, 0], o: [0, 0] })) } };
+    road.transform.position = { value: [500, 300] };
+    await run(ws, 'nexus.motion/path', { time: 1, params: { seconds: 3, delay: 0.5, pace: 'linear' } });
+    expect([at(a, 'position', 1), at(a, 'position', 3), at(a, 'position', 4)]).toEqual([[300, 300], [700, 300], [700, 500]]);
+    expect([at(b, 'position', 1.5), at(b, 'position', 4.5)]).toEqual([[300, 300], [700, 500]]);
+    expect([a, b, road].map((l) => !!l.orient)).toEqual([true, true, false]);
+    // the lowest of several other shapes; and round and round
+    const round = workspace(['A', 'B']);
+    const [dot, circle] = round.comp.layers;
+    Object.assign(circle.props, { shape: { value: 'ellipse' }, size: { value: [200, 200] } });
+    circle.transform.position = { value: [500, 300] };
+    await run(round, 'nexus.motion/path', { params: { seconds: 1, pace: 'linear', turn: false, loop: true } });
+    expect([0, 1.5, 3.25].map((t) => (at(dot, 'position', t) as number[]).map(Math.round))).toEqual([[500, 200], [500, 400], [600, 300]]);
+    expect(dot.orient).toBeFalsy();
+    await expect(run(workspace(['A']), 'nexus.motion/path')).rejects.toThrow(/Select the layers that move/);
+  });
+
   it('presets start and end with what the layer has', async () => {
     const ws = workspace(['A']);
     const [a] = ws.comp.layers;

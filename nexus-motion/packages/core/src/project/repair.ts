@@ -68,10 +68,11 @@ const EASING_FIELDS = new Map<unknown, string[]>([
   ['bezier', ['x1', 'y1', 'x2', 'y2']],
   ['spring', ['stiffness', 'damping', 'mass']],
   ['steps', ['steps']],
+  ['part', ['from', 'to']],
 ]);
 
 const isEasing: Test = (v) =>
-  isObj(v) && !!EASING_FIELDS.get(v.type)?.every((k) => isNumber(v[k])) && (v.type !== 'named' || isText(v.name)) && (v.type !== 'sampled' || isNumbers(v.values, 2));
+  isObj(v) && !!EASING_FIELDS.get(v.type)?.every((k) => isNumber(v[k])) && (v.type !== 'named' || isText(v.name)) && (v.type !== 'sampled' || isNumbers(v.values, 2)) && (v.type !== 'part' || isEasing(v.of));
 
 /* ---------------------------------------------------------------- fields and lists */
 
@@ -177,7 +178,7 @@ function repairLayer(layer: Layer, comp: Composition): void {
   need(layer, 'visible', isBool, true);
   need(layer, 'solo', isBool, false);
   need(layer, 'locked', isBool, false);
-  for (const k of ['shy', 'muted', 'motionBlur', 'separatePosition', 'collapsed']) may(layer, k, isBool);
+  for (const k of ['shy', 'muted', 'motionBlur', 'orient', 'separatePosition', 'collapsed']) may(layer, k, isBool);
   for (const k of ['label', 'notes']) may(layer, k, isText);
   need(layer, 'inPoint', isNumber, 0);
   need(layer, 'outPoint', isNumber, comp.duration);

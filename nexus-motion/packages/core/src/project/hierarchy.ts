@@ -83,22 +83,29 @@ function turnAndScale(layer: Layer, m: Mat2D, time: number): void {
   const uniform = orthogonal && Math.abs(d.scaleX - Math.abs(d.scaleY)) <= 1e-6 * size;
   let turn = d.rotation * DEG;
   let [sx, sy] = [d.scaleX, d.scaleY];
+  // a layer that faces the way it goes is turned by its path, which was changed already
+  const headed = !!layer.orient && (layer.separatePosition ? varies(tr.positionX) || varies(tr.positionY) : varies(tr.position));
+  const byPath = headed ? turn : 0;
   if (mirrored && Math.abs(turn) > 90) {
     // the same mirror with the smaller turn: flipped horizontally instead of vertically
     turn -= Math.sign(turn) * 180;
     [sx, sy] = [-sx, -sy];
   }
   const names = ['rotation', 'scale', 'skew', 'skewAxis'];
-  if (uniform || names.some((k) => varies(tr[k]))) {
+  turn -= byPath;
+  if (uniform || headed || names.some((k) => varies(tr[k]))) {
     // exact for uniform scales at every time; for uneven ones the closest that keyframes can express
-    mapNumber(tr.rotation, (r) => (mirrored ? turn - r : r + turn));
+    if (mirrored || turn) {
+      mapNumber(tr.rotation, (r) => (mirrored ? turn - r : r + turn));
+      mark('rotation');
+    }
     mapVector(tr.scale, ([x, y]) => [x * sx, y * sy], 1e8);
     if (mirrored) {
       mapNumber(tr.skew, (v) => -v);
       mapNumber(tr.skewAxis, (v) => -v);
       mark('skew', 'skewAxis');
     }
-    mark('rotation', 'scale');
+    mark('scale');
     return;
   }
   // uneven scale on a static layer: rotation, scale and skew can express any result

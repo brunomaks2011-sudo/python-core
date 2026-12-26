@@ -2,7 +2,7 @@
  * Command registry. Menus, the command palette, toolbar buttons and keyboard shortcuts all
  * run the same commands, so every action is reachable from everywhere and testable.
  */
-import { CompositionEvaluator, Space, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, roundTo, setLayerProp, type Composition, type GeneratorDescriptor, type Layer, type LayerType, type Vec3 } from '@nexus/core';
+import { CompositionEvaluator, Space, evenMotionSpeed, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, roundTo, setLayerProp, smoothMotionPath, straightenMotionPath, type Composition, type GeneratorDescriptor, type Layer, type LayerType, type Vec3 } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
@@ -87,6 +87,15 @@ const oneLayer = () => sel().layers.length === 1;
 const selectedLayer = () => {
   const comp = editor.comp();
   return comp && oneLayer() ? findLayer(comp, sel().layers[0]) : undefined;
+};
+
+/** Selected layers that go from one keyframe to another. */
+const hasMotionPath = () => {
+  const comp = editor.comp();
+  return !!comp && sel().layers.some((id) => {
+    const t = findLayer(comp, id)?.transform;
+    return [t?.position, t?.positionX, t?.positionY].some((p) => (p?.keyframes?.length ?? 0) > 1);
+  });
 };
 
 function addLayerCmd(type: LayerType, label: string, shortcut?: string, init: A.AddLayerOptions = {}): Command {
@@ -221,6 +230,7 @@ register([
   { id: 'layer.lock', label: 'Toggle Lock', category: 'Layer', shortcut: 'Mod+L', run: () => A.setLayerFields(sel().layers, { locked: !selectedLayer()?.locked }), enabled: oneLayer },
   { id: 'layer.timeRemap', label: 'Enable / Disable Time Remapping', category: 'Layer', shortcut: 'Mod+Alt+T', run: () => A.toggleTimeRemap(sel().layers[0]), enabled: oneLayer },
   { id: 'layer.separate', label: 'Separate Position Dimensions', category: 'Layer', run: () => A.toggleSeparatePosition(sel().layers[0]), enabled: oneLayer },
+  { id: 'layer.orient', label: 'Orient to Path', category: 'Layer', shortcut: 'Mod+Alt+O', run: () => A.toggleOrient(sel().layers), enabled: hasLayers, checked: () => A.isOriented(sel().layers) },
   { id: 'layer.mask', label: 'New Mask (Rectangle)', category: 'Layer', shortcut: 'Mod+Shift+N', run: () => void A.addMask(sel().layers[0], 'rect'), enabled: () => !!getLayerType(selectedLayer()?.type ?? '')?.masks },
   { id: 'layer.aimCamera', label: 'Aim 3D Camera at Selected Object', category: 'Layer', run: aimCamera, enabled: () => selectedPart()?.kind === 'object' },
   { id: 'layer.detach', label: 'Detach from Script (bake)', category: 'Layer', run: () => A.detachFromScript(sel().layers), enabled: () => hasLayers() && sel().layers.some((id) => !!findLayer(editor.comp()!, id)?.script) },
@@ -230,7 +240,10 @@ register([
   { id: 'key.easyEaseIn', label: 'Easy Ease In', category: 'Animation', shortcut: 'Shift+F9', run: () => A.easyEaseKeys(sel().keys, 'in'), enabled: hasKeys },
   { id: 'key.easyEaseOut', label: 'Easy Ease Out', category: 'Animation', shortcut: 'Mod+Shift+F9', run: () => A.easyEaseKeys(sel().keys, 'out'), enabled: hasKeys },
   { id: 'key.linear', label: 'Linear Interpolation', category: 'Animation', run: () => A.setKeysEasing(sel().keys, { type: 'linear' }), enabled: hasKeys },
-  { id: 'key.hold', label: 'Toggle Hold Keyframe', category: 'Animation', shortcut: 'Mod+Alt+H', run: () => A.setKeysEasing(sel().keys, { type: 'hold' }), enabled: hasKeys },
+  { id: 'key.hold', label: 'Toggle Hold Keyframe', category: 'Animation', shortcut: 'Mod+Alt+H', run: () => A.toggleHold(sel().keys), enabled: hasKeys },
+  { id: 'key.smoothPath', label: 'Smooth Motion Path', category: 'Animation', run: () => A.editMotionPaths('Smooth motion path', smoothMotionPath), enabled: hasMotionPath },
+  { id: 'key.straightPath', label: 'Straighten Motion Path', category: 'Animation', run: () => A.editMotionPaths('Straighten motion path', straightenMotionPath), enabled: hasMotionPath },
+  { id: 'key.evenSpeed', label: 'Even Out Speed Along Path', category: 'Animation', run: () => A.editMotionPaths('Even out speed', evenMotionSpeed), enabled: hasMotionPath },
   { id: 'key.next', label: 'Go to Next Keyframe', category: 'Animation', shortcut: 'K', run: () => jumpKeyframe(1), enabled: hasComp },
   { id: 'key.prev', label: 'Go to Previous Keyframe', category: 'Animation', shortcut: 'J', run: () => jumpKeyframe(-1), enabled: hasComp },
   { id: 'key.graph', label: 'Toggle Graph Editor', category: 'Animation', shortcut: 'Shift+F3', run: () => editor.timeline({ graph: !useEditor.getState().timeline.graph }), checked: () => useEditor.getState().timeline.graph },
