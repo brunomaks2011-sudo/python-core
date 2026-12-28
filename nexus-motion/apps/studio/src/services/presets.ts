@@ -5,6 +5,7 @@
  */
 import {
   cloneValue,
+  createEffect,
   evaluateProp,
   getPropForEdit,
   getPropType,
@@ -34,6 +35,8 @@ export interface PresetContext {
   expr(path: string, code: string): void;
   /** Set a value that does not change over time. */
   set(path: string, value: PropValue): void;
+  /** The layer's effect of this type, added with these values when it has none. Returns the start of its paths. */
+  effect(type: string, params: Record<string, PropValue>): string;
 }
 
 export interface AnimationPreset {
@@ -142,6 +145,16 @@ export const ANIMATION_PRESETS: AnimationPreset[] = [
     },
   },
   {
+    id: 'flowIn', name: 'Flow In', category: 'Entrance', description: 'Takes shape out of swirling ink. The Fluid effect it adds has the settings.',
+    apply: (c) => {
+      const fx = c.effect('fluid', { amount: 0 });
+      c.key(`${fx}.amount`, 0, 480, 'easeOutCubic');
+      c.key(`${fx}.amount`, 1.8, c.value(`${fx}.amount`));
+      c.key(`${fx}.loss`, 0, 1, 'easeOutQuad');
+      c.key(`${fx}.loss`, 1, c.value(`${fx}.loss`));
+    },
+  },
+  {
     id: 'fadeOut', name: 'Fade Out', category: 'Exit', description: 'Opacity current → 0 over 0.5 s.',
     apply: (c) => {
       const o = c.value('transform.opacity');
@@ -158,6 +171,16 @@ export const ANIMATION_PRESETS: AnimationPreset[] = [
       c.key('transform.scale', 0.5, scaleBy(s, 0));
       c.key('transform.opacity', 0.3, o, 'linear');
       c.key('transform.opacity', 0.5, 0);
+    },
+  },
+  {
+    id: 'flowOut', name: 'Flow Out', category: 'Exit', description: 'Dissolves like ink in water. The Fluid effect it adds has the settings.',
+    apply: (c) => {
+      const fx = c.effect('fluid', { amount: 0 });
+      c.key(`${fx}.amount`, 0, c.value(`${fx}.amount`), 'easeInQuad');
+      c.key(`${fx}.amount`, 1.6, 480);
+      c.key(`${fx}.loss`, 0.2, c.value(`${fx}.loss`), 'easeInOutQuad');
+      c.key(`${fx}.loss`, 1.6, 1);
     },
   },
   {
@@ -271,6 +294,15 @@ export function applyPreset(presetId: string, layerIds = useEditor.getState().se
           prop.expression = code;
           prop.expressionEnabled = true;
           markScriptOverride(layer as Layer, path);
+        },
+        effect(type, params) {
+          let fx = layer.effects.find((e) => e.type === type && e.enabled);
+          if (!fx) {
+            fx = createEffect(type, params);
+            layer.effects.push(fx);
+            markScriptOverride(layer as Layer, 'layer.effects');
+          }
+          return `effects.${fx.id}`;
         },
       };
       preset.apply(ctx);

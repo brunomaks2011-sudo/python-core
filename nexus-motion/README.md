@@ -57,7 +57,7 @@ The picture follows while you type. The circle is a layer in the timeline with a
 | **[Code](docs/SCRIPTING.md)** | Scene scripts, macros, modules in JavaScript or TypeScript. An editor that knows the API. Settings for scripts that show up as sliders and colors. A composition can be written out as code and read back |
 | **[Animation](docs/GUIDE.md#the-timeline)** | Keyframes for every property, easing, springs, a graph editor, motion paths, [physics](docs/SCRIPTING.md#falling-bouncing-piling-up), [expressions](docs/EXPRESSIONS.md), time remapping, nested compositions, groups, parents |
 | **[Graphics](docs/GUIDE.md#layers)** | Shapes, text that appears letter by letter, images, video, particles, shaders, 24 blending modes, masks, mattes, motion blur |
-| **[Effects](docs/REFERENCE.md#effects)** | 43 of them, stackable and animated, and your own in GLSL |
+| **[Effects](docs/REFERENCE.md#effects)** | 44 of them, stackable and animated, and your own in GLSL |
 | **[3D](docs/GUIDE.md#3d)** | Scenes with objects, text, models, lights, shadows, particles and a camera, as layers among the others |
 | **[Sound](docs/GUIDE.md#sound)** | Waveforms, beats and loudness that animation can follow |
 | **[AI Hub](docs/AI_HUB.md)** | Scenes, animation, effects, code, pictures, sound and video with Claude, OpenAI, Gemini, Replicate, Runway or a model on your own computer. Every result can be edited |

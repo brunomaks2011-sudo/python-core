@@ -9,7 +9,7 @@ import { GlowFilter } from 'pixi-filters/glow';
 import { OutlineFilter } from 'pixi-filters/outline';
 import { colorToNumber, degToRad, hash01, MAX_GRADIENT_COLORS, type PropValue } from '@nexus/core';
 import { ShaderFilter, type UniformSpec } from '../gl/filters';
-import { SHADERS } from './shaders';
+import { FLUID_STEPS, SHADERS } from './shaders';
 import { createCustomEffect } from './custom';
 
 export interface EffectFrame {
@@ -408,6 +408,29 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       s.set('uSeed', num(p.seed, 1));
     },
     { padding: (p) => num(p.amount, 24) },
+  )),
+  fluid: withEdges(glsl(
+    'fluid',
+    { uAmount: f32(200), uSize: f32(260), uDetail: f32(3), uSmear: f32(0.3), uLoss: f32(0), uDrift: v2(), uEvolution: f32(0), uSeed: f32(1), uStep: f32(1) },
+    (s, p, f) => {
+      const amount = Math.max(0, num(p.amount, 200)) * f.pixelScale;
+      const size = Math.max(1, num(p.size, 260) * f.pixelScale);
+      const drift = vec(p.drift).map((v) => v * f.pixelScale);
+      s.set('uAmount', amount);
+      s.set('uSize', size);
+      s.set('uSmear', num(p.smear, 0.3));
+      s.set('uLoss', num(p.loss));
+      s.set('uDrift', drift);
+      s.set('uEvolution', f.time * num(p.evolution, 0.5));
+      s.set('uSeed', num(p.seed, 1));
+      // steps of the same length: when the way gets longer nothing jumps, because only the last one grows
+      const way = amount + Math.hypot(drift[0], drift[1]);
+      const step = way > 0 ? Math.min(1 / 12, Math.max(1 / FLUID_STEPS, (size * 0.05) / way)) : 1;
+      s.set('uStep', step);
+      // swirls smaller than the steps would only fray the picture
+      s.set('uDetail', Math.min(num(p.detail, 3), 1 + Math.max(0, Math.log2((size * 0.4) / Math.max(1e-6, step * way)))));
+    },
+    { padding: (p) => Math.max(0, num(p.amount, 200)) + Math.hypot(...vec(p.drift)) },
   )),
   displacementMap: withEdges({
     create() {

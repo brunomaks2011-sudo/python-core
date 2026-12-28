@@ -489,7 +489,7 @@ The effects of a layer run from top to bottom.
 | Blur & Sharpen | [Gaussian Blur](#gaussian-blur), [Directional Motion Blur](#directional-motion-blur), [Radial Blur (Spin)](#radial-blur-spin), [Zoom Blur](#zoom-blur), [Tilt-Shift (Lens Blur)](#tilt-shift-lens-blur), [Sharpen](#sharpen) |
 | Light & Glow | [Glow](#glow), [Bloom](#bloom), [Drop Shadow](#drop-shadow), [Light Rays (God Rays)](#light-rays-god-rays), [Lens Flare](#lens-flare), [Stroke / Outline](#stroke--outline) |
 | Color | [Color Grading](#color-grading), [Hue / Saturation](#hue--saturation), [Fill (Color Overlay)](#fill-color-overlay), [Gradient Overlay](#gradient-overlay), [Color Look (Presets)](#color-look-presets), [Gradient Map](#gradient-map), [Vignette](#vignette), [Levels](#levels) |
-| Distort | [Chromatic Aberration](#chromatic-aberration), [Turbulent Displace](#turbulent-displace), [Displacement Map](#displacement-map), [Wave Warp](#wave-warp), [Bulge / Pinch](#bulge--pinch), [Twirl](#twirl), [Shockwave / Ripple](#shockwave--ripple), [Lens Distortion](#lens-distortion), [Pixelate / Mosaic](#pixelate--mosaic), [Digital Glitch](#digital-glitch) |
+| Distort | [Chromatic Aberration](#chromatic-aberration), [Turbulent Displace](#turbulent-displace), [Fluid](#fluid), [Displacement Map](#displacement-map), [Wave Warp](#wave-warp), [Bulge / Pinch](#bulge--pinch), [Twirl](#twirl), [Shockwave / Ripple](#shockwave--ripple), [Lens Distortion](#lens-distortion), [Pixelate / Mosaic](#pixelate--mosaic), [Digital Glitch](#digital-glitch) |
 | Stylize | [CRT / Scanlines](#crt--scanlines), [Halftone](#halftone), [Posterize](#posterize), [Kaleidoscope](#kaleidoscope) |
 | Noise & Grain | [Film Grain](#film-grain), [Old Film](#old-film), [Noise](#noise) |
 | Keying | [Chroma Key (Green Screen)](#chroma-key-green-screen), [Luma Key](#luma-key) |
@@ -751,6 +751,22 @@ The effects of a layer run from top to bottom.
 | `size` | Size | from 1 px | `120` |
 | `complexity` | Complexity | 1 … 8 | `3` |
 | `evolution` | Evolution Speed | number | `0.6` |
+| `seed` | Seed | number | `1` |
+| `repeatEdges` | Repeat Edge Pixels | `true` `false`. Keeps the edges of a photo or a video closed: its outermost pixels go on beyond them. | `false` |
+
+### Fluid
+
+`fluid` — Carries the layer away with a swirling flow, like ink in water or smoke. Animate Flow from or to 0 to let it take shape or dissolve.
+
+| Name | In the app | Values | Default |
+| --- | --- | --- | --- |
+| `amount` | Flow | from 0 px. How far the layer is carried at most. 0 leaves it as it is. | `200` |
+| `size` | Size of Swirls | from 1 px | `260` |
+| `detail` | Detail | 1 … 6. How much smaller swirls there are in the large ones. | `3` |
+| `smear` | Smear | 0 … 1. Draws what flows out into veils. | `0.3` |
+| `loss` | Dissolve | 0 … 1. Thins out what has come far. 100% leaves nothing. | `0` |
+| `drift` | Drift | [x, y] px. Where everything goes besides: upwards for smoke, downwards for paint. | `[0,0]` |
+| `evolution` | Evolution Speed | number. How fast swirls form and vanish. | `0.5` |
 | `seed` | Seed | number | `1` |
 | `repeatEdges` | Repeat Edge Pixels | `true` `false`. Keeps the edges of a photo or a video closed: its outermost pixels go on beyond them. | `false` |
 

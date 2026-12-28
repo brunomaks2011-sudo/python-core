@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { near, nearAll } from '../lib.mjs';
+import { near, nearAll, samePicture } from '../lib.mjs';
 
 async function box(app, props = {}) {
   await app.blank();
@@ -172,7 +172,7 @@ export default {
             s.actions.setProp([id], 'transform.rotation', r);
           }, [x, y, turn])
           .then(() => app.sample(points.map(([dx, dy]) => (turn === 90 ? [x - dy - 1, y + dx] : [x + dx, y + dy]))));
-      const types = ['waveWarp', 'twirl', 'bulge', 'halftone', 'pixelate', 'kaleidoscope', 'turbulentDisplace', 'vignette', 'linearWipe', 'gradientOverlay', 'crt', 'lightRays'];
+      const types = ['waveWarp', 'twirl', 'bulge', 'halftone', 'pixelate', 'kaleidoscope', 'turbulentDisplace', 'fluid', 'vignette', 'linearWipe', 'gradientOverlay', 'crt', 'lightRays'];
       for (const type of types) {
         await app.studio((s, t) => s.actions.addEffect(t, [s.editor.comp().layers[0].id]), type);
         const whole = await look(240, 135);
@@ -194,12 +194,92 @@ export default {
         s.actions.addLayer('adjustment', { name: 'All' });
       });
       const edge = [[0, 0], [240, 0], [479, 0], [479, 135], [479, 269], [0, 135], [0, 269]];
-      for (const type of ['blur', 'directionalBlur', 'radialBlur', 'zoomBlur', 'tiltShift', 'waveWarp', 'turbulentDisplace']) {
+      for (const type of ['blur', 'directionalBlur', 'radialBlur', 'zoomBlur', 'tiltShift', 'waveWarp', 'turbulentDisplace', 'fluid']) {
         await app.studio((s, t) => s.actions.addEffect(t, [s.editor.comp().layers[0].id]), type);
         const px = await app.sample(edge);
         px.forEach((p, i) => near(p[0], 255, 2, `${type} at ${edge[i]}`));
         await app.studio((s) => s.actions.removeEffect(s.editor.comp().layers[0].id, s.editor.comp().layers[0].effects[0].id));
       }
+    },
+
+    'fluid stirs a layer without losing any of it, and looks the same in every size': async (app) => {
+      await app.blank({ width: 640, height: 360, fps: 30, duration: 8 });
+      await app.studio((s) => {
+        s.actions.updateComposition(s.editor.comp().id, { background: '#000000' });
+        s.actions.addLayer('shape', { name: 'Dot', transform: { position: [320, 180] }, props: { shape: 'ellipse', size: [160, 160], fill: '#ffffff' } });
+      });
+      const frame = async () => {
+        const picture = await app.picture(640);
+        return { picture, light: picture.reduce((n, v, i) => (i % 4 ? n : n + v), 0) / 255 };
+      };
+      const plain = await frame();
+      const set = (values) =>
+        app.studio((s, values) => {
+          const l = s.editor.comp().layers[0];
+          for (const [k, v] of Object.entries(values)) s.actions.setProp([l.id], `effects.${l.effects[0].id}.${k}`, v);
+        }, values);
+      await app.studio((s) => s.actions.addEffect('fluid', [s.editor.comp().layers[0].id]));
+      await set({ amount: 0, size: 120 });
+      samePicture((await frame()).picture, plain.picture, 'without any flow', 0);
+
+      await set({ amount: 100 });
+      const stirred = await frame();
+      const moved = stirred.picture.filter((v, i) => Math.abs(v - plain.picture[i]) > 60).length / stirred.picture.length;
+      assert.ok(moved > 0.03, `${(moved * 100).toFixed(1)} % of the picture is different`);
+      near(stirred.light, plain.light, plain.light * 0.03, 'as much of it as before');
+      const small = await app.page.evaluate(async () => {
+        const c = await window.studio.engine.exactFrame(320);
+        const g = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }).getContext('2d');
+        g.drawImage(c, 0, 0, 640, 360);
+        return { width: c.width, bytes: [...g.getImageData(0, 0, 640, 360).data] };
+      });
+      assert.equal(small.width, 320);
+      // the edges are softer when they come from half as many pixels
+      const off = small.bytes.filter((v, i) => Math.abs(v - stirred.picture[i]) > 90).length / small.bytes.length;
+      assert.ok(off < 0.01, `${(off * 100).toFixed(2)} % is different in a small preview`);
+
+      await app.time(1);
+      const later = await frame();
+      assert.ok(later.picture.some((v, i) => Math.abs(v - stirred.picture[i]) > 120), 'the swirls change with time');
+      await app.time(0);
+      samePicture((await frame()).picture, stirred.picture, 'back at the start', 0);
+      await set({ loss: 1 });
+      assert.equal((await frame()).light, 0, 'dissolved');
+    },
+
+    'presets let a layer flow in and out with one effect that stays with a scripted layer': async (app) => {
+      await app.blank({ width: 640, height: 360, fps: 30, duration: 8 });
+      const script = await app.studio(async (s) => {
+        const id = s.actions.newScript('scene', { name: 'Star', live: false, code: 'scene.create("star", { name: "Star", outerRadius: 90, color: "#FFB000" });' }, { open: false });
+        await s.scripts.runScene(id);
+        return id;
+      });
+      await app.select('Star');
+      const whole = await app.picture(320);
+      await app.panel('Effects & Presets');
+      const apply = async (time, name) => {
+        await app.time(time);
+        await app.page.fill('[data-testid=fx-search]', name);
+        await app.page.locator('[data-preset]').first().dblclick();
+        await app.settle();
+      };
+      await apply(0, 'Flow In');
+      await apply(3, 'Flow Out');
+      const { effects } = await app.layer('Star');
+      assert.deepEqual(effects.map((e) => [e.type, e.params.amount.keyframes.length, e.params.loss.keyframes.length]), [['fluid', 4, 4]]);
+      const at = async (t) => {
+        await app.time(t);
+        return app.picture(320);
+      };
+      const empty = await at(0);
+      assert.ok(empty.every((v, i) => v === empty[i % 4]), 'nothing at the start');
+      assert.notDeepEqual(await at(0.5), empty, 'on its way');
+      samePicture(await at(2.5), whole, 'the whole star in between', 0);
+      samePicture(await at(5), empty, 'nothing at the end', 0);
+
+      await app.studio((s, id) => s.scripts.runScene(id), script);
+      assert.equal((await app.layer('Star')).effects.length, 1, 'still there after the script has run again');
+      await app.studio((s) => s.run('edit.undo'));
     },
 
     'edge pixels are repeated when asked for, and shapes with effects stay smooth': async (app) => {

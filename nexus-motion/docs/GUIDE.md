@@ -220,6 +220,8 @@ Shift keeps a diamond on one line, and turns handles in steps. The points of dra
 
 **Effects.** Double-click one in **Effects & Presets**, or drag it onto a layer. They stack: the first in the list is applied first. Drag to reorder, switch single ones off, animate every value. Delete and Ctrl+D act on the one you clicked last. All of them, with their settings, are in the [reference](REFERENCE.md#effects).
 
+**Liquids.** *Fluid* carries a layer away with a swirling flow, like ink in water. Animate *Flow* from or to 0 and the layer takes shape or dissolves; the presets **Flow In** and **Flow Out** do that for you. *Smear* and a *Drift* upwards make smoke of it. On an adjustment layer it stirs everything below, like marbled paper.
+
 **Your own effects.** *Custom GLSL Shader* is an effect with a code editor. `uniform` lines become properties that can be animated. [Effects](SCRIPTING.md#effects) explains the format; the AI Hub can write them for you.
 
 **Presets** make keyframes or expressions at the playhead: entrances, exits, emphasis, loops, text. The result is ordinary animation, free to be changed.

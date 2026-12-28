@@ -190,12 +190,27 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
     params: [P.num('amount', 'Amount', 6, { min: 0, softMax: 60, unit: 'px' }), P.bool('radial', 'Radial (Lens)', true), P.angle('angle', 'Angle', 0, { description: 'Used when not radial' })],
   },
   {
-    type: 'turbulentDisplace', name: 'Turbulent Displace', category: 'Distort', keywords: ['fluid', 'liquid', 'warp', 'heat haze', 'noise', 'displacement'],
+    type: 'turbulentDisplace', name: 'Turbulent Displace', category: 'Distort', keywords: ['liquid', 'warp', 'heat haze', 'noise', 'displacement'],
     params: [
       P.num('amount', 'Amount', 24, { min: 0, softMax: 300, unit: 'px' }),
       P.num('size', 'Size', 120, { min: 1, softMax: 1000, unit: 'px' }),
       P.num('complexity', 'Complexity', 3, { min: 1, max: 8, step: 1 }),
       P.num('evolution', 'Evolution Speed', 0.6, { step: 0.01 }),
+      P.num('seed', 'Seed', 1, { step: 1 }),
+      edges(),
+    ],
+  },
+  {
+    type: 'fluid', name: 'Fluid', category: 'Distort', keywords: ['liquid', 'ink', 'smoke', 'swirl', 'flow', 'water', 'paint', 'marble', 'curl noise', 'turbulence'],
+    description: 'Carries the layer away with a swirling flow, like ink in water or smoke. Animate Flow from or to 0 to let it take shape or dissolve',
+    params: [
+      P.num('amount', 'Flow', 200, { min: 0, softMax: 1000, unit: 'px', description: 'How far the layer is carried at most. 0 leaves it as it is' }),
+      P.num('size', 'Size of Swirls', 260, { min: 1, softMax: 1500, unit: 'px' }),
+      P.num('detail', 'Detail', 3, { min: 1, max: 6, step: 0.1, description: 'How much smaller swirls there are in the large ones' }),
+      P.pct('smear', 'Smear', 0.3, { description: 'Draws what flows out into veils' }),
+      P.pct('loss', 'Dissolve', 0, { description: 'Thins out what has come far. 100% leaves nothing' }),
+      P.vec2('drift', 'Drift', [0, 0], { unit: 'px', description: 'Where everything goes besides: upwards for smoke, downwards for paint' }),
+      P.num('evolution', 'Evolution Speed', 0.5, { step: 0.01, description: 'How fast swirls form and vanish' }),
       P.num('seed', 'Seed', 1, { step: 1 }),
       edges(),
     ],

@@ -3,6 +3,9 @@ import { BLEND_GLSL, COLOR_GLSL, FILTER_HEADER, NOISE_GLSL } from '../gl/glsl';
 
 const H = FILTER_HEADER;
 
+/** Most steps in which the fluid effect follows a way back. */
+export const FLUID_STEPS = 32;
+
 export const SHADERS = {
   sharpen: `${H}
 uniform float uAmount;
@@ -359,6 +362,84 @@ void main() {
   int oct = int(clamp(uComplexity, 1.0, 8.0));
   vec2 d = vec2(nxFbm(p, oct), nxFbm(p + vec3(31.7, 11.3, 5.1), oct));
   finalColor = nxSamplePx(px + d * uAmount);
+}`,
+
+  // Every pixel is followed back to where the flow has brought it from. The flow is the curl of a noise,
+  // which has neither sources nor drains: it stirs, and what it stirs does not get more or less. The
+  // gradients of the noise turn, which lets swirls form and die where they are.
+  fluid: `${H}
+${NOISE_GLSL}
+uniform float uAmount;
+uniform float uSize;
+uniform float uDetail;
+uniform float uSmear;
+uniform float uLoss;
+uniform vec2 uDrift;
+uniform float uEvolution;
+uniform float uSeed;
+uniform float uStep;
+
+const mat2 TILT = mat2(0.8, 0.6, -0.6, 0.8);
+
+vec2 pointer(vec2 cell) {
+  float h = nxHash12(cell + uSeed * 7.13);
+  float a = 6.2831853 * (h + uEvolution * (0.1 + 0.2 * fract(h * 91.7)) * (h > 0.5 ? 1.0 : -1.0));
+  return vec2(cos(a), sin(a));
+}
+
+// how steep the noise is at a point
+vec2 slope(vec2 p) {
+  vec2 i = floor(p), f = p - i;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  vec2 ga = pointer(i), gb = pointer(i + vec2(1.0, 0.0)), gc = pointer(i + vec2(0.0, 1.0)), gd = pointer(i + 1.0);
+  float a = dot(ga, f), b = dot(gb, f - vec2(1.0, 0.0)), c = dot(gc, f - vec2(0.0, 1.0)), d = dot(gd, f - 1.0);
+  float k = a - b - c + d;
+  return ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * k + vec2(b, c) - a);
+}
+
+vec2 flow(vec2 p) {
+  vec2 v = vec2(0.0);
+  mat2 axes = TILT;
+  float scale = 1.0 / uSize, k = 1.0;
+  for (int i = 0; i < 6; i++) {
+    float part = clamp(uDetail - float(i), 0.0, 1.0);
+    if (part <= 0.0) break;
+    vec2 s = slope(axes * p * scale + float(i) * 19.7) * axes;
+    v += k * part * vec2(s.y, -s.x);
+    axes = TILT * axes;
+    scale *= 2.0;
+    k *= 0.6;
+  }
+  v *= 0.6;
+  // the fastest places are slowed down, so that nothing goes farther than asked for
+  return v / max(1.0, length(v)) * uAmount + uDrift;
+}
+
+void main() {
+  vec2 start = nxPixel(), p = start, v = flow(p), last = v;
+  vec4 sum = vec4(0.0);
+  float total = 0.0, from = 1.0 - uSmear;
+  for (int i = 0; i < ${FLUID_STEPS}; i++) {
+    float a = float(i) * uStep;
+    if (a >= 1.0) break;
+    float h = min(uStep, 1.0 - a);
+    // the flow in the middle of the step: looked up once, then told from how it changed before
+    vec2 q = p - h * (i == 0 ? flow(p - 0.5 * h * v) : v + (v - last) * 0.5 * h / uStep);
+    // what is smeared comes from a stretch of the way, not from its end alone
+    for (int j = 0; j < 6; j++) {
+      float x = max(float(j) / 6.0, (from - a) / h), y = float(j + 1) / 6.0;
+      if (x >= y) continue;
+      sum += nxSamplePx(mix(p, q, 0.5 * (x + y))) * (y - x) * h;
+      total += (y - x) * h;
+    }
+    p = q;
+    last = v;
+    if (a + uStep < 1.0) v = flow(p);
+  }
+  vec4 color = total > 0.0 ? sum / total : nxSamplePx(p);
+  float far = length(p - start) / max(uAmount + length(uDrift), 1.0);
+  finalColor = color * smoothstep(0.0, 0.4, (1.0 - uLoss) * 1.4 - far);
 }`,
 
   displacementMap: `${H}
