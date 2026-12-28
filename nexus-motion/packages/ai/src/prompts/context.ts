@@ -34,11 +34,11 @@ export interface ContextOptions {
 
 const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
 
-function value(v: unknown): string {
+function plain(v: unknown): string {
   if (typeof v === 'number') return String(round(v));
   if (typeof v === 'string') return JSON.stringify(v.length > 80 ? `${v.slice(0, 77)}...` : v);
   if (typeof v === 'boolean') return String(v);
-  if (Array.isArray(v)) return `[${v.map(value).join(', ')}]`;
+  if (Array.isArray(v)) return `[${v.map(plain).join(', ')}]`;
   if (v && typeof v === 'object' && 'vertices' in v) return `path(${(v as { vertices: unknown[] }).vertices.length} points)`;
   return JSON.stringify(v);
 }
@@ -50,7 +50,7 @@ const easingName = (e: unknown): string => {
   return o.name ? ` ${o.name}` : o.type && o.type !== 'linear' ? ` ${o.type}` : '';
 };
 
-function animation(p: AnimProp): string {
+function animation(p: AnimProp, value: (v: unknown) => string = plain): string {
   const k = p.keyframes ?? [];
   if (k.length) {
     // the easing belongs to the segment after a keyframe, so the last one has none
@@ -63,8 +63,10 @@ function animation(p: AnimProp): string {
 
 const isDefault = (p: AnimProp, d: PropertyDescriptor) => !p.keyframes?.length && !p.expression && JSON.stringify(p.value) === JSON.stringify(d.default);
 
-function entries(record: Record<string, AnimProp>, descs: PropertyDescriptor[]): string[] {
+function entries(record: Record<string, AnimProp>, descs: PropertyDescriptor[], project: Project): string[] {
   const out: string[] = [];
+  // files and compositions go by their names, as in scripts
+  const named = (v: unknown) => plain([...project.assets, ...project.compositions].find((x) => x.id === v)?.name ?? v);
   for (const d of descs) {
     const p = record[d.key];
     if (!p || isDefault(p, d)) continue;
@@ -72,8 +74,8 @@ function entries(record: Record<string, AnimProp>, descs: PropertyDescriptor[]):
       out.push(`${d.key}: GLSL (${String(p.value).split('\n').length} lines)`);
       continue;
     }
-    const expr = p.expression && p.expressionEnabled !== false ? ` expression ${value(p.expression)}` : '';
-    out.push(`${d.key}: ${animation(p)}${expr}`);
+    const expr = p.expression && p.expressionEnabled !== false ? ` expression ${plain(p.expression)}` : '';
+    out.push(`${d.key}: ${animation(p, d.type === 'asset' || d.type === 'font' ? named : plain)}${expr}`);
   }
   return out;
 }
@@ -85,10 +87,10 @@ export function describeLayer(layer: Layer, comp: Composition, project: Project)
   const transform = layer.separatePosition
     ? [
         ...(['positionX', 'positionY'] as const).flatMap((k) => (layer.transform[k] ? [`${k === 'positionX' ? 'x' : 'y'}: ${animation(layer.transform[k])}`] : [])),
-        ...entries(layer.transform, TRANSFORM_PROPS.filter((d) => !d.key.startsWith('position'))),
+        ...entries(layer.transform, TRANSFORM_PROPS.filter((d) => !d.key.startsWith('position')), project),
       ]
-    : [`position: ${animation(layer.transform.position)}${layer.transform.position.expression ? ` expression ${value(layer.transform.position.expression)}` : ''}`, ...entries(layer.transform, TRANSFORM_PROPS.filter((d) => !d.key.startsWith('position')))];
-  bits.push(...transform, ...entries(layer.props, layerPropDescriptors(layer)));
+    : [`position: ${animation(layer.transform.position)}${layer.transform.position.expression ? ` expression ${plain(layer.transform.position.expression)}` : ''}`, ...entries(layer.transform, TRANSFORM_PROPS.filter((d) => !d.key.startsWith('position')), project)];
+  bits.push(...transform, ...entries(layer.props, layerPropDescriptors(layer), project));
   const source = layer.source?.assetId ? project.assets.find((a) => a.id === layer.source!.assetId)?.name : layer.source?.compositionId ? findComposition(project, layer.source.compositionId)?.name : null;
   if (source) bits.push(`source: ${JSON.stringify(source)}`);
   if (layer.blendMode !== 'normal') bits.push(`blendMode: ${layer.blendMode}`);
@@ -96,9 +98,9 @@ export function describeLayer(layer: Layer, comp: Composition, project: Project)
   if (layer.groupId) bits.push(`in group: ${JSON.stringify(name(layer.groupId) ?? '?')}`);
   if (layer.matte) bits.push(`matte: ${JSON.stringify(name(layer.matte.layerId) ?? '?')} (${layer.matte.mode})`);
   if (layer.startTime) bits.push(`layer time 0 is at ${round(layer.startTime)}s`);
-  for (const e of layer.effects) bits.push(`effect ${e.type}${e.name && e.name !== e.type && e.name !== getEffectDescriptor(e.type)?.name ? ` ${JSON.stringify(e.name)}` : ''}${e.enabled ? '' : ' (off)'} {${entries(e.params, effectParamDescriptors(e)).join(', ')}}`);
+  for (const e of layer.effects) bits.push(`effect ${e.type}${e.name && e.name !== e.type && e.name !== getEffectDescriptor(e.type)?.name ? ` ${JSON.stringify(e.name)}` : ''}${e.enabled ? '' : ' (off)'} {${entries(e.params, effectParamDescriptors(e), project).join(', ')}}`);
   if (layer.masks.length) bits.push(`${layer.masks.length} mask${layer.masks.length > 1 ? 's' : ''}`);
-  for (const o of layer.objects ?? []) bits.push(`3D ${o.kind} ${JSON.stringify(o.name)} {${entries(o.props, object3DDescriptors(o.kind)).join(', ')}}`);
+  for (const o of layer.objects ?? []) bits.push(`3D ${o.kind} ${JSON.stringify(o.name)} {${entries(o.props, object3DDescriptors(o.kind), project).join(', ')}}`);
   return bits.join(', ');
 }
 
@@ -142,7 +144,7 @@ export function projectContext(o: ContextOptions): string {
     }
     for (const s of project.scripts) {
       const set = s.compositionId === comp.id ? (s.controls ?? []).filter((c) => c.value !== undefined) : [];
-      if (set.length) lines.push(`Set by the user in the fields of the script ${JSON.stringify(s.name)}, instead of the values in its code: ${set.map((c) => `${c.key}: ${value(c.value)}`).join(', ')}`);
+      if (set.length) lines.push(`Set by the user in the fields of the script ${JSON.stringify(s.name)}, instead of the values in its code: ${set.map((c) => `${c.key}: ${plain(c.value)}`).join(', ')}`);
     }
     if (comp.markers.length) lines.push(`Markers: ${comp.markers.slice(0, 40).map((m) => `${round(m.time, 2)}s ${JSON.stringify(m.label)}`).join(', ')}`);
   }
@@ -169,5 +171,5 @@ const beat = ({ sound }: Asset) => (sound?.tempo ? `${round(sound.tempo, 1)} bpm
 /** Current value of a property, for prompts about one property. */
 export function describeProperty(layer: Layer, path: string, prop: AnimProp, compTime: number): string {
   const t = (compTime - layer.startTime) / (layer.stretch || 1);
-  return `${path} of ${JSON.stringify(layer.name)}, now ${value(evaluateProp(prop, t, getPropType(layer, path)))}${prop.keyframes?.length ? `, keyframes ${animation(prop)}` : ''}`;
+  return `${path} of ${JSON.stringify(layer.name)}, now ${plain(evaluateProp(prop, t, getPropType(layer, path)))}${prop.keyframes?.length ? `, keyframes ${animation(prop)}` : ''}`;
 }

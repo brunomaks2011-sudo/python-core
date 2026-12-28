@@ -58,7 +58,7 @@ The picture follows while you type. The circle is a layer in the timeline with a
 | **[Animation](docs/GUIDE.md#the-timeline)** | Keyframes for every property, easing, springs, a graph editor, motion paths, [physics](docs/SCRIPTING.md#falling-bouncing-piling-up), [expressions](docs/EXPRESSIONS.md), time remapping, nested compositions, groups, parents |
 | **[Graphics](docs/GUIDE.md#layers)** | Shapes, text that appears letter by letter, images, video, particles, shaders, 24 blending modes, masks, mattes, motion blur |
 | **[Effects](docs/REFERENCE.md#effects)** | 44 of them, stackable and animated, and your own in GLSL |
-| **[3D](docs/GUIDE.md#3d)** | Scenes with objects, text, models, lights, shadows, particles and a camera, as layers among the others |
+| **[3D](docs/GUIDE.md#3d)** | Scenes with objects, text, models, lights, shadows, particles and a camera, as layers among the others. Images, videos and whole compositions as textures |
 | **[Sound](docs/GUIDE.md#sound)** | Waveforms, beats and loudness that animation can follow |
 | **[AI Hub](docs/AI_HUB.md)** | Scenes, animation, effects, code, pictures, sound and video with Claude, OpenAI, Gemini, Replicate, Runway or a model on your own computer. Every result can be edited |
 | **[Plugins](docs/PLUGIN_SDK.md)** | Seven come with it. One file adds effects, commands, generators, presets, easings and panels |

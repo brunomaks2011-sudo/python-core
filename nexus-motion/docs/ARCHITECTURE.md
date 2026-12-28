@@ -52,7 +52,7 @@ Composition ──► CompositionEvaluator ──► CompRenderer ──► canv
 
 1. The [evaluator](../packages/core/src/animation/evaluator.ts) turns keyframes and expressions into values, applies parents, groups and the camera, and keeps every value within its limits.
 2. The [CompRenderer](../packages/engine/src/compose/CompRenderer.ts) keeps one node per layer and updates it. Per layer: content → masks → effects → opacity and blend mode → track matte.
-3. Each kind of layer has its own content class in [`engine/src/layers`](../packages/engine/src/layers). A 3D scene is drawn by [Three.js](../packages/engine/src/three) into a texture and then treated like any other layer.
+3. Each kind of layer has its own content class in [`engine/src/layers`](../packages/engine/src/layers). A 3D scene is drawn by [Three.js](../packages/engine/src/three) into a texture and then treated like any other layer. A picture inside of something else (the texture of a 3D object, the map of an effect, an input of a shader) can be an image, a video or a composition; [`pictures.ts`](../packages/engine/src/layers/pictures.ts) brings it to the right time. Three.js has a graphics context of its own, so [`Surfaces.ts`](../packages/engine/src/three/Surfaces.ts) hands it the pictures on a canvas, and only when they have changed.
 4. The effects of a layer run in one [StackFilter](../packages/engine/src/compose/StackFilter.ts), which also does the 24 blend modes.
 
 All of it is a function of time. Particles, noise and random numbers are calculated from seeds, not simulated frame by frame. So any frame can be drawn directly, and an export shows what the viewer showed.

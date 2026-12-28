@@ -263,6 +263,10 @@ Lights and groups cannot be seen in the picture, so the viewer shows icons for t
 
 **The camera.** Drag with the 3D camera tool (O) to look around, with Shift to move sideways; the wheel changes the distance. **Layer ▸ Aim 3D Camera at Selected Object** turns it to an object, and from then on it circles around that. Position, target and field of view can be animated. The grid button shows the floor of the scene.
 
+**Textures.** With *Texture*, an object is covered with an image, a video or a composition of the project. Videos and compositions run along and start over at their end. So the screen of a phone in a 3D scene can show an animation that you go on editing in its own composition. What is transparent in the picture is open.
+
+An object turns white when it gets a texture, because its color tints the picture, and a plane takes the proportions of the picture. Both keep what you have set yourself. For the exact colors of the picture, without light and shade, set the *Material* of the object to *Unlit* and the *Tone Mapping* of the layer to *None*.
+
 *Bloom* and *Depth of field* are properties of the layer.
 
 A 3D scene is a layer like any other. It takes effects, masks and blending modes, and other layers can be in front of it or behind.

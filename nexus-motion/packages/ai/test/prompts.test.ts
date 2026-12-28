@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAsset, createEffect, createLayer, createProject, createScript, effectRegistry, generatorRegistry, layerTypeRegistry, OBJECT3D_KINDS, P, setKeyframe, type EffectDescriptor } from '@nexus/core';
+import { createAsset, createComposition, createEffect, createLayer, createObject3D, createProject, createScript, effectRegistry, generatorRegistry, layerTypeRegistry, OBJECT3D_KINDS, P, setKeyframe, type EffectDescriptor } from '@nexus/core';
 import { macroReference, projectContext, requestTurn, sceneReference, systemPrompt, type ChatMode } from '../src';
 
 describe('API reference', () => {
@@ -13,6 +13,13 @@ describe('API reference', () => {
     for (const k of OBJECT3D_KINDS) expect(ref).toContain(`- ${k}:`);
     for (const t of layerTypeRegistry.all()) for (const p of t.props.filter((x) => !x.hidden && x.type !== 'code' && x.key !== 'shape')) expect(ref.includes(p.key), `${t.type}.${p.key}`).toBe(true);
     expect(macroReference()).toContain('selection');
+  });
+
+  it('tells which kinds of files a property takes', () => {
+    const lines = sceneReference().split('\n');
+    expect(lines.find((l) => l.startsWith('Every solid'))).toContain('map:image|video|composition name');
+    expect(lines.find((l) => l.startsWith('- displacementMap'))).toContain('map:image|video|composition name');
+    expect(lines.find((l) => l.startsWith('- model'))).toContain('asset:model name');
   });
 
   it('includes effects contributed by plugins', () => {
@@ -43,7 +50,7 @@ describe('API reference', () => {
   });
 
   it('stays small enough to send with every conversation', () => {
-    for (const m of ['scene', 'animation', 'effect', 'code'] as ChatMode[]) expect(systemPrompt(m).length, m).toBeLessThan(28_000);
+    for (const m of ['scene', 'animation', 'effect', 'code'] as ChatMode[]) expect(systemPrompt(m).length, m).toBeLessThan(29_000);
   });
 });
 
@@ -79,6 +86,27 @@ describe('project context', () => {
     expect(text).toContain('"logo.png" (image, 512x256)');
     expect(text).not.toContain('letterSpacing'); // still at its default
     expect(text).not.toContain(title.id);
+  });
+
+  it('calls files and compositions by their names wherever they are used', () => {
+    const { project, comp, title } = sample();
+    const [logo] = project.assets;
+    const screen = createComposition({ name: 'Screen' });
+    const font = createAsset({ name: 'House.ttf', kind: 'font', uri: 'idb://f' });
+    project.compositions.push(screen);
+    project.assets.push(font);
+    title.props.font = { value: font.id };
+    title.effects = [createEffect('displacementMap', { map: screen.id })];
+    const space = createLayer('scene3d', comp, { name: 'Space' });
+    space.objects = [createObject3D('plane', { map: logo.id }, 'Wall')];
+    setKeyframe(space.objects[0].props.map, 0, logo.id, 'hold');
+    setKeyframe(space.objects[0].props.map, 2, screen.id, 'hold');
+    comp.layers.push(space);
+    const text = projectContext({ project, compId: comp.id });
+    expect(text).toContain('font: "House.ttf"');
+    expect(text).toContain('effect displacementMap {map: "Screen"}');
+    expect(text).toContain('3D plane "Wall" {map: {0s: "logo.png" hold; 2s: "Screen"}}');
+    for (const x of [logo, screen, font]) expect(text).not.toContain(x.id);
   });
 
   it('gives the tempo of music, and not the data it came from', () => {

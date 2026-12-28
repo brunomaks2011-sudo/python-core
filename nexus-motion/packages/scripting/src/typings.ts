@@ -686,7 +686,7 @@ interface MacroProject {
   readonly compositions: MacroComp[];
   comp(nameOrId: string): MacroComp | null;
   readonly assets: AssetInfo[];
-  createComposition(opts?: { name?: string; width?: number; height?: number; fps?: number; duration?: number; background?: string }): MacroComp;
+  createComposition(opts?: { name?: string; width?: number; height?: number; fps?: number; duration?: number; background?: string; transparent?: boolean }): MacroComp;
 }
 `;
 
@@ -720,6 +720,7 @@ interface PluginEffect {
    * reads the layer, uResolution is its size in its own pixels, nxPx(vec2) a distance in them as a step in uv,
    * uTime the time in seconds. Uniforms become parameters:
    * \`uniform float uAmount; // @param label="Amount" min=0 max=1 default=0.5\`
+   * A sampler2D is a picture: an image, a video or a composition of the project. texture(uPicture, uv) reads it.
    */
   glsl?: string;
   /** Several shaders instead, each working on what the one before it made. */

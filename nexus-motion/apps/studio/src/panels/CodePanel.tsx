@@ -627,6 +627,7 @@ const HELP: Record<string, Array<[string, string]>> = {
     ['vec4 effect(vec2 uv)', 'Effect shaders: return the color for uv; sampleTexture(uv) reads the layer'],
     ['void mainImage(out vec4 c, in vec2 fragCoord)', 'Shader layers (Shadertoy style): iTime, iResolution'],
     ['uniform float uX; // @param min=0 max=1', 'Expose uniforms as animatable properties (type=color for vec3/vec4)'],
+    ['uniform sampler2D uX; // @param', 'An image, a video or a composition of the project. texture(uX, uv) reads it. Shadertoy code finds its channels by itself'],
   ],
 };
 

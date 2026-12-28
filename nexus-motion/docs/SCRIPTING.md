@@ -100,7 +100,7 @@ scene.create("rect", { x: 700, y: 750, width: 300, height: 260, gradient: { type
 scene.create("text", { x: 1300, y: 750, text: "Two\nlines", fontSize: 120, font: "Space Grotesk", fontWeight: 700, color: "#FFFFFF", align: "left" });
 ```
 
-Pictures, video and sound are used by the name they have in the Project panel: `scene.create("image", { asset: "logo.png" })`. `scene.assets()` lists what there is.
+Pictures, videos, sounds, fonts and compositions are used by the name they have in the Project panel: `scene.create("image", { asset: "logo.png" })`, `scene.create("precomp", { composition: "Intro" })`. `scene.assets()` lists the files.
 
 `layer.bounds()` is the room that a layer takes in the picture: its middle `x` and `y`, `width`, `height`, `left`, `top`, `right` and `bottom`. Texts are measured with their fonts, so what is built around them fits:
 
@@ -350,6 +350,24 @@ void mainImage(out vec4 color, in vec2 pixel) {
 
 Uniforms with an `@param` comment become properties that can be edited and animated. The [Plugin SDK](PLUGIN_SDK.md#effects) explains the comment.
 
+A shader can read pictures: images, videos and compositions of the project. Declare them as `sampler2D`. The channels of code from [Shadertoy](https://www.shadertoy.com) work without that: `iChannel0: "jump.mp4"`. In an effect, channel 0 is the layer.
+
+```js scene
+scene.create("shader", {
+  width: scene.width,
+  height: scene.height,
+  code: `
+uniform sampler2D uClip; // @param label="Clip"
+uniform float uTiles; // @param label="Tiles" min=1 max=20 default=4
+vec4 effect(vec2 uv) {
+  vec4 color = nxTile(uClip, uv * uTiles);
+  float n = floor(uv.x * uTiles) + floor(uv.y * uTiles);
+  return vec4(color.rgb * (0.7 + 0.3 * sin(uTime * 2.0 + n)), color.a);
+}`,
+  uClip: "jump.mp4",
+});
+```
+
 ## 3D
 
 A `scene3d` layer has a scene of its own, with objects, lights and a camera. Its units are not pixels: with the default camera the picture is about 6 units high.
@@ -359,6 +377,14 @@ const space = scene.create("scene3d", { width: scene.width, height: scene.height
 const knot = space.object("torusKnot", { radius: 0.9, color: "#7C5CFF", metalness: 0.6, roughness: 0.25 });
 space.object("pointLight", { position: [3, 2, 3], color: "#00E5FF", intensity: 40 });
 animate(knot, { rotation: [180, 360, 0], duration: scene.duration, easing: "linear" });
+```
+
+`map` covers an object with an image, a video or a composition of the project. The object is white then unless you give it a color, which tints the picture, and a plane takes the proportions of the picture. A screen that shows its picture in the exact colors has the material `basic`, on a layer without tone mapping:
+
+```js scene
+const room = scene.create("scene3d", { width: scene.width, height: scene.height, toneMapping: "none" });
+const screen = room.object("plane", { map: "jump.mp4", material: "basic", rotation: [0, -40, 0] });
+animate(screen, { rotation: [0, 40, 0], duration: scene.duration, easing: "easeInOut" });
 ```
 
 GLTF models are objects too: import a `.glb` file and use `space.object("model", { asset: "robot.glb" })`.
@@ -420,7 +446,7 @@ range(count).forEach((i) => {
 scene.create("text", { x: 960, y: 540, text, fontSize: 160, color: "#FFFFFF" });
 ```
 
-A setting can have `value`, `min`, `max`, `step`, `unit`, `label`, `description`, `group`, `options` (a menu) and `type`: number, angle, percent, boolean, color, string, text, vec2, vec3, choice, font or asset.
+A setting can have `value`, `min`, `max`, `step`, `unit`, `label`, `description`, `group`, `options` (a menu) and `type`: number, angle, percent, boolean, color, string, text, vec2, vec3, choice, font or asset. An asset is a file; `kinds: ["image", "composition"]` says what can be chosen: image, video, audio, model or composition.
 
 **The last change wins.** A value that was set in the panel stays when the code changes, unless you change this very value in the code: then the code counts again.
 

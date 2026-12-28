@@ -40,7 +40,7 @@ export function describeProp(d: PropertyDescriptor): string {
     case 'color':
       return `${d.key}=${String(d.default)}`;
     case 'asset':
-      return `${d.key}:asset name`;
+      return `${d.key}:${(d.assetKinds ?? ['asset']).join('|')} name`;
     case 'code':
       return `${d.key}:GLSL`;
     case 'path':
@@ -75,7 +75,9 @@ export function objectReference(): string {
     const own = solids.includes(o) ? o.d.filter((d) => !names.has(key(d))) : o.d;
     return `- ${o.k}: ${props(own) || '—'}`;
   });
-  return `Every solid (${solids.map((o) => o.k).join(', ')}) also has: ${props(common)}\n${lines.join('\n')}`;
+  return `Every solid (${solids.map((o) => o.k).join(', ')}) also has: ${props(common)}
+map covers an object. It turns white then unless it is given a color, and a plane takes the proportions of the picture. Screens in exact colors: material basic, toneMapping none.
+${lines.join('\n')}`;
 }
 
 export function fontReference(): string {
@@ -125,7 +127,8 @@ uniform vec3 uColorA; // @param label="Color A" type=color default=#00E5FF
 uniform float uAngle; // @param type=angle default=45
 uniform vec2 uCenter; // @param default=0.5,0.5
 uniform int uMode; // @param label="Mode" options="Soft,Hard" default=0   → a menu, the shader gets the position in the list
-Uniforms can be float, int, bool, vec2, vec3 (vec4 for color with alpha). No textures, no buffers, no multi-pass. Loops need constant bounds.`;
+uniform sampler2D uPicture; // @param label="Picture"   → an image, video or composition that the user chooses in the inspector (scripts give its name); transparent until then
+Uniforms can be float, int, bool, vec2, vec3 (vec4 for color with alpha) and sampler2D. Read pictures with texture(uPicture, uv), which has the origin and alpha of the function it is used in. In effect(), nxTile(uPicture, uv) repeats a picture and nxCover(uPicture, uv) is the uv that fills the layer undistorted. No buffers, no multi-pass. Loops need constant bounds.`;
 
 const CONTROLS = `const { title, accent, dots, look } = controls({ title: "Hello", accent: "#00E5FF", dots: { value: 12, min: 3, max: 60, step: 1, label: "Number of dots" }, look: { options: ["soft", "hard"] } }) declares values that the user can change in the inspector without touching the code, and returns what they are now. Give the value itself, or {value, min, max, step, unit, label, options, type: "text" (several lines) | "angle" | "percent" | "font", group}. Call it once, at the top.`;
 

@@ -46,6 +46,7 @@ export interface CompositionInit {
   fps?: number;
   duration?: number;
   background?: string;
+  transparent?: boolean;
 }
 
 export function createComposition(init: CompositionInit = {}): Composition {
@@ -58,7 +59,7 @@ export function createComposition(init: CompositionInit = {}): Composition {
     fps: init.fps ?? 30,
     duration,
     background: init.background ?? '#0B0D12',
-    transparent: false,
+    transparent: init.transparent ?? false,
     layers: [],
     markers: [],
     workArea: [0, duration],

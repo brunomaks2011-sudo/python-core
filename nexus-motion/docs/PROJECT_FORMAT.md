@@ -107,7 +107,7 @@ Every property that can be animated is an object:
 | `expression` | JavaScript that is calculated for every frame, see [Expressions](EXPRESSIONS.md) |
 | `expressionEnabled` | `false` switches it off |
 
-Depending on the property, a value is a number, `true` or `false`, a text, a color (`"#rrggbb"` or `"#rrggbbaa"`), a point (`[x, y]` or `[x, y, z]`), or a path: `{ "closed": true, "vertices": [{ "p": [0, 0], "i": [0, 0], "o": [0, 0] }] }`, where `i` and `o` are the handles relative to `p`.
+Depending on the property, a value is a number, `true` or `false`, a text, a color (`"#rrggbb"` or `"#rrggbbaa"`), a point (`[x, y]` or `[x, y, z]`), or a path: `{ "closed": true, "vertices": [{ "p": [0, 0], "i": [0, 0], "o": [0, 0] }] }`, where `i` and `o` are the handles relative to `p`. Where a file or a composition is chosen, as for the `map` of a 3D object, the value is its `id`.
 
 **Keyframes** have an `id`, a `time`, a `value` and optionally `easing`, `inTangent` and `outTangent`. Their time is the layer's own, so it moves along when the layer is moved. The easing belongs to the way from this keyframe to the next. Without one, the way is linear.
 

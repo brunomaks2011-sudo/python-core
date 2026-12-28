@@ -172,6 +172,9 @@ vec4 effect(vec2 uv) {
 |---|---|
 | `vec4 effect(vec2 uv)` | Called for every pixel. `uv` runs from 0, 0 (top left) to 1, 1 across the layer, and turns and scales with it. |
 | `sampleTexture(uv)` | The picture so far. Colors are premultiplied: a half transparent white is 0.5, 0.5, 0.5, 0.5. Outside of the layer it is empty. |
+| `uniform sampler2D uPicture; // @param` | A picture that is chosen in the Properties panel: an image, a video or a composition of the project. `texture(uPicture, uv)` reads it, premultiplied and from the top left as well. It is empty until something is chosen. |
+| `nxTile(uPicture, uv)` | The same, but it repeats beyond its edges. |
+| `nxCover(uPicture, uv)` | Where to read a picture so that it fills the layer without being stretched: `texture(uPicture, nxCover(uPicture, uv))`. |
 | `uResolution` | Size of the layer in its own pixels. |
 | `nxPx(vec2 px)` | A distance in those pixels as a step in `uv`. |
 | `uTime` | Time of the composition in seconds. |

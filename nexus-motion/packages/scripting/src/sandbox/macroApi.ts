@@ -411,7 +411,7 @@ export function createMacroApi(ctx: MacroContext): MacroApi {
     get assets() {
       return ctx.project.assets.map((a) => Object.freeze({ id: a.id, name: a.name, kind: a.kind, width: a.width, height: a.height, duration: a.duration }));
     },
-    createComposition: (opts: { name?: string; width?: number; height?: number; fps?: number; duration?: number; background?: string } = {}) => {
+    createComposition: (opts: { name?: string; width?: number; height?: number; fps?: number; duration?: number; background?: string; transparent?: boolean } = {}) => {
       const c = createComposition(opts);
       ctx.project.compositions.push(c);
       return new MacroComp(ctx, c);
