@@ -195,6 +195,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       SEP,
       cmd('play.toggle'),
       cmd('play.loop'),
+      cmd('play.mute'),
     ],
   },
   {

@@ -195,8 +195,10 @@ class Asking {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private decodeCtx: OfflineAudioContext | null = null;
+  /** Where everything comes together. The levels are measured here. */
   private master: GainNode | null = null;
-  private analyser: AnalyserNode | null = null;
+  /** From here to the speakers. */
+  private out: GainNode | null = null;
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;
   private playing: Scheduled[] = [];
@@ -209,8 +211,7 @@ export class AudioEngine {
   private from = 0;
   private ctxStart = 0;
   private failed = new Set<string>();
-  private volume = 1;
-  private mutedAll = false;
+  private loudness = 1;
   private active = false;
 
   constructor(
@@ -222,18 +223,16 @@ export class AudioEngine {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.mutedAll ? 0 : this.volume;
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 1024;
+      this.out = this.ctx.createGain();
+      this.out.gain.value = this.loudness;
       const split = this.ctx.createChannelSplitter(2);
       this.analyserL = this.ctx.createAnalyser();
       this.analyserR = this.ctx.createAnalyser();
       this.analyserL.fftSize = this.analyserR.fftSize = 1024;
-      this.master.connect(this.analyser);
       this.master.connect(split);
       split.connect(this.analyserL, 0);
       split.connect(this.analyserR, 1);
-      this.master.connect(this.ctx.destination);
+      this.master.connect(this.out).connect(this.ctx.destination);
     }
     return this.ctx;
   }
@@ -283,14 +282,10 @@ export class AudioEngine {
     return typeof AudioContext !== 'undefined';
   }
 
-  setVolume(v: number): void {
-    this.volume = Math.max(0, Math.min(2, v));
-    if (this.master) this.master.gain.value = this.mutedAll ? 0 : this.volume;
-  }
-
-  setMuted(m: boolean): void {
-    this.mutedAll = m;
-    if (this.master) this.master.gain.value = m ? 0 : this.volume;
+  /** How loud it is played here, from 0 to 1. Levels and exports do not depend on it. */
+  set volume(v: number) {
+    this.loudness = Math.max(0, Math.min(1, v));
+    if (this.ctx) this.out!.gain.setTargetAtTime(this.loudness, this.ctx.currentTime, 0.01);
   }
 
   /** Start playback at root time `from`. Returns immediately; missing buffers join when decoded. */

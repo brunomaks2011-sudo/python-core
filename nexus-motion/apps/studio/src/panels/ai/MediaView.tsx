@@ -9,7 +9,6 @@ import { useEditor } from '../../state/editor';
 import { Select, Toggle } from '../../components/fields';
 import { ui } from '../../state/ui';
 import { dragItems } from '../../services/drags';
-import { attachBlob } from '../../services/ai/images';
 import { isReady, modelInfo, useChoice, useConnect } from '../../services/ai/connect';
 import { showTab } from '../../services/ai/hub';
 import { PRESETS, SIZES, VIDEO, generate, improvePrompt, patchForm, pickImage, placeAsset, presetInfo, removeTask, retryTask, stopTask, taskOf, useMedia, type MediaForm, type MediaTask } from '../../services/ai/media';

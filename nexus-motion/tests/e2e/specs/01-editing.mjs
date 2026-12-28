@@ -138,6 +138,29 @@ room.object("box", { name: "Box" }).keys("position", [[0, [0, 0, 0]], [1, [-1110
       assert.ok(mid[1] > 200 && mid[0] < 80, `the ball is half way at 1 s (${mid})`);
     },
 
+    'shortcuts go on working after a dropdown was used': async (app) => {
+      await app.blank();
+      const id = await app.studio((s) => s.actions.addLayer('shape', { name: 'Box' }));
+      await app.studio((s, id) => s.editor.selectLayers([id]), id);
+      const mode = () => app.studio((s) => s.editor.comp().layers[0].blendMode);
+      const blend = app.page.locator('[data-panel=inspector]').getByTitle('Blend mode').or(app.page.locator('[data-panel=inspector] select')).first();
+      await blend.click();
+      await blend.selectOption('screen');
+      assert.equal(await mode(), 'screen');
+      await app.page.keyboard.press('Control+z');
+      assert.equal(await mode(), 'normal');
+      await app.page.keyboard.press('Space');
+      assert.equal(await app.studio((s) => s.editorState().playing), true, 'Space plays');
+      await app.page.keyboard.press('Space');
+      // somebody who works with the keyboard stays in the dropdown, and can undo as well
+      await blend.focus();
+      await app.page.keyboard.press('ArrowDown');
+      assert.notEqual(await mode(), 'normal');
+      assert.equal(await app.page.evaluate(() => document.activeElement.tagName), 'SELECT');
+      await app.page.keyboard.press('Control+z');
+      assert.equal(await mode(), 'normal');
+    },
+
     'duplicates, reorders, groups and deletes from the keyboard': async (app) => {
       await app.blank();
       await app.studio((s) => {

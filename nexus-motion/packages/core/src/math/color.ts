@@ -101,9 +101,6 @@ export function colorToNumber(input: string | RGBA): number {
   const c = typeof input === 'string' ? parseColor(input) : input;
   return (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
 }
-export function colorAlpha(input: string): number {
-  return parseColor(input)[3];
-}
 
 /**
  * From one color to another. The less a color shows, the less it counts: like in CSS, a color

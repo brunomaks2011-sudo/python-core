@@ -1165,6 +1165,7 @@ button.list-item {
   letter-spacing: 0.02em;
 }
 .meter {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1177,6 +1178,31 @@ button.list-item {
   border-radius: 2px;
   background: linear-gradient(90deg, #3ddc97 0%, #3ddc97 70%, #ffb020 85%, #ff4f6a 100%);
   transform-origin: 0 50%;
+}
+/* the volume is a handle on the meter */
+.meter > input {
+  position: absolute;
+  inset: -6px -4px;
+  width: calc(100% + 8px);
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: ew-resize;
+}
+.meter > input::-webkit-slider-thumb {
+  appearance: none;
+  width: 6px;
+  height: 14px;
+  border: 1px solid var(--bg-0);
+  border-radius: 3px;
+  background: var(--text-2);
+}
+.meter > input:hover::-webkit-slider-thumb {
+  background: var(--text);
+}
+.meter.off > input::-webkit-slider-thumb {
+  background: var(--text-faint);
 }
 
 /* ---------------------------------------------------------------- timeline */

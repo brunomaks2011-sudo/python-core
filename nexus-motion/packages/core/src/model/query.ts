@@ -10,7 +10,7 @@
  *   objects.<objectId>.<key>   scene3d object property
  *   timeRemap                  layer.timeRemap
  */
-import type { AnimProp, Composition, Effect, ID, Layer, Mask, Object3D, Project, PropValue, ValueType } from './types';
+import type { AnimProp, Composition, ID, Layer, Project, PropValue, ValueType } from './types';
 import { effectParamDescriptors } from '../registry/effects';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
 import { object3DDescriptors } from '../registry/objects3d';
@@ -54,18 +54,6 @@ export function findLayer(comp: Composition, id: string | null | undefined): Lay
     indexes.set(layers, index);
   }
   return index.get(id);
-}
-
-export function findLayerAnywhere(project: Project, id: string): { comp: Composition; layer: Layer } | undefined {
-  for (const comp of project.compositions) {
-    const layer = comp.layers.find((l) => l.id === id);
-    if (layer) return { comp, layer };
-  }
-  return undefined;
-}
-
-export function findLayerByName(comp: Composition, name: string): Layer | undefined {
-  return comp.layers.find((l) => l.name === name);
 }
 
 export interface ParsedPath {
@@ -274,16 +262,6 @@ export function shownLayerProps(layer: Layer): PropEntry[] {
   return all.filter(({ path, descriptor: d }) => !d.hidden && (!d.showIf || mixes.get(owner(path))!.some(d.showIf)));
 }
 
-export function findEffect(layer: Layer, id: string): Effect | undefined {
-  return layer.effects.find((e) => e.id === id);
-}
-export function findMask(layer: Layer, id: string): Mask | undefined {
-  return layer.masks.find((m) => m.id === id);
-}
-export function findObject(layer: Layer, id: string): Object3D | undefined {
-  return layer.objects?.find((o) => o.id === id);
-}
-
 /** Layers whose output feeds a track matte (rendered off-screen, hidden in the stack). */
 export function matteSourceIds(comp: Composition): Set<string> {
   const s = new Set<string>();
@@ -325,17 +303,6 @@ export const wouldCreateCycle = (project: Project, hostCompId: string, nestedCom
 /** Group membership helpers (members are contiguous directly below their group layer). */
 export function groupMembers(comp: Composition, groupId: string): Layer[] {
   return comp.layers.filter((l) => l.groupId === groupId);
-}
-
-export function isDescendantGroup(comp: Composition, layer: Layer, groupId: string): boolean {
-  let g = layer.groupId;
-  const guard = new Set<string>();
-  while (g && !guard.has(g)) {
-    if (g === groupId) return true;
-    guard.add(g);
-    g = findLayer(comp, g)?.groupId ?? null;
-  }
-  return false;
 }
 
 export function layerIndex(comp: Composition, id: string): number {

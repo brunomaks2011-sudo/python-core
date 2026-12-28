@@ -4,11 +4,9 @@
  */
 import {
   effectParamDescriptors,
-  evaluateProp,
   findComposition,
   getEffectDescriptor,
   getLayerType,
-  getPropType,
   layerPropDescriptors,
   object3DDescriptors,
   TRANSFORM_PROPS,
@@ -168,8 +166,3 @@ export function projectContext(o: ContextOptions): string {
 /** "120 bpm from 0.25 s", for files with music. */
 const beat = ({ sound }: Asset) => (sound?.tempo ? `${round(sound.tempo, 1)} bpm from ${round(parseFloat(sound.beats), 2)} s` : '');
 
-/** Current value of a property, for prompts about one property. */
-export function describeProperty(layer: Layer, path: string, prop: AnimProp, compTime: number): string {
-  const t = (compTime - layer.startTime) / (layer.stretch || 1);
-  return `${path} of ${JSON.stringify(layer.name)}, now ${plain(evaluateProp(prop, t, getPropType(layer, path)))}${prop.keyframes?.length ? `, keyframes ${animation(prop)}` : ''}`;
-}

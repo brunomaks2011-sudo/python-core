@@ -98,10 +98,6 @@ export class MaskRaster {
     return true;
   }
 
-  get textureSource() {
-    return this.texture?.source ?? null;
-  }
-
   destroy(): void {
     this.sprite.destroy();
     this.texture?.destroy(true);

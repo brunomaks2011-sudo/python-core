@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashPolyline, ellipsePath, flattenPath, lerpPath, parseSvgPath, pathBounds, pathLength, pathToSvg, pointInPath, polylineLength, rectPath, starPath, trimPolyline } from '../src';
+import { dashPolyline, ellipsePath, flattenPath, lerpPath, parseSvgPath, pathBounds, pathLength, pathToSvg, polylineLength, rectPath, starPath, trimPolyline } from '../src';
 
 describe('paths', () => {
   it('builds primitives with correct geometry', () => {
@@ -12,12 +12,6 @@ describe('paths', () => {
     expect(s.vertices).toHaveLength(10);
     const b = pathBounds(r);
     expect([b.x, b.y, b.width, b.height]).toEqual([-100, -50, 200, 100]);
-  });
-
-  it('hit-tests points', () => {
-    const r = rectPath(100, 100);
-    expect(pointInPath(r, [0, 0])).toBe(true);
-    expect(pointInPath(r, [80, 0])).toBe(false);
   });
 
   it('trims and dashes polylines', () => {

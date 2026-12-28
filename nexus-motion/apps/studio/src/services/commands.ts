@@ -2,7 +2,7 @@
  * Command registry. Menus, the command palette, toolbar buttons and keyboard shortcuts all
  * run the same commands, so every action is reachable from everywhere and testable.
  */
-import { CompositionEvaluator, Space, evenMotionSpeed, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, roundTo, setLayerProp, smoothMotionPath, straightenMotionPath, type Composition, type GeneratorDescriptor, type Layer, type LayerType, type Vec3 } from '@nexus/core';
+import { CompositionEvaluator, Space, evenMotionSpeed, findLayer, generatorRegistry, getLayerType, layerCanSound, layerKeyframeTimes, roundTo, setLayerProp, smoothMotionPath, straightenMotionPath, type GeneratorDescriptor, type Layer, type LayerType, type Vec3 } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Tool } from '../state/editor';
@@ -261,6 +261,7 @@ register([
   { id: 'play.prev10', label: 'Back 10 Frames', category: 'Playback', shortcut: 'Shift+PageUp', run: () => editor.stepFrames(-10) },
   { id: 'play.start', label: 'Go to Start', category: 'Playback', shortcut: 'Home', run: () => editor.setTime(0) },
   { id: 'play.end', label: 'Go to End', category: 'Playback', shortcut: 'End', run: () => editor.setTime(Infinity) },
+  { id: 'play.mute', label: 'Mute Preview', category: 'Playback', run: () => editor.sound({ muted: !useEditor.getState().sound.muted }), checked: () => useEditor.getState().sound.muted },
   { id: 'play.loop', label: 'Loop Playback', category: 'Playback', run: () => useEditor.setState((s) => ({ loop: !s.loop })), checked: () => useEditor.getState().loop },
 
   // Tools
@@ -418,12 +419,20 @@ function normalizeEvent(e: KeyboardEvent): string {
   return parts.join('+');
 }
 
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  if (el.closest?.('.monaco-editor')) return true;
-  const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+/** Inputs that one does not write in. */
+const CONTROLS = new Set(['range', 'checkbox', 'radio', 'color', 'button']);
+
+/** Whether keys are text where the focus is. */
+export function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement) return !CONTROLS.has(target.type);
+  return target instanceof HTMLTextAreaElement || target.isContentEditable || !!target.closest('.monaco-editor');
+}
+
+/** Whether a dropdown, slider or checkbox that has the focus is used with this key. */
+function worksWith(target: EventTarget | null, combo: string): boolean {
+  if (target instanceof HTMLSelectElement) return !combo.startsWith('Mod+');
+  return target instanceof HTMLInputElement && CONTROLS.has(target.type) && /^(Shift\+)?(Arrow\w+|Home|End|Page\w+|Space|Enter)$/.test(combo);
 }
 
 let shortcutMap: Map<string, string> | null = null;
@@ -447,9 +456,9 @@ export function installKeyboard(): () => void {
     if (e.defaultPrevented) return;
     if (!shortcutMap) buildShortcutMap();
     const combo = normalizeEvent(e);
-    const typing = isTyping(e.target);
+    if (worksWith(e.target, combo)) return;
     // inside text fields only modifier shortcuts (save, undo outside Monaco...) apply
-    if (typing) {
+    if (isTyping(e.target)) {
       const inMonaco = !!(e.target as HTMLElement).closest?.('.monaco-editor');
       const allowed = ['Mod+S', 'Mod+Shift+S', 'Mod+Enter', 'Mod+K', 'Mod+Shift+P', 'Mod+O', 'Mod+M', 'Mod+J'];
       if (!allowed.includes(combo) || (inMonaco && combo === 'Mod+K')) return;
@@ -465,8 +474,23 @@ export function installKeyboard(): () => void {
     e.preventDefault();
     run(id);
   };
+  // what was used with the mouse gives the keyboard back, so that Space plays again and does not open a dropdown
+  let mouse = false;
+  const byMouse = () => (mouse = true);
+  const byKey = () => (mouse = false);
+  const onChange = ({ target }: Event) => {
+    if (mouse && (target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && CONTROLS.has(target.type)))) target.blur();
+  };
+  window.addEventListener('pointerdown', byMouse, true);
+  window.addEventListener('keydown', byKey, true);
+  window.addEventListener('change', onChange);
   window.addEventListener('keydown', onKey);
-  return () => window.removeEventListener('keydown', onKey);
+  return () => {
+    window.removeEventListener('pointerdown', byMouse, true);
+    window.removeEventListener('keydown', byKey, true);
+    window.removeEventListener('change', onChange);
+    window.removeEventListener('keydown', onKey);
+  };
 }
 
 /** Arrow keys in the viewer: move the selected layers by pixels, or the 3D object by hundredths. */

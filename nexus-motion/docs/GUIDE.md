@@ -275,7 +275,7 @@ A 3D scene is a layer like any other. It takes effects, masks and blending modes
 
 ## Sound
 
-Import a sound and drop it into the timeline: the layer shows its waveform. Volume and pan can be animated. Video keeps its own sound; the speaker switch silences it. You can change things while it plays, and hear the difference at once.
+Import a sound and drop it into the timeline: the layer shows its waveform. Volume and pan can be animated. Video keeps its own sound; the speaker switch silences it. You can change things while it plays, and hear the difference at once. The slider on the level meter below the viewer sets how loud you hear it, and the speaker next to it mutes it. Neither changes the project or an export.
 
 The studio listens to every sound and finds its **tempo and beats**. They show as ticks on the bar, and dragged things snap to them. From there:
 

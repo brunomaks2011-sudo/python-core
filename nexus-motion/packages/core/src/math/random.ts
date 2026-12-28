@@ -33,34 +33,3 @@ export function hash01(seed: number, index: number, salt = 0): number {
   return (h >>> 0) / 4294967296;
 }
 
-export class SeededRandom {
-  private next: () => number;
-  constructor(public readonly seed: number | string = 1) {
-    this.next = createRandom(seed);
-  }
-  float(min = 0, max = 1): number {
-    return min + (max - min) * this.next();
-  }
-  int(min: number, max: number): number {
-    return Math.floor(this.float(min, max + 1));
-  }
-  pick<T>(items: readonly T[]): T {
-    return items[Math.floor(this.next() * items.length) % items.length];
-  }
-  bool(p = 0.5): boolean {
-    return this.next() < p;
-  }
-  gaussian(mean = 0, std = 1): number {
-    const u = Math.max(1e-12, this.next());
-    const v = this.next();
-    return mean + std * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  }
-  shuffle<T>(items: T[]): T[] {
-    const a = items.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(this.next() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
-}

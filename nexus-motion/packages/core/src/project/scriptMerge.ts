@@ -11,14 +11,13 @@
  * detached by hand is not made again (`Script.released`).
  * This is what makes code and visual editing coexist non-destructively.
  */
-import type { AnimProp, Composition, Layer, Project, Script, ScriptBinding } from '../model/types';
+import type { AnimProp, Composition, Layer, Project, Script } from '../model/types';
 import { getProp, getPropForEdit } from '../model/query';
 import { normalizeGroups, reparentLayers } from './hierarchy';
 import { markScriptOverride, setSeparatePosition } from './ops';
 
 /** Layer-level fields a user can override on script layers (`layer.<field>` paths). */
 export const LAYER_OVERRIDE_FIELDS = ['name', 'blendMode', 'parentId', 'groupId', 'matte', 'effects', 'masks', 'motionBlur', 'orient', 'timing', 'timeRemap', 'objects', 'source', 'order', 'visible', 'muted', 'shy', 'collapsed', 'label', 'notes'] as const;
-export type LayerOverrideField = (typeof LAYER_OVERRIDE_FIELDS)[number];
 
 /** Switches, for which missing is the same as off. */
 const SWITCHES = ['visible', 'muted', 'motionBlur', 'orient', 'shy', 'collapsed'] as const;

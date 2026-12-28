@@ -10,7 +10,6 @@ import type { ScriptKind } from '@nexus/core';
 import type { HistoryEntry } from '../../state/doc';
 
 export type { ChatMode };
-export const CHAT_MODES: ChatMode[] = ['scene', 'animation', 'effect', 'code'];
 
 export interface Attachment {
   id: string;

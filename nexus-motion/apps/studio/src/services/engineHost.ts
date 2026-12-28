@@ -13,13 +13,16 @@ import { ExpressionService } from '@nexus/scripting';
 import { findComposition, type Composition, type Project } from '@nexus/core';
 import { platform } from '../platform';
 import { useDoc } from '../state/doc';
-import { editor, useEditor } from '../state/editor';
+import { editor, useEditor, type PreviewSound } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { usePlugins } from './plugins';
 import { runtime } from './runtime';
 import { createSandboxWorker } from './workers';
 
 type Listener = () => void;
+
+/** The setting that keeps how loud the preview is played. */
+const SOUND = 'preview.sound';
 
 class EngineHost {
   engine: Engine | null = null;
@@ -37,6 +40,7 @@ class EngineHost {
   private viewQuality = 1;
   private lastProject: Project | null = null;
   private patience: ReturnType<typeof setTimeout> | undefined;
+  private saving: ReturnType<typeof setTimeout> | undefined;
   error: string | null = null;
 
   constructor() {
@@ -54,6 +58,16 @@ class EngineHost {
       this.invalidate();
     });
     runtime.setTextMeasure(async (looks) => (await this.init()).textBoxes(looks));
+    void platform.getSetting<PreviewSound>(SOUND).then((saved) => {
+      if (saved && Number.isFinite(saved.volume)) editor.sound({ volume: saved.volume, muted: !!saved.muted });
+      useEditor.subscribe((s, prev) => {
+        if (s.sound === prev.sound) return;
+        this.setVolume();
+        clearTimeout(this.saving);
+        this.saving = setTimeout(() => void platform.setSetting(SOUND, s.sound), 400);
+      });
+      this.setVolume();
+    });
     // the canvases of the panels lose their pictures together with the graphics driver
     window.addEventListener('contextrestored', () => useUI.setState((s) => ({ canvasTick: s.canvasTick + 1 })), true);
   }
@@ -69,6 +83,7 @@ class EngineHost {
       (engine) => {
         this.engine = engine;
         this.audio = new AudioEngine(engine.assets, () => this.invalidate());
+        this.setVolume();
         this.syncProject();
         this.invalidate();
         return engine;
@@ -80,6 +95,12 @@ class EngineHost {
       },
     );
     return this.ready;
+  }
+
+  private setVolume(): void {
+    const { volume, muted } = useEditor.getState().sound;
+    // squared: half way up sounds about half as loud
+    if (this.audio) this.audio.volume = muted ? 0 : volume ** 2;
   }
 
   /** The graphics driver was restarted. Usually it is back after a second, and the engine draws again by itself. */

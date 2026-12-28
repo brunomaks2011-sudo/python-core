@@ -34,7 +34,6 @@ import {
   hslToRgb,
   isPathValue,
   layerPropDescriptors,
-  loopTime,
   Mat,
   measurePath,
   noise3,

@@ -63,8 +63,6 @@ interface Job {
 
 const controllers = new Map<ChatMode, AbortController>();
 
-export const MODE_LABEL: Record<ChatMode, string> = { scene: 'Scene', animation: 'Animate', effect: 'Effect', code: 'Code' };
-
 /* ------------------------------------------------------------------ jobs */
 
 const images = (t: Thread) => t.attachments.map((a) => a.part);

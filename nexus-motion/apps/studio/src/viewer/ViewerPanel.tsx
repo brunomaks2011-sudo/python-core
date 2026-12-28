@@ -21,6 +21,8 @@ import {
   ZoomIn,
   Route,
   Scissors,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   Mat,
@@ -30,7 +32,6 @@ import {
   findLayer,
   getPropType,
   evaluateProp,
-  isAnimated,
   rectPath,
   roundTo as round,
   starPath,
@@ -47,7 +48,7 @@ import { doc, useDoc } from '../state/doc';
 import { editor, useEditor, viewMetrics, type Resolution, type Tool } from '../state/editor';
 import { ui, useUI } from '../state/ui';
 import { engineHost } from '../services/engineHost';
-import { nudge, run } from '../services/commands';
+import { isTyping, nudge, run } from '../services/commands';
 import { importFiles } from '../services/assets';
 import { dragKind, dropped, take } from '../services/drags';
 import { Select } from '../components/fields';
@@ -259,7 +260,7 @@ function ViewerStage({ comp }: { comp: Composition }) {
   // space = temporary hand
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !e.repeat && host.current?.matches(':hover') && !isTyping(e)) setSpaceHand(true);
+      if (e.code === 'Space' && !e.repeat && host.current?.matches(':hover') && !isTyping(e.target)) setSpaceHand(true);
     };
     const up = (e: KeyboardEvent) => e.code === 'Space' && setSpaceHand(false);
     window.addEventListener('keydown', down);
@@ -1032,6 +1033,7 @@ export function formatTimecode(t: number, fps: number): string {
 function Transport({ comp }: { comp?: Composition }) {
   const playing = useEditor((s) => s.playing);
   const loop = useEditor((s) => s.loop);
+  const { volume, muted } = useEditor((s) => s.sound);
   const time = useEditor((s) => (s.compId ? (s.times[s.compId] ?? 0) : 0));
   const [levels, setLevels] = useState<[number, number]>([0, 0]);
   const [editing, setEditing] = useState(false);
@@ -1123,17 +1125,25 @@ function Transport({ comp }: { comp?: Composition }) {
       </span>
       <span className="grow" />
       <ViewOptions />
-      <div className="meter" title="Audio level">
+      <button className="icon-btn" title={muted ? 'Switch the sound of the preview on' : 'Mute the preview. Exports keep their sound'} aria-pressed={muted} onClick={() => editor.sound({ muted: !muted })} data-testid="mute-preview">
+        {muted || !volume ? <VolumeX style={{ color: 'var(--danger)' }} /> : <Volume2 />}
+      </button>
+      <div className={`meter${muted ? ' off' : ''}`}>
         <span style={{ transform: `scaleX(${levels[0]})` }} />
         <span style={{ transform: `scaleX(${levels[1]})` }} />
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={Math.round(volume * 100)}
+          onChange={(e) => editor.sound({ volume: Number(e.target.value) / 100, muted: false })}
+          title={`Volume of the preview: ${Math.round(volume * 100)}%`}
+          aria-label="Volume of the preview"
+          data-testid="volume"
+        />
       </div>
     </div>
   );
-}
-
-function isTyping(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement;
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable || !!el.closest?.('.monaco-editor');
 }
 
 export { getPropType };

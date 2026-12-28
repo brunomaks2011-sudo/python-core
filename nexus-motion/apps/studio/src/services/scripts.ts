@@ -2,7 +2,7 @@
  * Script service: runs scene scripts, macros and "composition as code" in the sandbox and
  * merges the results into the project without destroying visual edits.
  */
-import { findComposition, generateCompositionCode, getPropDescriptor, mergeScriptLayers, recordScriptOverrides, sameAsCode, sameData, uid, type Composition, type Layer, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
+import { findComposition, generateCompositionCode, getPropDescriptor, mergeScriptLayers, recordScriptOverrides, sameAsCode, sameData, uid, type Composition, type Layer, type Project, type PropValue, type Script } from '@nexus/core';
 import { changedControls, mentionsPlugin, mergeControls, type RunLog, type RunResult, type SceneOutput, type ScriptDiagnostic } from '@nexus/scripting';
 import type { Draft } from 'immer';
 import type { EditPhase } from '../components/fields';

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { drumsWav, frameOf, hasFfmpeg, tonesWav, toneIn } from '../media.mjs';
+import { drumsWav, frameOf, hasFfmpeg, tonesWav, toneIn, toneWav } from '../media.mjs';
 import { near } from '../lib.mjs';
 
 /** Import a sound and put it into the composition. */
@@ -36,6 +36,30 @@ export default {
       // undo and redo keep what is known
       await app.studio((s) => (s.run('edit.undo'), s.run('edit.undo'), s.run('edit.redo')));
       assert.equal((await heard(app, id)).tempo, tempo);
+    },
+
+    'the preview can be quieter without a change to the project': async (app) => {
+      await app.blank({ width: 400, height: 200, fps: 30, duration: 9 });
+      await heard(app, await addSound(app, toneWav(9), 'tone.wav'));
+      await app.studio((s) => void (globalThis.projectBefore = s.project()));
+      const page = app.page;
+      const sound = () => app.studio((s) => s.editorState().sound);
+      await page.keyboard.press('Space');
+      await app.waitFor((s) => s.engine.audio.levels()[0] > 0.1, null, 'a tone');
+      await page.click('[data-testid=mute-preview]');
+      await app.waitFor((s) => s.engine.audio.out.gain.value < 0.001, null, 'silence');
+      assert.ok(await app.studio((s) => s.engine.audio.levels()[0] > 0.1), 'the meter still shows what is there');
+      const { x, y, width, height } = await page.locator('[data-testid=volume]').boundingBox();
+      await page.mouse.click(x + width / 2, y + height / 2);
+      const { volume, muted } = await sound();
+      near(volume, 0.5, 0.04, 'volume');
+      assert.equal(muted, false, 'who moves the slider wants to hear something');
+      await app.waitFor((s, v) => Math.abs(s.engine.audio.out.gain.value - v * v) < 0.01, volume, 'the new volume');
+      // the slider has let go of the keyboard
+      await page.keyboard.press('Space');
+      assert.equal(await app.studio((s) => s.editorState().playing), false);
+      assert.ok(await app.studio((s) => s.project() === globalThis.projectBefore), 'the project is the same');
+      await page.waitForFunction((v) => JSON.parse(localStorage.getItem('nexus:preview.sound') ?? '{}').volume === v, volume);
     },
 
     'the speaker of a sound layer mutes it': async (app) => {

@@ -22,8 +22,6 @@ export interface PathValue {
 
 export const KAPPA = 0.5522847498307936; // circle approximation constant
 
-export const emptyPath = (): PathValue => ({ closed: false, vertices: [] });
-
 export function vertex(x: number, y: number, ix = 0, iy = 0, ox = 0, oy = 0): PathVertex {
   return { p: [x, y], i: [ix, iy], o: [ox, oy] };
 }
@@ -495,24 +493,6 @@ export function projectPath(path: PathValue, m: Mat2D): PathValue {
 
 export function translatePath(path: PathValue, dx: number, dy: number): PathValue {
   return transformPath(path, (p) => [p[0] + dx, p[1] + dy]);
-}
-
-export function scalePath(path: PathValue, sx: number, sy = sx): PathValue {
-  return transformPath(path, (p) => [p[0] * sx, p[1] * sy], (v) => [v[0] * sx, v[1] * sy]);
-}
-
-/** Even-odd point-in-polygon test on a flattened path. */
-export function pointInPath(path: PathValue, pt: Vec2): boolean {
-  const poly = flattenPath(path, 4);
-  let inside = false;
-  for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
-    const xi = poly[k][0];
-    const yi = poly[k][1];
-    const xj = poly[j][0];
-    const yj = poly[j][1];
-    if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi + 1e-12) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 /* ------------------------------------------------------------------ SVG path data */

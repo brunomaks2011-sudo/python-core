@@ -265,6 +265,3 @@ export function layerPropDescriptors(layer: Layer): PropertyDescriptor[] {
   return d.dynamicProps ? [...d.props, ...d.dynamicProps(layer)] : d.props;
 }
 
-export function transformDescriptor(key: string): PropertyDescriptor | undefined {
-  return TRANSFORM_PROPS.find((p) => p.key === key);
-}

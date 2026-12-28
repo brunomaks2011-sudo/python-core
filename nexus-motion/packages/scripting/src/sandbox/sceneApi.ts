@@ -860,7 +860,7 @@ export class SceneBuilder {
   }
 
   /** Full stored value for a target (vector components merged into the current vector). */
-  private fullValue(layer: Layer, t: Target, v: unknown, base: PropValue, what: string): PropValue {
+  private fullValue(t: Target, v: unknown, base: PropValue, what: string): PropValue {
     const mapped = t.map ? t.map(v) : v;
     if (t.component !== undefined) {
       const vec = Array.isArray(base) ? [...(base as number[])] : [0, 0];
@@ -873,7 +873,7 @@ export class SceneBuilder {
   setStatic(h: LayerHandle, t: Target, v: unknown): void {
     const p = this.prop(h.layer, t.path);
     const base = t.component !== undefined ? evaluateProp(p, 0, t.type) : p.value;
-    p.value = this.fullValue(h.layer, t, v, base, `${h.name}.${t.path}`);
+    p.value = this.fullValue(t, v, base, `${h.name}.${t.path}`);
     delete p.keyframes;
   }
 
@@ -883,7 +883,7 @@ export class SceneBuilder {
     const p = this.prop(h.layer, t.path);
     const lt = this.localTime(h.layer, time);
     const base = evaluateProp(p, lt, t.type);
-    const value = this.fullValue(h.layer, t, v, base, `${h.name}.${t.path}`);
+    const value = this.fullValue(t, v, base, `${h.name}.${t.path}`);
     setKeyframe(p, lt, value, easing === undefined ? undefined : parseEasing(easing));
   }
 
@@ -1569,11 +1569,11 @@ export class SceneBuilder {
     }
     const what = `${layer.name}.${t.path}`;
     const startBase = evaluateProp(p, lt0, t.type);
-    const a = fromV !== undefined ? this.fullValue(layer, t, fromV, startBase, what) : startBase;
+    const a = fromV !== undefined ? this.fullValue(t, fromV, startBase, what) : startBase;
     // vector components merge into the value the property has at each end, so animating
     // scaleX and scaleY in one call (or x and y) composes instead of overwriting
     const endBase = usual ? Math.max(0, lt1) : evaluateProp(p, lt1, t.type);
-    const b = toV !== undefined ? this.fullValue(layer, t, toV, endBase, what) : endBase;
+    const b = toV !== undefined ? this.fullValue(t, toV, endBase, what) : endBase;
     if (lt1 - lt0 > 1e-6) this.keepPace(p, t.type, lt0, lt1, a);
     // before a jump it goes on moving until then
     else if (p.keyframes?.some((k) => k.time < lt0 - 1e-3) && p.keyframes.some((k) => k.time > lt0 - 1e-6)) insertKeyframe(p, lt0 - 1e-3, t.type);

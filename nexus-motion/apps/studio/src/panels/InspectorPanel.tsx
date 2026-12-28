@@ -156,7 +156,7 @@ function LayerInspector({ comp, layer, count, others }: { comp: Composition; lay
 
       {layer.type === 'image' || layer.type === 'video' || layer.type === 'audio' || layer.type === 'precomp' ? (
         <Section id="insp.source" title="Source">
-          <SourceEditor layer={layer} comp={comp} />
+          <SourceEditor layer={layer} />
         </Section>
       ) : null}
 
@@ -280,7 +280,7 @@ function TimingEditor({ comp, layer, ids }: { comp: Composition; layer: Layer; i
   );
 }
 
-function SourceEditor({ layer, comp }: { layer: Layer; comp: Composition }) {
+function SourceEditor({ layer }: { layer: Layer }) {
   const project = useDoc((s) => s.project);
   if (layer.type === 'precomp') {
     return (
@@ -498,7 +498,6 @@ function MasksSection({ layer }: { layer: Layer }) {
 function ObjectsSection({ layer }: { layer: Layer }) {
   const entries = useMemo(() => shownLayerProps(layer), [layer]);
   const selectedObject = useEditor((s) => s.selection.object);
-  const project = useDoc((s) => s.project);
   const objects = layer.objects ?? [];
   return (
     <Section

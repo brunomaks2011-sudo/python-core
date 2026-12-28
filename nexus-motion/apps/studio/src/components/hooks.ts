@@ -17,15 +17,3 @@ export function useBlockBrowserWheelZoom(ref: RefObject<HTMLElement | null>): vo
   }, [ref]);
 }
 
-/** Run `fn` when the element's size changes; returns nothing, cleans up on unmount. */
-export function useResize(ref: RefObject<HTMLElement | null>, fn: (w: number, h: number) => void): void {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => fn(el.clientWidth, el.clientHeight));
-    ro.observe(el);
-    fn(el.clientWidth, el.clientHeight);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref]);
-}

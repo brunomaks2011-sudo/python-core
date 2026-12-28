@@ -138,6 +138,3 @@ export function keyframeTimes(prop: AnimProp | undefined): number[] {
   return prop?.keyframes?.map((k) => k.time) ?? [];
 }
 
-export function sortKeyframes<T extends PropValue>(kfs: Keyframe<T>[]): Keyframe<T>[] {
-  return kfs.slice().sort((a, b) => a.time - b.time);
-}

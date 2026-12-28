@@ -22,7 +22,6 @@ import {
   duplicateLayers as coreDuplicateLayers,
   easyEase,
   ellipsePath,
-  evaluateProp,
   findComposition,
   findLayer,
   getEffectDescriptor,
@@ -894,18 +893,6 @@ export function easyEaseKeys(keys: string[], mode: 'both' | 'in' | 'out' = 'both
       });
     }
   });
-}
-
-export function setKeyframeValue(key: string, value: PropValue): void {
-  const { layerId, path, kfId } = parseKeyId(key);
-  doc.apply('Edit keyframe', (p) =>
-    eachLayer(p, [layerId], (l) => {
-      const prop = getPropForEdit(l, path);
-      const kf = prop?.keyframes?.find((k) => k.id === kfId);
-      if (prop && kf) changeKeyframe(prop, kf, value);
-      markScriptOverride(l, path);
-    }),
-  );
 }
 
 /** Graph editor bezier handle edit (inside a transaction). */

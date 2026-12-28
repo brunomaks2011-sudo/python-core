@@ -3,7 +3,7 @@
  * Asset URIs are resolved by the host (desktop: nexus-asset://, web: IndexedDB blob URLs),
  * so the engine never touches the file system directly.
  */
-import { CanvasTextMetrics, ImageSource, Texture, type TextureSource } from 'pixi.js';
+import { CanvasTextMetrics, ImageSource, Texture } from 'pixi.js';
 import { findFont, type Asset, type Project } from '@nexus/core';
 import { drawingDetail, isDrawing, rasterize } from './drawing';
 import { decodeSound } from './sound';
@@ -146,10 +146,6 @@ export class AssetCache {
       all.set(detail, e);
     }
     return e;
-  }
-
-  textureSource(id: string | null | undefined): TextureSource | null {
-    return this.texture(id)?.source ?? null;
   }
 
   async textureAsync(id: string, scale?: number): Promise<Texture | null> {

@@ -3,7 +3,7 @@
  * settings (general, AI keys, shortcuts, about), version history, confirm/prompt and
  * crash recovery.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BookOpen, Clapperboard, FileUp, FolderOpen, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findComposition, type Composition, type ExportFormat, type RenderSettings } from '@nexus/core';
 import { FORMAT_INFO } from '@nexus/engine';

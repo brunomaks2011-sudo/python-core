@@ -4,16 +4,16 @@
  * here guarantees the timeline, inspector, scripts and AI all edit documents the
  * same way.
  */
-import { cloneValue, valuesEqual } from '../animation/interpolate';
+import { cloneValue } from '../animation/interpolate';
 import { fitKeyframes } from '../animation/fit';
 import { evaluateProp, findSegment } from '../animation/keyframes';
 import { calmEasing, divisionOf, easingFunction, parseEasing, partOfEasing, reverseEasing } from '../animation/easing';
 import { buildArcLengthTableN } from '../math/bezier';
 import { roundHandles, splitSpatial } from '../math/path';
 import { uid } from '../model/ids';
-import { getPropForEdit, getPropType, findLayer } from '../model/query';
+import { getPropForEdit } from '../model/query';
 import { parseShaderParams, type ShaderPurpose } from '../shaders/annotations';
-import type { AnimProp, Composition, Easing, Keyframe, Layer, PropValue, ValueType } from '../model/types';
+import type { AnimProp, Easing, Keyframe, Layer, PropValue, ValueType } from '../model/types';
 
 const EPS = 1e-6;
 
@@ -392,23 +392,3 @@ export function layerKeyframeTimes(layer: Layer): number[] {
   return [...new Set(times.map((t) => Math.round(t * 1e6) / 1e6))].sort((a, b) => a - b);
 }
 
-/** Remove keyframes that equal their neighbors (cleanup after scripts / AI). */
-export function simplifyKeyframes(layer: Layer, path: string): void {
-  const prop = getPropForEdit(layer, path);
-  if (!prop?.keyframes || prop.keyframes.length < 3) return;
-  const type = getPropType(layer, path);
-  void type;
-  const k = prop.keyframes;
-  const keep: Keyframe[] = [k[0]];
-  for (let i = 1; i < k.length - 1; i++) {
-    if (!(valuesEqual(k[i - 1].value, k[i].value) && valuesEqual(k[i].value, k[i + 1].value))) keep.push(k[i]);
-  }
-  keep.push(k[k.length - 1]);
-  prop.keyframes = keep;
-}
-
-export function getLayer(comp: Composition, id: string): Layer {
-  const l = findLayer(comp, id);
-  if (!l) throw new Error(`Layer ${id} not found`);
-  return l;
-}

@@ -8,7 +8,6 @@ import {
   evaluateProp,
   findKeyframeAt,
   fontRegistry,
-  getPropDescriptor,
   hasExpression,
   isAnimatableDescriptor,
   isAnimated,

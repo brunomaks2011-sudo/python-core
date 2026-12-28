@@ -22,7 +22,6 @@ import {
   serializeProject,
   setKeyframe,
   usedAssetIds,
-  type AnimProp,
   type Project,
 } from '../src';
 

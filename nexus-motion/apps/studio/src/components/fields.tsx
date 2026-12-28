@@ -254,7 +254,7 @@ export function Toggle({ value, onChange, title }: { value: boolean; onChange: (
 
 export function Select<T extends string>({ value, options, onChange, className = 'select', style, title }: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void; className?: string; style?: React.CSSProperties; title?: string }) {
   return (
-    <select className={className} value={value} onChange={(e) => onChange(e.target.value as T)} style={style} title={title} aria-label={title} onKeyDown={(e) => e.stopPropagation()}>
+    <select className={className} value={value} onChange={(e) => onChange(e.target.value as T)} style={style} title={title} aria-label={title}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}

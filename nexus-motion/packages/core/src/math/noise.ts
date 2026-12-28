@@ -56,24 +56,6 @@ export function noise3(x: number, y: number, z: number): number {
   );
 }
 
-export const noise2 = (x: number, y: number): number => noise3(x, y, 0.5);
-export const noise1 = (x: number): number => noise3(x, 0.5, 0.5);
-
-/** Fractal Brownian motion. */
-export function fbm3(x: number, y: number, z: number, octaves = 4, lacunarity = 2, gain = 0.5): number {
-  let amp = 1;
-  let freq = 1;
-  let sum = 0;
-  let norm = 0;
-  for (let o = 0; o < octaves; o++) {
-    sum += amp * noise3(x * freq, y * freq, z * freq);
-    norm += amp;
-    amp *= gain;
-    freq *= lacunarity;
-  }
-  return sum / norm;
-}
-
 /**
  * After Effects–style wiggle for one dimension: smooth random deviation of +-amplitude
  * at `freq` wiggles per second. `seed` decorrelates dimensions/layers.

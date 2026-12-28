@@ -12,7 +12,7 @@ import type { Vec2 } from '../math/vec';
 import { degToRad } from '../math/vec';
 import { evaluateProp, hasExpression, isAnimated, keyframeTimes } from './keyframes';
 import { measuredHeading, pathHeading } from './motion';
-import { getPropDescriptor, getPropType, findLayer } from '../model/query';
+import { getPropDescriptor, getPropType } from '../model/query';
 import { withinLimits, type PropertyDescriptor } from '../registry/descriptors';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
 import { effectParamDescriptors } from '../registry/effects';
@@ -431,11 +431,3 @@ function getPropFast(layer: Layer, path: string): AnimProp | undefined {
 
 export { getPropFast };
 
-/** Convenience: evaluate a single property of a layer in a composition at comp time. */
-export function evaluateLayerValue(comp: Composition, layerId: string, path: string, compTime: number): PropValue | undefined {
-  const layer = findLayer(comp, layerId);
-  if (!layer) return undefined;
-  const ev = new CompositionEvaluator(null, comp);
-  const d = getPropDescriptor(layer, path);
-  return ev.value(layer, path, compTime, d?.default);
-}

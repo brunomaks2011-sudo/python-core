@@ -167,5 +167,4 @@ export interface AIProvider {
 }
 
 export const CODE_TASKS: AITask[] = ['scene', 'animation', 'effect', 'code'];
-export const MEDIA_TASKS: AITask[] = ['image', 'video', 'audio'];
 export const isMediaTask = (t: AITask): t is MediaKind => t === 'image' || t === 'video' || t === 'audio';

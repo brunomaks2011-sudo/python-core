@@ -1186,6 +1186,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Back 10 Frames | `Shift+Page Up` |
 | Go to Start | `Home` |
 | Go to End | `End` |
+| Mute Preview |  |
 | Loop Playback |  |
 
 ### Tools commands

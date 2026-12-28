@@ -53,6 +53,13 @@ export interface TimelineSettings {
   snapping: boolean;
 }
 
+/** How loud the preview is played on this computer. It is no part of the project. */
+export interface PreviewSound {
+  /** 0 to 1 */
+  volume: number;
+  muted: boolean;
+}
+
 export interface EditorState {
   compId: string | null;
   /** Playhead per composition (composition seconds). */
@@ -60,6 +67,7 @@ export interface EditorState {
   selection: Selection;
   playing: boolean;
   loop: boolean;
+  sound: PreviewSound;
   tool: Tool;
   viewer: ViewerSettings;
   timeline: TimelineSettings;
@@ -76,6 +84,7 @@ export const useEditor = create<EditorState>(() => ({
   selection: EMPTY_SELECTION,
   playing: false,
   loop: true,
+  sound: { volume: 1, muted: false },
   tool: 'select',
   viewer: { zoom: 'fit', pan: [0, 0], resolution: 'auto', grid: false, safe: false, checker: false, motionPaths: true, maskMode: false },
   timeline: { pxPerSec: null, scrollX: 0, scrollY: 0, expanded: {}, groups: {}, graph: false, hideShy: false, animatedOnly: false, snapping: true },
@@ -162,6 +171,9 @@ export const editor = {
   },
   viewer(patch: Partial<ViewerSettings>): void {
     useEditor.setState((s) => ({ viewer: { ...s.viewer, ...patch } }));
+  },
+  sound(patch: Partial<PreviewSound>): void {
+    useEditor.setState((s) => ({ sound: { ...s.sound, ...patch } }));
   },
   timeline(patch: Partial<TimelineSettings>): void {
     useEditor.setState((s) => ({ timeline: { ...s.timeline, ...patch } }));

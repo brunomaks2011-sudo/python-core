@@ -27,7 +27,6 @@ export function ParentSelect({ comp, layer, ids, className = 'select' }: { comp:
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
       onChange={(e) => A.setParent(ids, e.target.value || null)}
-      onKeyDown={(e) => e.stopPropagation()}
     >
       <option value="">None</option>
       {options.map(({ l, label }) => (

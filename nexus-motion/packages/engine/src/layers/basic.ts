@@ -2,7 +2,6 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { parseColor, type PropValue, type Vec2 } from '@nexus/core';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
-const num = (v: PropValue | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const vec = (v: PropValue | undefined, d: Vec2): Vec2 => (Array.isArray(v) && typeof v[0] === 'number' ? [Number(v[0]), Number(v[1])] : d);
 export const hexToNum = (c: string) => {
   const rgba = parseColor(c);

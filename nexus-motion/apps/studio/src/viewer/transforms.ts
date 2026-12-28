@@ -86,10 +86,3 @@ export function anchorMoved(s: LayerDragState, delta: Vec2): Array<[string, numb
   return [['transform.anchor', anchor], ...movedPosition(s, delta)];
 }
 
-export function quadCenter(q: Vec2[]): Vec2 {
-  return [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
-}
-
-export function lerpV(a: Vec2, b: Vec2, t: number): Vec2 {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}

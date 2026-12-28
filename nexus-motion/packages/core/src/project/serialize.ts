@@ -8,9 +8,6 @@ import { nowIso } from '../model/ids';
 import { PROJECT_FORMAT, PROJECT_VERSION, type Project } from '../model/types';
 import { isObj, repairProject } from './repair';
 
-export const PROJECT_EXTENSION = '.nexus';
-export const PROJECT_MIME = 'application/x-nexus-motion+json';
-
 /** Pure serialization; callers that save set `modifiedAt` themselves (see touchProject). */
 export function serializeProject(project: Project, pretty = true): string {
   return JSON.stringify(project, null, pretty ? 2 : undefined);
