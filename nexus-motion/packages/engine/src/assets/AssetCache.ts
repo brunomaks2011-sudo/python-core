@@ -200,6 +200,11 @@ export class AssetCache {
     return this.audio.get(id)?.value;
   }
 
+  /** Whether the file could not be read as sound. When it is replaced, that is forgotten. */
+  audioFailed(id: string): boolean {
+    return this.audio.get(id)?.error !== undefined;
+  }
+
   /**
    * CSS family for a font property (family name or font asset id). Starts loading the
    * font when needed; `busy` stays true until it can be drawn, so exact renders never

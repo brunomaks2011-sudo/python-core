@@ -121,8 +121,16 @@ class EngineHost {
     return this.engine?.canvas ?? null;
   }
 
+  /** Resolves when the sounds of a composition can be drawn and heard. */
+  async loadSounds(compId: string): Promise<void> {
+    await this.init();
+    this.syncProject();
+    await this.audio?.preload(useDoc.getState().project, compId);
+  }
+
   /** Decoded media shared with exports and thumbnails. */
   get assetCache() {
+    this.syncProject();
     return this.engine?.assets ?? null;
   }
 
@@ -155,11 +163,12 @@ class EngineHost {
     requestAnimationFrame(() => this.tick());
   }
 
+  /** Tell the engine what the project is now. Files that it does not know cannot be drawn or heard. */
   private syncProject() {
     const project = useDoc.getState().project;
-    if (project === this.lastProject) return;
+    if (project === this.lastProject || !this.engine) return;
     this.lastProject = project;
-    this.engine?.setProject(project);
+    this.engine.setProject(project);
     this.expressions.setProject(project);
   }
 
@@ -213,6 +222,7 @@ class EngineHost {
   }
 
   private playSound(comp: Composition, from: number): void {
+    this.syncProject();
     const { project } = useDoc.getState();
     this.heard = { project, at: performance.now() };
     this.audio?.play(project, comp.id, from, { expressions: this.expressions.resolver });
@@ -250,6 +260,7 @@ class EngineHost {
     // what is changed meanwhile is heard at once, but a slider that is dragged must not make it stutter
     const { project } = useDoc.getState();
     if (project !== this.heard.project && performance.now() - this.heard.at > 100) {
+      this.syncProject();
       this.heard = { project, at: performance.now() };
       this.audio?.update(project, comp.id, { expressions: this.expressions.resolver });
     }
@@ -275,7 +286,9 @@ class EngineHost {
 
   scrubAudio(time: number): void {
     const comp = editor.comp();
-    if (comp && this.audio && !useEditor.getState().playing) this.audio.scrub(useDoc.getState().project, comp.id, time, { expressions: this.expressions.resolver });
+    if (!comp || !this.audio || useEditor.getState().playing) return;
+    this.syncProject();
+    this.audio.scrub(useDoc.getState().project, comp.id, time, { expressions: this.expressions.resolver });
   }
 
   /* ------------------------------------------------------------ queries */

@@ -180,13 +180,17 @@ dot();
         ['warn', '"raduis" is not a property of shape layer "Dot". Did you mean "radius"?', 'Parts', 2],
       ]);
       // the word itself is underlined
-      const word = async (text) => {
-        const box = await page.locator('.squiggly-warning').first().boundingBox();
-        const at = await page.locator('.view-line', { hasText: text }).first().boundingBox();
-        return Math.abs(box.y - at.y) < 3 && box.width > 20 && box.width < 80;
-      };
-      await page.waitForSelector('.squiggly-warning');
-      assert.ok(await word('widht: 40'));
+      const word = (text) =>
+        app.waitFor(
+          (s, text) => {
+            const box = document.querySelector('.squiggly-warning')?.getBoundingClientRect();
+            const at = [...document.querySelectorAll('.view-line')].find((l) => l.textContent.replace(/\u00a0/g, ' ').includes(text))?.getBoundingClientRect();
+            return box && at && Math.abs(box.y - at.y) < 3 && box.width > 20 && box.width < 80;
+          },
+          text,
+          `the line under "${text}"`,
+        );
+      await word('widht: 40');
       const line = () => page.locator('.active-line-number').first().innerText();
       await page.click('[data-testid=show-problem]');
       await app.waitFor(() => document.querySelector('.active-line-number')?.textContent === '2', null, 'the line of the first warning');
@@ -194,9 +198,8 @@ dot();
       await app.panel('Console');
       await page.locator('.console-line', { hasText: 'raduis' }).click();
       await app.waitFor((s) => s.project().scripts.find((x) => x.id === s.editorState().activeTab)?.name === 'Parts', null, 'the module');
-      await page.waitForSelector('.squiggly-warning');
+      await word('raduis: 20');
       assert.equal(await line(), '2');
-      assert.ok(await word('raduis: 20'));
 
       // an error goes away with the code that had it, and comes back with it
       const intro = await app.studio((s) => s.project().scripts.find((x) => x.name === 'Intro').id);

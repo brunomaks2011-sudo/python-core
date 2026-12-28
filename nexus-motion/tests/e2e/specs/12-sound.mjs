@@ -38,6 +38,41 @@ export default {
       assert.equal((await heard(app, id)).tempo, tempo);
     },
 
+    'files are heard at once, also when they are added or replaced while it plays': async (app) => {
+      app.allowErrors(/Failed to load resource|404|not found/i);
+      await app.blank({ width: 400, height: 200, fps: 30, duration: 9 });
+      const level = (from, to, what) => app.waitFor((s, [a, b]) => s.engine.audio.levels()[0] >= a && s.engine.audio.levels()[0] <= b, [from, to], what);
+      /** Import a sound, add it, and more, before the next picture is drawn. */
+      const add = (bytes, play) =>
+        app.studio(
+          async (s, [b64, play]) => {
+            const [id] = await s.importFiles([new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'tone.wav', { type: 'audio/wav' })]);
+            s.actions.addAssetLayer(id, { time: 0 });
+            if (play) s.run('play.toggle');
+          },
+          [bytes.toString('base64'), play],
+        );
+      await add(toneWav(9), true);
+      // half as loud on each side by the panning of a mono file, and the mean is lower than the peak
+      await level(0.2, 0.3, 'the first sound');
+      await app.studio((s) => s.actions.deleteLayers(s.editor.comp().layers.map((l) => l.id)));
+      await level(0, 0.001, 'silence');
+      await add(tonesWav(Array(9).fill([600, 0.3])), false);
+      await level(0.1, 0.18, 'the second sound');
+
+      const chooser = app.page.waitForEvent('filechooser');
+      await app.page.locator('[data-asset]').last().click({ button: 'right' });
+      await app.page.locator('.menu .menu-item', { hasText: 'Replace File' }).click();
+      await (await chooser).setFiles({ name: 'other.wav', mimeType: 'audio/wav', buffer: tonesWav(Array(9).fill([300, 0.9])) });
+      await level(0.38, 0.5, 'the file that took its place');
+      // a file that is gone is silent, until it is found again
+      await app.studio((s) => s.doc.apply('Lose it', (p) => void (p.assets.at(-1).uri = 'idb://nothing')));
+      await level(0, 0.001, 'silence without the file');
+      await app.studio((s) => s.run('edit.undo'));
+      await level(0.38, 0.5, 'the file again');
+      assert.ok(await app.studio((s) => s.engine.audio.peaks(s.project().assets.at(-1).id)), 'it has a waveform');
+    },
+
     'the preview can be quieter without a change to the project': async (app) => {
       await app.blank({ width: 400, height: 200, fps: 30, duration: 9 });
       await heard(app, await addSound(app, toneWav(9), 'tone.wav'));

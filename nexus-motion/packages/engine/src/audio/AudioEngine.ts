@@ -210,7 +210,6 @@ export class AudioEngine {
   private snippets = 0;
   private from = 0;
   private ctxStart = 0;
-  private failed = new Set<string>();
   private loudness = 1;
   private active = false;
 
@@ -245,11 +244,10 @@ export class AudioEngine {
   /** Decoded buffer for an asset, starting the decode when needed. */
   buffer(assetId: string): AudioBuffer | undefined {
     const now = this.assets.audioBufferNow(assetId);
-    if (now || this.failed.has(assetId)) return now;
-    const p = this.assets.audioBuffer(assetId, this.decoder());
-    p?.then(
+    if (now || this.assets.audioFailed(assetId)) return now;
+    this.assets.audioBuffer(assetId, this.decoder())?.then(
       () => this.onChange(),
-      () => this.failed.add(assetId),
+      () => {},
     );
     return undefined;
   }
@@ -257,9 +255,7 @@ export class AudioEngine {
   /** Decode all audio a composition needs (call when the project changes). */
   async preload(project: Project, compId: string): Promise<void> {
     const clips = collectAudioClips(project, compId);
-    await Promise.allSettled(
-      [...new Set(clips.map((c) => c.assetId))].map((id) => (this.failed.has(id) ? null : this.assets.audioBuffer(id, this.decoder()))),
-    );
+    await Promise.allSettled([...new Set(clips.map((c) => c.assetId))].map((id) => this.assets.audioBuffer(id, this.decoder())));
   }
 
   /** Waveform peaks for the timeline, or null while decoding. */
@@ -345,7 +341,7 @@ export class AudioEngine {
             if (isBent(clip)) void this.follow([clip], () => b, asking, session, at);
             else even(clip, b, at);
           },
-          () => this.failed.add(clip.assetId),
+          () => {},
         );
       }
     }
@@ -471,12 +467,9 @@ export class AudioEngine {
     const buffers = new Map<string, AudioBuffer>();
     await Promise.all(
       [...new Set(clips.map((c) => c.assetId))].map(async (id) => {
-        try {
-          const b = await this.assets.audioBuffer(id, this.decoder());
-          if (b) buffers.set(id, b);
-        } catch {
-          this.failed.add(id);
-        }
+        // what cannot be read stays silent
+        const b = await this.assets.audioBuffer(id, this.decoder())?.catch(() => null);
+        if (b) buffers.set(id, b);
       }),
     );
     opts.signal?.throwIfAborted();

@@ -109,18 +109,16 @@ function Timeline({ comp }: { comp: Composition }) {
     return () => ro.disconnect();
   }, []);
 
-  // waveform decoding finishes asynchronously
+  // waveforms can be drawn when their files are decoded
   useEffect(() => {
-    const audio = engineHost.audio;
-    if (!audio) return;
-    const ids = comp.layers.filter((l) => (l.type === 'audio' || l.type === 'video') && l.source?.assetId).map((l) => l.source!.assetId!);
-    if (!ids.length) return;
+    if (!comp.layers.some((l) => (l.type === 'audio' || l.type === 'video') && l.source?.assetId)) return;
     let alive = true;
-    void audio.preload(useDoc.getState().project, comp.id).then(() => alive && setPeaksTick((n) => n + 1));
+    const drawn = () => alive && setPeaksTick((n) => n + 1);
+    engineHost.loadSounds(comp.id).then(drawn, () => {});
     return () => {
       alive = false;
     };
-  }, [comp]);
+  }, [comp, assets]);
 
   // draw
   useEffect(() => {

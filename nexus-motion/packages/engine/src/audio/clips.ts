@@ -171,7 +171,7 @@ export function collectAudioClips(project: Project, compId: string, opts: Collec
           animated: isDynamic(volume) || isDynamic(pan),
           ...((uneven || expressions) && { at: inside }),
           // an expression can depend on anything
-          basis: [...basis, volume, pan, loop, expressions || live ? project : null],
+          basis: [...basis, asset.uri, volume, pan, loop, expressions || live ? project : null],
           gain: (t) => Math.max(0, gain(toComp(t))),
           pan: (t) => Math.max(-1, Math.min(1, side(toComp(t)))),
         });
