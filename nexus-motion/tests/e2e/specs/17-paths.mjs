@@ -171,6 +171,7 @@ export default {
       assert.ok(!(await app.layer('Box')).orient);
       await app.page.keyboard.press('Control+z');
       assert.equal((await app.layer('Box')).orient, true);
+      await app.settle();
       // its box and the knob turn along
       const knob = await handle(app, `rotate:${(await app.layer('Box')).id}`);
       const middle = await app.toPage([700, 400]);

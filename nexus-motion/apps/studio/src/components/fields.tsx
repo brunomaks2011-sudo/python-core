@@ -76,7 +76,8 @@ export interface NumberFieldProps {
 export function NumberField({ value, onEdit, percent, unit, step, min, max, decimals, className = '', title, width, disabled }: NumberFieldProps) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
-  const drag = useRef<{ x: number; start: number; moved: boolean; id: number } | null>(null);
+  /** `now` is where the drag is. When the app is busy, `value` is still that of an earlier moment. */
+  const drag = useRef<{ x: number; start: number; now: number; moved: boolean } | null>(null);
   const k = percent ? 100 : 1;
   const shown = value * k;
   const dec = decimals ?? (percent ? 1 : step && step < 1 ? Math.min(4, Math.max(1, Math.ceil(-Math.log10(step)))) : Math.abs(shown) < 10 && !Number.isInteger(shown) ? 2 : 1);
@@ -89,7 +90,7 @@ export function NumberField({ value, onEdit, percent, unit, step, min, max, deci
   const onPointerDown = (e: React.PointerEvent) => {
     if (disabled || editing || e.button !== 0) return;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, start: value, moved: false, id: e.pointerId };
+    drag.current = { x: e.clientX, start: value, now: value, moved: false };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -102,14 +103,15 @@ export function NumberField({ value, onEdit, percent, unit, step, min, max, deci
     }
     const base = step ?? (percent ? 0.01 : Math.abs(d.start) > 50 ? 1 : 0.1);
     const mult = e.shiftKey ? 10 : e.altKey || e.ctrlKey ? 0.1 : 1;
-    onEdit(clamp(d.start + dx * base * mult), 'preview');
+    d.now = clamp(d.start + dx * base * mult);
+    onEdit(d.now, 'preview');
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
-    if (d.moved) onEdit(value, 'commit');
+    if (d.moved) onEdit(d.now, 'commit');
     else {
       setText(fmt(shown));
       setEditing(true);
@@ -183,16 +185,17 @@ export function ColorField({ value, onEdit, showHex = true }: { value: string; o
 
   // While the picker is open every step is a preview; closing it makes them one edit. React's
   // onChange fires on each step, so that it was closed is only told by the browser's own event.
-  const dragging = useRef(false);
+  const picked = useRef<string | null>(null);
   const drag = (hex6: string) => {
-    if (!dragging.current) onEdit(value, 'begin');
-    dragging.current = true;
-    onEdit(withAlpha(hex6), 'preview');
+    if (picked.current === null) onEdit(value, 'begin');
+    picked.current = withAlpha(hex6);
+    onEdit(picked.current, 'preview');
   };
   const drop = useRef(() => {});
   drop.current = () => {
-    if (dragging.current) onEdit(value, 'commit');
-    dragging.current = false;
+    const last = picked.current;
+    picked.current = null;
+    if (last !== null) onEdit(last, 'commit');
   };
   useEffect(() => {
     const el = input.current;

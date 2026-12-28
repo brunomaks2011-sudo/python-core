@@ -58,15 +58,14 @@ class EngineHost {
       this.invalidate();
     });
     runtime.setTextMeasure(async (looks) => (await this.init()).textBoxes(looks));
-    void platform.getSetting<PreviewSound>(SOUND).then((saved) => {
-      if (saved && Number.isFinite(saved.volume)) editor.sound({ volume: saved.volume, muted: !!saved.muted });
-      useEditor.subscribe((s, prev) => {
-        if (s.sound === prev.sound) return;
-        this.setVolume();
-        clearTimeout(this.saving);
-        this.saving = setTimeout(() => void platform.setSetting(SOUND, s.sound), 400);
-      });
+    useEditor.subscribe((s, prev) => {
+      if (s.sound === prev.sound) return;
       this.setVolume();
+      clearTimeout(this.saving);
+      this.saving = setTimeout(() => void platform.setSetting(SOUND, s.sound), 400);
+    });
+    void platform.getSetting<PreviewSound>(SOUND).then((saved) => {
+      if (saved && Number.isFinite(saved.volume)) editor.sound({ volume: Math.max(0, Math.min(1, saved.volume)), muted: !!saved.muted });
     });
     // the canvases of the panels lose their pictures together with the graphics driver
     window.addEventListener('contextrestored', () => useUI.setState((s) => ({ canvasTick: s.canvasTick + 1 })), true);

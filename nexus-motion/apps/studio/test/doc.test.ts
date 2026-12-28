@@ -37,6 +37,26 @@ describe('undo', () => {
     expect([doc.project.name, useDoc.getState().past.length]).toEqual(['One3', 1]);
   });
 
+  it('tries things out from how the compositions were before', () => {
+    const before = doc.project.compositions;
+    const wider = (by: number) => (p: { compositions: { width: number }[] }) => void (p.compositions[0].width += by);
+    const width = before[0].width;
+    // each time the code of a script is changed, it starts from the same compositions
+    for (const by of [10, 20, 30]) doc.apply('Try', wider(by), { from: before });
+    expect(doc.project.compositions[0].width).toBe(width + 30);
+    // the steps in between are there nevertheless
+    doc.undo();
+    expect(doc.project.compositions[0].width).toBe(width + 20);
+    // what else was changed stays
+    rename('Two');
+    doc.begin('Drag');
+    doc.preview(wider(5), before);
+    doc.commit();
+    expect([doc.project.name, doc.project.compositions[0].width]).toEqual(['Two', width + 5]);
+    doc.undo();
+    expect([doc.project.name, doc.project.compositions[0].width]).toEqual(['Two', width + 20]);
+  });
+
   it('makes one step of several changes, and undoes them all when one fails', () => {
     doc.together('Both', () => {
       rename('Two');

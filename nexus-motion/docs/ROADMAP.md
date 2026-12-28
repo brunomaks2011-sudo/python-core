@@ -14,7 +14,7 @@ The studio was planned in five stages. All five are in place and covered by test
 | 4. AI | Scenes, animation, effects, code, pictures, sound and video from six kinds of services |
 | 5. Professional work | Plugins, render queue, FFmpeg, versions, recovery, layers that sleep while nobody sees them |
 
-It was developed and tested on Linux. **Before a first release** it needs tests on macOS and Windows, signed installers, and a license.
+It was developed and tested on Linux, the web edition in Chromium. **Before a first release** it needs tests on macOS and Windows and in other browsers, signed installers, and a license.
 
 ## What it cannot do yet
 

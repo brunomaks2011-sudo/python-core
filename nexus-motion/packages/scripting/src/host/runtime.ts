@@ -93,7 +93,8 @@ export function sanitizeSceneOutput(output: SceneOutput, comp: Composition, scri
 
 /**
  * A project that was edited in the sandbox. Only what macros are there to change is taken
- * from it, and checked; files, scripts and settings stay as they were, whatever comes back.
+ * from it, and checked; files, code and settings stay as they were, whatever comes back.
+ * Scripts are only told which of their layers they no longer have a say in.
  */
 function takeBack(project: Project, data: Project): Project {
   const { name, compositions, activeCompositionId } = migrateProject({ format: PROJECT_FORMAT, version: PROJECT_VERSION, name: data.name, compositions: data.compositions, activeCompositionId: data.activeCompositionId });

@@ -70,7 +70,7 @@ export default {
       const at = await app.page.locator('[data-control=radius] .num').boundingBox();
       await app.drag([at.x + 10, at.y + 8], [at.x + 110, at.y + 8], { steps: 12 });
       const radius = await app.waitFor((s) => s.project().scripts.find((x) => x.controls?.length)?.controls.find((c) => c.key === 'radius').value, null, 'another radius');
-      assert.ok(radius > 300, `radius ${radius}`);
+      assert.equal(radius, 360, 'it was 260, and what counts is where the mouse was let go');
       await app.waitFor((s, r) => s.editor.comp().layers.some((l) => Math.abs((l.transform.position.keyframes?.at(-1).value[0] ?? 0) - r) < 0.01), radius, 'the dots to go that far');
       assert.equal(await app.studio((s) => s.docState().past.length), steps + 1, 'one undo step');
       await app.studio((s) => s.run('edit.undo'));

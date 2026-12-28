@@ -127,4 +127,4 @@ Then `npm run e2e` works through the built studio, and `npm run e2e:desktop` thr
 - **The address of the maintainer** in `apps/desktop/electron-builder.yml` is a placeholder.
 - **There is no license yet.** Until you choose one, nobody else has permission to use the code. The parts it is built from have [licenses of their own](docs/THIRD_PARTY.md).
 
-It was developed and tested on Linux. The code for macOS and Windows is there, but has not been tried on those systems.
+It was developed and tested on Linux, the web edition in Chromium, which Chrome and Edge are built on. The code for macOS and Windows is there, but has not been tried on those systems, and the web edition has not been tried in Firefox and Safari.

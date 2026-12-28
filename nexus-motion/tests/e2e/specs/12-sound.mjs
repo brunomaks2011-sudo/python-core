@@ -156,8 +156,9 @@ export default {
           },
           [from, ms, wait, act],
         );
+      const during = (heard, from, to) => heard.filter(([t]) => t > from && t < to).map(([, level]) => level).sort((a, b) => a - b);
       const loud = (heard, from, to) => {
-        const v = heard.filter(([t]) => t > from && t < to).map(([, level]) => level).sort((a, b) => a - b);
+        const v = during(heard, from, to);
         assert.ok(v.length, `something was measured from ${from} to ${to}`);
         return v[v.length >> 1];
       };
@@ -165,7 +166,12 @@ export default {
       // peaks 0.6, 0.4 and 0.2 are about 0.7 of that on average, and 0.7 of that on each of two channels
       [0.3, 0.2, 0.1, 0].forEach((level, i) => near(loud(back, i + 0.25, i + 0.95), level, 0.03, `second ${i + 1}, backwards`));
       // a change is heard at once
-      const changed = await listen(0, 900, 400, { volume: 0.5 });
+      let changed = [];
+      // a busy machine may have missed one of the short moments
+      for (let i = 0; i < 4 && !(during(changed, 0.1, 0.35).length && during(changed, 0.7, 0.95).length); i++) {
+        await app.studio((s) => s.actions.setProp([s.editor.comp().layers[0].id], 'props.volume', 1));
+        changed = await listen(0, 900, 400, { volume: 0.5 });
+      }
       near(loud(changed, 0.1, 0.35), 0.3, 0.03, 'before the change');
       near(loud(changed, 0.7, 0.95), 0.15, 0.03, 'after it');
       if (!hasFfmpeg) return;

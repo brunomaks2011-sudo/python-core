@@ -84,10 +84,13 @@ export function installFileDrops(): () => void {
     void importDropped([...e.dataTransfer!.files]);
   };
   window.addEventListener('dragstart', start);
+  // when something new appears below the mouse, this is all there is before a quick drop
+  window.addEventListener('dragenter', over);
   window.addEventListener('dragover', over);
   window.addEventListener('drop', drop);
   return () => {
     window.removeEventListener('dragstart', start);
+    window.removeEventListener('dragenter', over);
     window.removeEventListener('dragover', over);
     window.removeEventListener('drop', drop);
   };

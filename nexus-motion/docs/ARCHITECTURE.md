@@ -114,7 +114,7 @@ The studio reaches the outside world only through [`platform/types.ts`](../apps/
 | Command | What it checks | Time |
 |---|---|---|
 | `npm test` | Core, scripting, AI adapters, desktop logic, all examples in the documentation | 15 s |
-| `npm run typecheck` | Types | 20 s |
+| `npm run typecheck` | Types, and code that nothing uses | 20 s |
 | `npm run e2e` | The built app in Chromium: editing, code, effects, export, AI with a pretend service, plugins | 3 min |
 | `npm run e2e:desktop` | The real desktop app | 2 min |
 | `node tests/harness/run.mjs <folder>` | The engine alone. Writes pictures of all effects and blend modes | 30 s |

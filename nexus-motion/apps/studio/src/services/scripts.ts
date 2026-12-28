@@ -271,12 +271,15 @@ class ScriptService {
     }
   }
 
-  private previewScrub(s: Scrub): void {
-    const start = this.startOf(s.scriptId, useDoc.getState().txn?.base ?? doc.project);
-    const trial = { released: start.released, seen: madeBy(s.scriptId, doc.project.compositions) };
+  private previewScrub({ scriptId, key, value, out }: Scrub): void {
+    const set = setControl(scriptId, key, value);
+    // until the first run is done the layers stay as they are, and with them what is selected
+    if (!out) return doc.preview(set);
+    const start = this.startOf(scriptId, useDoc.getState().txn?.base ?? doc.project);
+    const trial = { released: start.released, seen: madeBy(scriptId, doc.project.compositions) };
     doc.preview((p) => {
-      setControl(s.scriptId, s.key, s.value)(p);
-      if (s.out) applyRun(p, s.scriptId, s.out, trial);
+      set(p);
+      applyRun(p, scriptId, out, trial);
     }, start.compositions);
   }
 

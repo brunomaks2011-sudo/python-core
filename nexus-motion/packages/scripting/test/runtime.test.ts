@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAsset, createLayer, createProject, createScript, type Project } from '@nexus/core';
+import { createAsset, createLayer, createProject, createScript, mergeScriptLayers, type Layer, type Project } from '@nexus/core';
 import { ScriptRuntime } from '../src/host/runtime';
 import type { WorkerRequest } from '../src/protocol';
 
@@ -75,5 +75,31 @@ describe('what macros and commands can change', () => {
     const seen = JSON.stringify(Tampered.seen);
     expect(seen).toContain('Dot');
     for (const secret of ['our secret look', 'the plan', 'base64']) expect(seen).not.toContain(secret);
+  });
+
+  it('is respected by scene scripts: what a macro deletes, detaches or changes stays like that', async () => {
+    const project = createProject();
+    const comp = project.compositions[0];
+    project.scripts.push(createScript({ id: 'dots', name: 'Dots', kind: 'scene', code: '', compositionId: comp.id }));
+    const run = (p: Project): Layer[] => {
+      const next = JSON.parse(JSON.stringify(p)) as Project;
+      const made = ['a', 'b', 'c', 'd'].map((key) => ({ ...createLayer('shape', comp, { name: key }), script: { scriptId: 'dots', key, overrides: [] } }));
+      mergeScriptLayers(next, next.scripts[0], made);
+      Object.assign(p, next);
+      return p.compositions[0].layers;
+    };
+    expect(run(project).map((l) => l.name)).toEqual(['a', 'b', 'c', 'd']);
+
+    const r = await runtimeThat((p) => {
+      const [, b, c, d] = p.compositions[0].layers;
+      b.script = null;
+      b.name = 'mine';
+      c.transform.rotation.value = 45;
+      p.compositions[0].layers = p.compositions[0].layers.filter((l) => l !== d);
+    }).runMacro(project, '', ctx);
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.value.scripts[0]).toEqual({ ...project.scripts[0], released: { b: project.compositions[0].layers[1].id, d: null } });
+    const layers = run(r.value);
+    expect(layers.map((l) => [l.name, l.transform.rotation.value])).toEqual([['a', 0], ['mine', 0], ['c', 45]]);
   });
 });
