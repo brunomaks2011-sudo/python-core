@@ -351,6 +351,18 @@ interface AnimateOptions {
 /** [time in seconds, value, easing to the next keyframe]. */
 type KeyFrameLike = readonly [number, unknown, EasingLike?] | readonly unknown[];
 
+/** The room that a layer takes in the composition: its middle, its size and its edges. */
+interface Bounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 declare class LayerHandle {
   readonly id: string;
   readonly name: string;
@@ -392,6 +404,11 @@ declare class LayerHandle {
   trim(start: number, end: number): this;
   /** The outline of a shape in composition coordinates, at a time (default: the layer start). */
   outline(time?: number): PathValue;
+  /**
+   * How much room the layer takes at a time (default: the layer start, in macros the playhead): the smallest box around what is seen of it.
+   * Texts are measured with their fonts: \`scene.create("rect", { ...title.bounds(), color: "#222" })\`.
+   */
+  bounds(time?: number): Bounds;
 }
 
 declare class EffectHandle {
@@ -460,6 +477,70 @@ interface TimelineBuilder {
 /** Sequence animations one after another. */
 declare function timeline(start?: number): TimelineBuilder;
 declare function stagger(index: number, step: number, base?: number): number;
+/** A layer at a moment of the simulation. Speeds are in pixels, the spin in degrees per second. */
+interface PhysicsBody { readonly layer: LayerHandle; readonly index: number; readonly time: number; readonly x: number; readonly y: number; readonly vx: number; readonly vy: number; readonly rotation: number; readonly spin: number }
+interface PhysicsOptions {
+  /** Pixels per second per second: downwards, or [x, y]. Default 2000; 0 for none. */
+  gravity?: Vec2Like | false;
+  /** How much of its speed is left after a collision, 0 to 1. Default 0.4. */
+  bounce?: number;
+  /** 0 for ice, 1 for rubber. Default 0.4. */
+  friction?: number;
+  /** The part of the speed that air takes away in a second. Default 0. */
+  drag?: number;
+  /** Something to land on: the lower edge of the picture (default), another height, or false. */
+  floor?: boolean | number;
+  /** Walls at the left and right edge, or at [left, right]. Default false. */
+  sides?: boolean | readonly number[];
+  /** The upper edge, or another height. Default false. */
+  ceiling?: boolean | number;
+  /** Another acceleration, [x, y] for each layer at each moment: wind, magnets, planets. */
+  force?: (body: PhysicsBody) => readonly number[] | null | undefined | void;
+}
+interface PhysicsBodyOptions {
+  /** Pixels per second at the start. Without it a layer goes on with the speed that its keyframes gave it. */
+  velocity?: Vec2Like;
+  /** Degrees per second at the start. */
+  spin?: number;
+  /** Compared with a layer of the same size. Default 1. */
+  mass?: number;
+  bounce?: number;
+  friction?: number;
+  /** Nothing moves it, but others land on it. Lines, rings and shapes with dents work with their outline. It may have keyframes of its own. */
+  fixed?: boolean;
+  /** Treat it as a circle or a box instead of taking its outline. */
+  shape?: "circle" | "box";
+  /** Diameter, or [width, height], when it should not be the size that is seen. */
+  size?: Vec2Like;
+  /** Composition time at which it is let go. Until then it follows its own keyframes. */
+  release?: number;
+}
+interface PhysicsLinkOptions {
+  /** How far apart. Default: as far as they are at the start. 0 for a hinge. */
+  length?: number;
+  /** Swings per second of a spring. Without it the link is stiff. */
+  spring?: number;
+  /** Closer together is allowed, like on a string. */
+  slack?: boolean;
+  /** Where it holds the first and the second layer, from their centers. Default: their anchors. */
+  from?: Vec2Like;
+  to?: Vec2Like;
+}
+/** A collision: when, where, how fast, and which layers. other is null for the edges. */
+interface PhysicsHit { readonly time: number; readonly x: number; readonly y: number; readonly speed: number; readonly layer: LayerHandle; readonly other: LayerHandle | null }
+interface Physics {
+  /** Let layers take part, all with the same options or each with its own: \`add(balls, (ball, i) => ({ release: i * 0.1 }))\`. */
+  add(layers: LayerHandle | string | ReadonlyArray<LayerHandle | string>, options?: PhysicsBodyOptions | ((layer: LayerHandle, index: number) => PhysicsBodyOptions | null | undefined | void)): Physics;
+  /** Keep two layers, or a layer and a place, together: a rod, a string or a spring. They do not collide with each other. */
+  link(layer: LayerHandle | string, to: LayerHandle | string | readonly number[], options?: PhysicsLinkOptions): Physics;
+  /** Calculate the movement and give it to the layers as keyframes. For a number of seconds, or until the end. Returns the collisions, earliest first. */
+  run(options?: number | { delay?: number; at?: number; duration?: number }): PhysicsHit[];
+}
+/**
+ * Layers that fall, bounce, roll and pile up. The movement is calculated once and becomes keyframes:
+ * \`physics({ bounce: 0.6 }).add(ground, { fixed: true }).add(balls).run()\`
+ */
+declare function physics(options?: PhysicsOptions): Physics;
 interface Sound extends SoundFacts {
   /** How loud it is at a time, 0..1. With fall it takes that many seconds to go down again. */
   level(part: SoundPart, time: number, fall?: number): number;

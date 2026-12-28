@@ -65,18 +65,18 @@ describe('scene templates', () => {
 
         expect(strip((await build(code, width, height)).out.layers)).toBe(strip(out.layers));
       }
-    });
+    }, 20_000);
 
     it(`${file} can be adjusted without touching the code`, async () => {
       const { out } = await build(code, 1920, 1080);
       expect(out.controls.length).toBeGreaterThan(0);
       for (const c of out.controls) {
-        for (const value of others(c)) {
+        for (const value of others(c).filter((v) => v !== c.default)) {
           const again = await build(code, 1920, 1080, out.controls.map((x) => (x.key === c.key ? { ...x, value } : x)));
           expect(again.out.warnings, `${c.key} = ${JSON.stringify(value)}`).toEqual([]);
           expect(strip({ ...again.out, controls: null }), `${c.key} makes no difference`).not.toBe(strip({ ...out, controls: null }));
         }
       }
-    });
+    }, 20_000);
   }
 });

@@ -30,6 +30,27 @@ const middleOf = (layers) => {
 };
 
 const SHAPES = ["rectangle", "ellipse", "polygon", "star", "path"];
+const UNSEEN = ["null", "camera", "audio", "adjustment", "particles"];
+
+/** What layers can land on: others that are seen, but not what is behind the whole picture, nor what the layers are in or follow. */
+function obstacles(layers, comp, kind, time) {
+  const holding = new Set();
+  const note = (layer) => {
+    if (!layer || holding.has(layer.id)) return;
+    holding.add(layer.id);
+    note(layer.groupLayer);
+    note(layer.parentLayer);
+  };
+  layers.forEach(note);
+  const seen = (layer) => layer.visible && (!layer.groupLayer || seen(layer.groupLayer));
+  // groups are as good as what is in them
+  const solid = (layer) => layer.type !== "group" && (kind === "shapes" ? SHAPES.includes(layer.type) : !UNSEEN.includes(layer.type));
+  return comp.layers.filter((layer) => {
+    if (holding.has(layer.id) || !solid(layer) || !seen(layer)) return false;
+    const { width, height } = layer.bounds(time);
+    return width > 0 && (width < comp.width * 0.95 || height < comp.height * 0.95);
+  });
+}
 
 const PACE = { linear: "Even", easeInOut: "Slow at both ends", easeOut: "Slow at the end", easeIn: "Slow at the start" };
 
@@ -122,6 +143,42 @@ export default definePlugin({
           layer.animate({ along: path, at, duration: seconds, easing: pace, orient: turn, repeat: Math.max(0, rounds - 1) });
         });
         return `${layers.length} ${layers.length === 1 ? "layer follows" : "layers follow"} "${path.name}"`;
+      },
+    },
+    fall: {
+      name: "Fall and Collide",
+      description: "From the playhead on the selected layers fall, bounce off each other and pile up. The movement becomes keyframes. What belongs together has to be in a group.",
+      needs: "selection",
+      params: {
+        gravity: { value: 2000, min: -20000, max: 20000, step: 50, unit: "px/s²" },
+        bounce: { type: "percent", value: 0.4, label: "Bounciness" },
+        friction: { type: "percent", value: 0.4 },
+        start: { value: "rest", options: { rest: "At rest", burst: "Burst apart", up: "Thrown up", random: "Pushed at random" } },
+        speed: { value: 900, min: 0, max: 20000, step: 10, unit: "px/s", label: "Speed of the push" },
+        delay: { value: 0, min: 0, max: 10, step: 0.01, unit: "s", label: "Delay between layers" },
+        edges: { value: "floor", options: { floor: "Lower edge", sides: "Lower edge and sides", all: "All edges", none: "No edge" }, label: "Stopped by" },
+        others: { value: "shapes", options: { shapes: "Shapes that are not selected", all: "All that is not selected", none: "Nothing else" }, label: "And by" },
+        seconds: { value: 5, min: 0.1, max: 60, step: 0.1, unit: "s", label: "Time" },
+      },
+      run({ selection, time, comp, params: { gravity, bounce, friction, start, speed, delay, edges, others, seconds } }) {
+        // layers inside of a selected group fall with it
+        const ids = new Set(selection.map((l) => l.id));
+        const layers = selection.filter((l) => !ids.has(l.groupLayer?.id) && !ids.has(l.parentLayer?.id));
+        const all = layers.map((l) => l.bounds(time));
+        const [cx, cy] = [(Math.min(...all.map((b) => b.left)) + Math.max(...all.map((b) => b.right))) / 2, (Math.min(...all.map((b) => b.top)) + Math.max(...all.map((b) => b.bottom))) / 2];
+        const push = (layer, i) => {
+          if (start === "rest") return {};
+          const spin = random(-0.2, 0.2) * speed;
+          if (start === "up") return { velocity: [random(-0.25, 0.25) * speed, -random(0.8, 1.1) * speed * (Math.sign(gravity) || 1)], spin };
+          const [dx, dy] = [all[i].x - cx, all[i].y - cy];
+          const away = start === "random" || Math.hypot(dx, dy) < 1 ? random(TAU) : Math.atan2(dy, dx);
+          const v = random(0.7, 1) * speed;
+          return { velocity: [Math.cos(away) * v, Math.sin(away) * v], spin };
+        };
+        const world = physics({ gravity, bounce, friction, floor: edges !== "none", sides: edges === "sides" || edges === "all", ceiling: edges === "all" });
+        if (others !== "none") world.add(obstacles(layers, comp, others, time), { fixed: true });
+        const hits = world.add(layers, (layer, i) => ({ ...push(layer, i), release: time + i * delay })).run({ at: time, duration: Math.min(seconds, comp.duration - time) });
+        return `${layers.length} ${layers.length === 1 ? "layer" : "layers"}, ${hits.length} ${hits.length === 1 ? "collision" : "collisions"}`;
       },
     },
     scatter: {

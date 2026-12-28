@@ -127,12 +127,12 @@ export class World {
             count++;
           }
         }
-        if (!count) this.nothingThere(layer);
+        if (!count) this.nothingThere(ev, layer, made);
         continue;
       }
       const body = layerBody(ev, layer, made, until, around, form);
       if (!body) {
-        this.nothingThere(layer);
+        this.nothingThere(ev, layer, made);
         continue;
       }
       const release = Math.max(made, this.number(m.release, made, `${what}: release`));
@@ -281,7 +281,9 @@ export class World {
     return ev.comp.layers.filter((l) => l.groupId === layer.id && l.visible).flatMap((l) => this.solids(ev, l, depth + 1));
   }
 
-  private nothingThere(layer: Layer): void {
+  private nothingThere(ev: CompositionEvaluator, layer: Layer, time: number): void {
+    // a text may be empty for now
+    if (layer.type === 'text' && !String(ev.props(layer, time).text ?? '').trim()) return;
     this.b.warn(`physics(): "${layer.name}" has no size, so nothing can touch it. Give it one: add(layer, { size: 100 })`);
   }
 }

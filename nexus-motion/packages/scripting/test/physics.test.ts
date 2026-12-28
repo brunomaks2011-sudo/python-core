@@ -176,6 +176,15 @@ describe('physics() in scene scripts', () => {
     expect(await fails('physics({ force: 3 })')).toContain('force must be a function');
   });
 
+  it('takes an empty text for what it is: nothing in the way', async () => {
+    const { logs, layer } = await run(`
+      const [ball, title] = [scene.create("circle", { x: 300, y: 0, radius: 40, name: "Ball" }), scene.create("text", { x: 300, y: 500, text: " " })];
+      physics({ bounce: 0 }).add(title, { fixed: true }).add(ball).run();
+    `);
+    expect(logs).toEqual([]);
+    expect(place(layer('Ball'), 3)[1]).toBeCloseTo(1040, 0);
+  });
+
   it('gives the same movement every time', async () => {
     const code = `physics({ sides: true }).add(range(30).map(i => scene.create(i % 2 ? "circle" : "star", { x: random(300, 1600), y: random(-500, 500), size: 60, radius: 40, outerRadius: 50 })), () => ({ spin: random(-200, 200) })).run();`;
     const where = async () => (await run(code)).layers.map((l) => place(l, 3));

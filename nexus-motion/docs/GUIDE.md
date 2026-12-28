@@ -45,7 +45,7 @@ animate(title, { from: { x: 300, opacity: 0 }, x: 960, opacity: 1, duration: 1, 
 
 The layers that a script makes are the same as those made by hand. They can be selected, moved and keyframed in the panels, and the script keeps working.
 
-**Composition ▸ New from Template** has thirteen scenes to begin with. Each has settings under *Controls* in the Properties panel: change the words, colors and speed without touching the code.
+**Composition ▸ New from Template** has fourteen scenes to begin with. Each has settings under *Controls* in the Properties panel: change the words, colors and speed without touching the code.
 
 ## The window
 

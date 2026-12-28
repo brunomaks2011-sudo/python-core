@@ -46,6 +46,14 @@ describe('typings of the code editor', () => {
           animate([g, s], { along: "M0 0 L 10 10", stagger: 0.2 });
           animate(g, { along: corners });
           animate(g, { along: { path: road.outline(2), relative: true } });
+          scene.create("rect", { ...g.bounds(2), fill: false });
+          const world = physics({ gravity: [0, 900], bounce: 0.5, sides: true, ceiling: 100, force: ({ x, time }) => (x > 500 ? [Math.sin(time) * 200, 0] : null) });
+          const balls = range(5).map((i) => scene.create("circle", { x: i * 100 }));
+          world.add(road, { fixed: true }).add(balls, (ball, i) => ({ velocity: [i * 10, 0], release: i, size: 40, shape: "circle" })).add([g, s], { mass: 2 });
+          for (const hit of world.link(balls[0], [100, 100], { spring: 2 }).link(balls[0], balls[1], { length: 0, from: [0, 20] }).run({ delay: 1 })) {
+            if (hit.speed > 100 && hit.other !== road) scene.create("circle", { x: hit.x, y: hit.layer.bounds(hit.time).bottom, start: hit.time });
+          }
+          physics().add(g).run(2);
         `,
         'short.js': `
           const c = scene.create("circle", { x: 200, y: 300, radius: 80, color: "#00FFFF" });
@@ -69,6 +77,8 @@ describe('typings of the code editor', () => {
           animate(selection, { opacity: 1, from: { opacity: 0 }, stagger: 0.1 });
           timeline(time).to(comp.layer("A"), { x: 1 });
           comp.add("circle", { radius: 50 }).joinGroup(comp.group("G", selection));
+          physics({ floor: comp.height - 100 }).add(selection).run({ delay: time });
+          comp.add("rect", selection[0].bounds()).name = "Frame";
           project.createComposition({ name: "New" }).layers[0].name = random() > 0.5 ? "A" : "B";
         `,
       }),

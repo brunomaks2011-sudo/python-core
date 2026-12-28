@@ -227,6 +227,51 @@ describe('Motion Tools', () => {
     await expect(run(workspace(['A']), 'nexus.motion/path')).rejects.toThrow(/Select the layers that move/);
   });
 
+  it('lets layers fall onto what is there', async () => {
+    const make = () => {
+      const ws = workspace(['A', 'B', 'Plate', 'Sky', 'Title'], { width: 1000, height: 1000, duration: 4 });
+      const [a, b, plate, sky, title] = ws.comp.layers;
+      for (const [l, size, position] of [[a, [100, 100], [300, 200]], [b, [100, 100], [700, 200]], [plate, [200, 50], [300, 600]], [sky, [1000, 1000], [500, 500]]] as const) {
+        l.props.size = { value: [...size] };
+        l.transform.position = { value: [...position] };
+      }
+      title.type = 'text';
+      title.props = { text: { value: 'Title' } };
+      title.transform.position = { value: [700, 800] };
+      return { ws, a, b, selection: [a.id, b.id] };
+    };
+    const place = (l: Layer, t: number) => [l.transform.positionX, l.transform.positionY].map((p) => Math.round(evaluateProp(p, t, 'number') as number));
+
+    const { ws, a, b, selection } = make();
+    const { message } = await run(ws, 'nexus.motion/fall', { time: 1, selection, params: { bounce: 0 } });
+    expect(message).toBe('2 layers, 2 collisions');
+    expect([place(a, 1), place(b, 1)]).toEqual([[300, 200], [700, 200]]);
+    // on the plate and on the lower edge; the background and the text are in nobody's way
+    expect([place(a, 4), place(b, 4)]).toEqual([[300, 525], [700, 950]]);
+    expect(ws.comp.layers.slice(2).some((l) => l.separatePosition || l.transform.position.keyframes)).toBe(false);
+
+    const all = make();
+    await run(all.ws, 'nexus.motion/fall', { selection: all.selection, params: { bounce: 0, others: 'all', delay: 0.5 } });
+    expect(place(all.b, 0.4)).toEqual([700, 200]);
+    expect(place(all.b, 4)[1]).toBeLessThan(760);
+
+    const none = make();
+    await run(none.ws, 'nexus.motion/fall', { selection: none.selection, params: { others: 'none', edges: 'none', gravity: 0, start: 'burst', speed: 100, seconds: 2 } });
+    const [left, right] = [place(none.a, 2), place(none.b, 2)];
+    expect(left[0]).toBeLessThan(170);
+    expect(right[0]).toBeGreaterThan(830);
+
+    // a member of a group lands on another one, and the group itself is not in its way
+    const inside = make();
+    const group = createLayer('group', inside.ws.comp, { name: 'All' });
+    group.transform.position = { value: [500, 500] };
+    group.transform.anchor = { value: [500, 500] };
+    inside.ws.comp.layers.unshift(group);
+    inside.a.groupId = inside.ws.comp.layers[3].groupId = group.id;
+    await run(inside.ws, 'nexus.motion/fall', { selection: [inside.a.id], params: { bounce: 0 } });
+    expect(place(inside.a, 4)).toEqual([300, 525]);
+  });
+
   it('presets start and end with what the layer has', async () => {
     const ws = workspace(['A']);
     const [a] = ws.comp.layers;
