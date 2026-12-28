@@ -19,6 +19,7 @@ import type { PropertyDescriptor } from '../registry/descriptors';
 import { isPathValue, type PathValue } from '../math/path';
 import type { AnimProp, Composition, Effect, Keyframe, Layer, LayerType, Marker, Mask, Object3D, Object3DKind, PropValue } from '../model/types';
 import { normalizeGroups } from '../project/hierarchy';
+import { sameData } from '../project/scriptMerge';
 
 /* ====================================================================== generation */
 
@@ -60,6 +61,14 @@ function animLit(p: AnimProp): string {
   if (p.expression) base = `expr(${JSON.stringify(p.expression)}, ${base}${p.expressionEnabled === false ? ', false' : ''})`;
   return base;
 }
+
+const asWritten = (v: unknown): string => {
+  const p = v as AnimProp & { enabled?: boolean };
+  return p && typeof p === 'object' && 'value' in p ? `${animLit(p)} ${p.enabled}` : lit(v);
+};
+
+/** Whether two values are the same in the code, where numbers are rounded and keyframes have no ids. */
+export const sameAsCode = (a: unknown, b: unknown): boolean => sameData(a, b) || asWritten(a) === asWritten(b);
 
 const isDefault = (p: AnimProp, d: PropertyDescriptor | undefined, def?: PropValue): boolean =>
   !p.keyframes?.length && !p.expression && (def !== undefined ? valuesEqual(p.value, def) : d ? valuesEqual(p.value, d.default) : false);
@@ -135,7 +144,7 @@ function layerLit(l: Layer, comp: Composition, ind: string): string {
   if (l.matte) push('matte', lit({ layer: l.matte.layerId, mode: l.matte.mode }));
   if (l.timeRemap) push('timeRemap', `{ enabled: ${l.timeRemap.enabled}, value: ${animLit(l.timeRemap)} }`);
   if (l.objects?.length) push('objects', `[\n${l.objects.map((o) => `${i2}  ${objectLit(o, i2 + '  ')},`).join('\n')}\n${i2}]`);
-  if (l.script) push('script', lit({ id: l.script.scriptId, key: l.script.key, overrides: l.script.overrides }));
+  if (l.script) push('script', lit({ id: l.script.scriptId, key: l.script.key, overrides: l.script.overrides, away: l.script.away }));
   if (l.notes) push('notes', JSON.stringify(l.notes));
   return `layer(${JSON.stringify(l.type)}, {\n${lines.join('\n')}\n${ind}})`;
 }
@@ -320,8 +329,8 @@ export function buildLayer(decl: DeclLayerSpec, comp: Composition): Layer {
   }
   if (Array.isArray(s.objects)) l.objects = s.objects as Object3D[];
   if (s.script && typeof s.script === 'object') {
-    const sc = s.script as { id: string; key: string; overrides?: string[] };
-    l.script = { scriptId: sc.id, key: sc.key, overrides: sc.overrides ?? [] };
+    const sc = s.script as { id: string; key: string; overrides?: string[]; away?: boolean };
+    l.script = { scriptId: sc.id, key: sc.key, overrides: sc.overrides ?? [], ...(sc.away && { away: true }) };
   }
   if (typeof s.notes === 'string') l.notes = s.notes;
   return l;

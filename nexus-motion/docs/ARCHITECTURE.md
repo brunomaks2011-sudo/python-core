@@ -69,7 +69,7 @@ Sound is a function of time as well. After an import, the [listener](../packages
 
 Every piece of code runs in a [sandbox worker](../packages/scripting/src/sandbox/sandboxWorker.ts) that has no access to the app. See [Security](SECURITY.md).
 
-- **Scene scripts** build layers with the [scene API](../packages/scripting/src/sandbox/sceneApi.ts). Their layers are marked with the script and a key. When the script runs again, [`scriptMerge.ts`](../packages/core/src/project/scriptMerge.ts) matches layers by key and keeps every property that was edited by hand.
+- **Scene scripts** build layers with the [scene API](../packages/scripting/src/sandbox/sceneApi.ts). Their layers are marked with the script and a key. When the script runs again, [`scriptMerge.ts`](../packages/core/src/project/scriptMerge.ts) matches layers by key and keeps every property that was edited by hand. It follows layers into the composition they were pre-composed into, and leaves out what was deleted or detached.
 - **Macros** and plugin commands edit a copy of the project, which comes back as one undo step.
 - **Composition as code** turns a composition into a description in code and back, without loss ([`codegen/declarative.ts`](../packages/core/src/codegen/declarative.ts)).
 - **Expressions** run in a worker that stays. The [ExpressionService](../packages/scripting/src/host/expressionService.ts) asks for the next frames in advance while playing, so drawing never waits for it. After an edit the worker gets only the layers that are new, and until it answers, the viewer shows the values it had.

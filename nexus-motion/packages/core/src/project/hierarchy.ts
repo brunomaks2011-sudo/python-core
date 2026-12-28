@@ -334,10 +334,10 @@ export function reorderLayers(comp: Composition, ids: string[], targetIndex: num
 }
 
 /** Copy layers together with the links between them. Links to other layers stay as they are. */
-export function cloneLayers(layers: Layer[], opts: { keepScript?: boolean } = {}): { layers: Layer[]; ids: Map<string, string> } {
+export function cloneLayers(layers: Layer[]): { layers: Layer[]; ids: Map<string, string> } {
   const ids = new Map<string, string>();
   const copies = layers.map((l) => {
-    const c = cloneLayer(l, opts);
+    const c = cloneLayer(l);
     ids.set(l.id, c.id);
     return c;
   });
@@ -379,8 +379,8 @@ export function splitLayer(comp: Composition, layerId: string, compTime: number)
   return second;
 }
 
-/** Delete layers, groups with their members. Layers that followed a deleted one stay where they are. */
-export function deleteLayers(comp: Composition, ids: Iterable<string>, compTime = 0, options: EvaluatorOptions = {}): void {
+/** Delete layers, groups with their members. Layers that followed a deleted one stay where they are. Returns what is gone. */
+export function deleteLayers(comp: Composition, ids: Iterable<string>, compTime = 0, options: EvaluatorOptions = {}): Layer[] {
   const gone = withMembers(comp, ids);
   reparentLayers(
     comp,
@@ -389,8 +389,10 @@ export function deleteLayers(comp: Composition, ids: Iterable<string>, compTime 
     compTime,
     options,
   );
+  const deleted = comp.layers.filter((l) => gone.has(l.id));
   comp.layers = comp.layers.filter((l) => !gone.has(l.id));
   normalizeGroups(comp);
+  return deleted;
 }
 
 /* ---------------------------------------------------------------- groups */
@@ -529,6 +531,8 @@ export function precompose(project: Project, comp: Composition, layerIds: Iterab
   if (roots.length === 1) for (const l of comp.layers) if (!ids.has(l.id) && l.matte?.layerId === roots[0].id) l.matte = { ...l.matte, layerId: pre.id };
   const first = layerIndex(comp, moving[0]?.id ?? '');
   for (const l of roots) l.groupId = null;
+  // scripts go on with their layers in there
+  for (const l of moving) if (l.script) l.script = { ...l.script, away: true };
   nested.layers = moving;
   comp.layers = comp.layers.filter((l) => !ids.has(l.id));
   comp.layers.splice(Math.max(0, first), 0, pre);

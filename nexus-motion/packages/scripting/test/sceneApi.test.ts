@@ -597,13 +597,13 @@ describe('scene API', () => {
     const comp = project.compositions[0];
     const script = createScript({ code: '', compositionId: comp.id });
     const v1 = await run(`scene.create("circle", { name: "Ball", x: 100, y: 100, color: "#ff0000" }); scene.create("rect", { name: "Box" });`, project, script.id);
-    mergeScriptLayers(comp, script.id, v1.out.layers);
+    mergeScriptLayers(project, script, v1.out.layers);
     const ball = comp.layers.find((l) => l.name === 'Ball')!;
     const ballId = ball.id;
     // the user drags the ball in the viewer
     setLayerProp(ball, 'transform.position', [700, 400], 0);
     const v2 = await run(`scene.create("circle", { name: "Ball", x: 100, y: 100, color: "#00ff00" });`, project, script.id);
-    const r = mergeScriptLayers(comp, script.id, v2.out.layers);
+    const r = mergeScriptLayers(project, script, v2.out.layers);
     expect(r.removed).toBe(1);
     const ball2 = comp.layers.find((l) => l.name === 'Ball')!;
     expect(ball2.id).toBe(ballId);

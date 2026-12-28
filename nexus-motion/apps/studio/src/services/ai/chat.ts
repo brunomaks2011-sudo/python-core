@@ -116,6 +116,8 @@ function sceneJob(t: Thread, request: string): Job {
         : 'The composition already has the layers listed above. Your script adds to them and its layers are drawn on top of them, so do not draw a background and do not repeat what is there.',
     );
   }
+  const missing = Object.keys(script.released ?? {}).slice(0, 40);
+  if (missing.length) notes.push(`The user took these layers from the script by hand (deleted them, or made them ordinary layers), so what the script makes under these names does not show: ${missing.map((key) => JSON.stringify(key)).join(', ')}.`);
   const seen = t.known[script.id];
   const code = script.code && seen !== script.code ? [{ name: script.name, about: seen ? `the scene script ${EDITED}` : 'the scene script to change', code: script.code }] : [];
   const project = plan.isNew ? withScene(doc.project, comp, script) : doc.project;

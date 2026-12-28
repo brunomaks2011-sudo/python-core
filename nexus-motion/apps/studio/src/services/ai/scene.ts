@@ -3,14 +3,14 @@
  * rendered and looked at before anything changes in the project; then the composition,
  * the script and its layers go in as one undo step.
  */
-import { createComposition, createScript, findComposition, nowIso, type Composition, type Project, type Script } from '@nexus/core';
+import { createComposition, createScript, findComposition, nowIso, type Composition, type Layer, type Project, type Script } from '@nexus/core';
 import { AIError, errorReport, type Verdict } from '@nexus/ai';
 import type { SceneOutput } from '@nexus/scripting';
 import { doc, useDoc, type HistoryEntry } from '../../state/doc';
 import { editor, useEditor } from '../../state/editor';
 import { ui } from '../../state/ui';
 import { inspectScene } from '../frames';
-import { applyRun, applySceneOutput, scripts } from '../scripts';
+import { applyRun, scripts } from '../scripts';
 import type { Frame } from './threads';
 
 /** Where a scene goes. */
@@ -87,10 +87,12 @@ export async function tryScene(plan: ScenePlan, code: string, opts: { signal?: A
   if (opts.layersOnly && (out.comp.background || out.comp.width || out.comp.height || out.comp.fps || out.comp.duration)) {
     return { ok: false, report: 'The script changes the background, size, frame rate or length of the composition. It is added to a composition that is already in use, so it may only create layers.', label: 'It would change the settings of the open composition' };
   }
-  const merged = structuredClone(comp);
-  applySceneOutput(merged, script.id, structuredClone(out));
-  const mine = new Set(merged.layers.filter((l) => l.script?.scriptId === script.id).map((l) => l.id));
-  const look = await inspectScene(withScene(project, merged, script), merged.id, { layers: mine, signal: opts.signal });
+  const tried = withScene(project, comp, structuredClone(script));
+  const isMine = (l: Layer) => l.script?.scriptId === script.id;
+  tried.compositions = tried.compositions.map((c) => (c.id === comp.id || c.layers.some(isMine) ? structuredClone(c) : c));
+  applyRun(tried, script.id, structuredClone(out));
+  const mine = new Set(findComposition(tried, comp.id)!.layers.filter(isMine).map((l) => l.id));
+  const look = await inspectScene(tried, comp.id, { layers: mine, signal: opts.signal });
   if (look.errors.length) return { ok: false, report: look.errors.join('\n'), label: look.errors[0].slice(0, 200) };
   const warnings = [...out.warnings, ...look.warnings];
   return { ok: true, value: { plan, code, out, frames: look.frames, warnings, durationMs: res.durationMs }, warnings };

@@ -8,7 +8,7 @@
  */
 import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
-import { createProject, type AIProjectConfig, type Asset, type Project } from '@nexus/core';
+import { createProject, type AIProjectConfig, type Asset, type Composition, type Project } from '@nexus/core';
 
 export interface HistoryEntry {
   project: Project;
@@ -37,6 +37,8 @@ const MERGE_WINDOW_MS = 1200;
 /** AI settings and history are not undoable: every state in the undo stack gets the current ones. */
 const withAI = (p: Project, ai: AIProjectConfig): Project => (p.ai === ai ? p : { ...p, ai });
 
+const startingFrom = (p: Project, compositions = p.compositions): Project => (p.compositions === compositions ? p : { ...p, compositions });
+
 export const useDoc = create<DocState>(() => ({
   project: createProject({ name: 'Untitled Project' }),
   version: 1,
@@ -60,16 +62,16 @@ export const doc = {
   /**
    * Apply a change as one undo step. Quick successions of changes with the same `merge` key
    * coalesce; `joins` adds to the last step if it has that key, however long ago it was
-   * (results of something that took a while).
+   * (results of something that took a while). With `from`, it starts from these compositions
+   * instead of the present ones.
    */
-  apply(label: string, recipe: Recipe, opts: { merge?: string; joins?: string } = {}): boolean {
+  apply(label: string, recipe: Recipe, opts: { merge?: string; joins?: string; from?: Composition[] } = {}): boolean {
     const s = useDoc.getState();
+    const next = produce(startingFrom(s.project, opts.from), recipe);
     if (s.txn) {
-      const next = produce(s.project, recipe);
       if (next !== s.project) useDoc.setState({ project: next, version: s.version + 1 });
       return next !== s.project;
     }
-    const next = produce(s.project, recipe);
     if (next === s.project) return false;
     const now = performance.now();
     const key = opts.joins ?? opts.merge ?? null;
@@ -140,11 +142,11 @@ export const doc = {
     useDoc.setState({ txn: { base: useDoc.getState().project, label } });
   },
 
-  /** During a transaction: recompute the project from the transaction base. */
-  preview(recipe: Recipe): void {
+  /** During a transaction: recompute the project from the transaction base, if need be with the compositions `from`. */
+  preview(recipe: Recipe, from?: Composition[]): void {
     const s = useDoc.getState();
     if (!s.txn) return;
-    const next = produce(s.txn.base, recipe);
+    const next = produce(startingFrom(s.txn.base, from), recipe);
     useDoc.setState({ project: next, version: s.version + 1 });
   },
 

@@ -485,9 +485,12 @@ When a scene script runs, its result is merged into the composition:
 2. A property that you changed by hand keeps your value; everything else follows the script. The Properties panel shows the names of such properties in pink, and **Reset edits** gives them back to the script.
 3. The same goes for the timing of a layer, its place in the stack, its parent, group and matte, and for the lists of effects, masks and 3D objects: once you add or remove one, that list is yours.
 4. A layer that the script no longer makes is removed. Layers that do not come from this script are never touched and stay where you put them, also between those of the script.
-5. **Detach** makes a layer independent of its script.
+5. A layer that you **delete** stays deleted, and one that you **detach** is yours: the script makes neither of them again. The status line of the Code panel says how many are left out. Click there to bring them back.
+6. Layers that you **pre-compose** still belong to the script. It goes on with them in their new composition.
 
 Give layers a `key` if their names change between runs, for instance because a name contains the text of a control.
+
+You can try things out in the code, and with the controls, without losing what you did by hand. As long as you do nothing else in between, every run starts from how the composition was before. A layer that is missing for a moment, while you replace one number by another, comes back with all your changes.
 
 A run is one step to undo. When a script fails, the last working result stays in place, and the status line shows the mistake; click it to go to the line.
 

@@ -2,7 +2,7 @@
  * Script service: runs scene scripts, macros and "composition as code" in the sandbox and
  * merges the results into the project without destroying visual edits.
  */
-import { findComposition, generateCompositionCode, getPropDescriptor, mergeScriptLayers, sameData, uid, type Composition, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
+import { findComposition, generateCompositionCode, getPropDescriptor, mergeScriptLayers, recordScriptOverrides, sameAsCode, sameData, uid, type Composition, type Layer, type Project, type PropValue, type Script, type ScriptControl } from '@nexus/core';
 import { changedControls, mentionsPlugin, mergeControls, type RunLog, type RunResult, type SceneOutput, type ScriptDiagnostic } from '@nexus/scripting';
 import type { Draft } from 'immer';
 import type { EditPhase } from '../components/fields';
@@ -25,9 +25,26 @@ export interface MacroContext {
   language: Script['language'];
 }
 
-/** Apply scene output to a draft composition. */
-export function applySceneOutput(comp: Composition, scriptId: string, out: SceneOutput) {
-  const stats = mergeScriptLayers(comp, scriptId, out.layers);
+/** The project before a script was tried out, see ScriptService.trial. */
+interface Start {
+  compositions: Composition[];
+  released: Script['released'];
+}
+
+const madeBy = (scriptId: string, compositions: Composition[]): Layer[] => compositions.flatMap((c) => c.layers).filter((l) => l.script?.scriptId === scriptId);
+
+/**
+ * Everything a run of a scene script changes: its layers, composition settings and controls.
+ * If the project is as it was before the script was tried out, `seen` are its layers now.
+ */
+export function applyRun(p: Draft<Project>, scriptId: string, out: SceneOutput, trial?: { released: Script['released']; seen: Layer[] }) {
+  const script = p.scripts.find((s) => s.id === scriptId) as Script | undefined;
+  const comp = p.compositions.find((c) => c.id === script?.compositionId) as Composition | undefined;
+  if (!script || !comp) return { added: 0, updated: 0, removed: 0 };
+  const controls = mergeControls(out.controls, script.controls);
+  if (!sameData(controls, script.controls ?? [])) script.controls = controls;
+  if (trial && !sameData(script.released, trial.released)) script.released = trial.released && { ...trial.released };
+  const stats = mergeScriptLayers(p as Project, script, out.layers, trial?.seen);
   const patch = out.comp;
   if (patch.background) comp.background = patch.background;
   if (patch.transparent !== undefined) comp.transparent = patch.transparent;
@@ -40,18 +57,11 @@ export function applySceneOutput(comp: Composition, scriptId: string, out: Scene
     if (followEnd || comp.workArea[1] > comp.duration) comp.workArea = [Math.min(comp.workArea[0], comp.duration), comp.duration];
   }
   const prefix = `mk_${scriptId}_`;
-  comp.markers = [...comp.markers.filter((m) => !m.id.startsWith(prefix)), ...(patch.markers ?? [])].sort((a, b) => a.time - b.time);
+  const isOwn = (m: { id: string }) => m.id.startsWith(prefix);
+  // also those in a composition that it was attached to before
+  for (const c of p.compositions) if (c.markers.some(isOwn)) c.markers = c.markers.filter((m) => !isOwn(m));
+  if (patch.markers?.length) comp.markers = [...comp.markers, ...patch.markers].sort((a, b) => a.time - b.time);
   return stats;
-}
-
-/** Everything a run of a scene script changes: its layers, composition settings and controls. */
-export function applyRun(p: Draft<Project>, scriptId: string, out: SceneOutput) {
-  const script = p.scripts.find((s) => s.id === scriptId);
-  const comp = p.compositions.find((c) => c.id === script?.compositionId) as Composition | undefined;
-  if (!script || !comp) return { added: 0, updated: 0, removed: 0 };
-  const controls = mergeControls(out.controls, script.controls as ScriptControl[] | undefined);
-  if (!sameData(controls, script.controls ?? [])) script.controls = controls;
-  return applySceneOutput(comp, scriptId, out);
 }
 
 /** Undo key of typing in a script: consecutive edits and the layers they produce are one step. */
@@ -72,6 +82,13 @@ class ScriptService {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private running = new Map<string, AbortController>();
   private scrub: Scrub | null = null;
+  /**
+   * A script that is being changed, in its code or with its controls: how things were before,
+   * and the compositions its last run left behind. As long as nothing else happens in these,
+   * every run starts from before. So a layer that is missing for a moment, while another number
+   * is typed, comes back with what was changed on it by hand.
+   */
+  private trial: (Start & { scriptId: string; now: Composition[] }) | null = null;
 
   constructor() {
     followHistory();
@@ -121,6 +138,16 @@ class ScriptService {
     );
   }
 
+  private startOf(scriptId: string, project: Project): Start {
+    const t = this.trial;
+    if (t?.scriptId === scriptId && t.now === project.compositions) return t;
+    return { compositions: project.compositions, released: project.scripts.find((s) => s.id === scriptId)?.released };
+  }
+
+  private endAt(scriptId: string, { compositions, released }: Start): void {
+    this.trial = { scriptId, compositions, released, now: doc.project.compositions };
+  }
+
   /**
    * Run a scene script and merge its layers. Returns true on success. `live` runs are
    * quiet. With `joins`, the layers belong to the code change with that undo key: they
@@ -143,7 +170,7 @@ class ScriptService {
     const ac = new AbortController();
     this.running.set(scriptId, ac);
     ui.setScript(scriptId, { running: true });
-    const res = await this.runtime.runScene(project, script, { signal: ac.signal, onLog: (l) => logLine(l, script.name, scriptId) });
+    const res = await this.runtime.runScene({ ...project, compositions: this.startOf(scriptId, project).compositions }, script, { signal: ac.signal, onLog: (l) => logLine(l, script.name, scriptId) });
     if (this.running.get(scriptId) === ac) this.running.delete(scriptId);
     if (!res.ok && res.cancelled) return false;
     if (opts.joins && !sameCode(project, doc.project)) {
@@ -159,10 +186,13 @@ class ScriptService {
     }
     const out = res.value;
     let stats = { added: 0, updated: 0, removed: 0 };
-    doc.apply(opts.live ? 'Edit script' : `Run ${script.name}`, (p) => void (stats = applyRun(p, scriptId, out)), { joins: opts.joins });
+    const start = this.startOf(scriptId, doc.project);
+    const trial = { released: start.released, seen: madeBy(scriptId, doc.project.compositions) };
+    doc.apply(opts.live ? 'Edit script' : `Run ${script.name}`, (p) => void (stats = applyRun(p, scriptId, out, trial)), { joins: opts.joins, from: start.compositions });
+    this.endAt(scriptId, start);
     this.succeeded(script, out, res);
     if (!opts.live) {
-      ui.log('info', `${script.name}: ${counted(out.layers.length, 'layer')} (${stats.added} added, ${stats.updated} updated, ${stats.removed} removed) in ${Math.round(res.durationMs)} ms`, script.name, { tab: scriptId });
+      ui.log('info', `${script.name}: ${counted(stats.added + stats.updated, 'layer')} (${stats.added} added, ${stats.updated} updated, ${stats.removed} removed) in ${Math.round(res.durationMs)} ms`, script.name, { tab: scriptId });
       if (useEditor.getState().compId !== script.compositionId && script.compositionId) editor.openComp(script.compositionId);
     }
     return true;
@@ -183,13 +213,28 @@ class ScriptService {
     for (const id of new Set(made.map((l) => l.script!.scriptId))) void this.runScene(id, { joins });
   }
 
+  /** Let a script make layers again that were deleted or detached by hand. */
+  giveBack(scriptId: string, keys: string[]): void {
+    const joins = uid('back');
+    doc.apply(
+      keys.length > 1 ? `Bring back ${keys.length} layers` : `Bring back ${keys[0]}`,
+      (p) => {
+        const s = p.scripts.find((x) => x.id === scriptId);
+        if (s?.released) s.released = Object.fromEntries(Object.entries(s.released).filter(([key]) => !keys.includes(key)));
+      },
+      { merge: joins },
+    );
+    this.trial = null;
+    void this.runScene(scriptId, { joins });
+  }
+
   private succeeded(script: Script, out: SceneOutput, { logs, durationMs }: { logs: RunLog[]; durationMs: number }): void {
     // where they come from is known from the messages in the console
     const warnings = out.warnings.map((message): ScriptDiagnostic => {
       const { line, column, script } = logs.find((l) => l.level === 'warn' && l.text === message) ?? {};
       return { message, line, column, script };
     });
-    ui.setScript(script.id, { running: false, ok: true, error: null, warnings, durationMs, lastRun: Date.now(), layers: out.layers.length });
+    ui.setScript(script.id, { running: false, ok: true, error: null, warnings, durationMs, lastRun: Date.now(), layers: madeBy(script.id, doc.project.compositions).length });
   }
 
   /* ------------------------------------------------------------ controls */
@@ -215,7 +260,9 @@ class ScriptService {
       if (phase === 'cancel') doc.cancel();
       else {
         if (scrub) this.previewScrub({ ...scrub, value: value ?? scrub.value });
+        const start = this.startOf(scriptId, useDoc.getState().txn?.base ?? doc.project);
         doc.commit(joins);
+        if (scrub?.out) this.endAt(scriptId, start);
         if (scrub) void this.runScene(scriptId, { live: true, joins });
       }
     } else if (phase === 'set') {
@@ -225,10 +272,12 @@ class ScriptService {
   }
 
   private previewScrub(s: Scrub): void {
+    const start = this.startOf(s.scriptId, useDoc.getState().txn?.base ?? doc.project);
+    const trial = { released: start.released, seen: madeBy(s.scriptId, doc.project.compositions) };
     doc.preview((p) => {
       setControl(s.scriptId, s.key, s.value)(p);
-      if (s.out) applyRun(p, s.scriptId, s.out);
-    });
+      if (s.out) applyRun(p, s.scriptId, s.out, trial);
+    }, start.compositions);
   }
 
   /** One run at a time, on the newest value; a slow scene follows as fast as it can. */
@@ -242,7 +291,8 @@ class ScriptService {
         const value = (done = s.value);
         const script = doc.project.scripts.find((x) => x.id === s.scriptId);
         if (!script) return;
-        const res = await this.runtime.runScene(doc.project, script);
+        const { compositions } = this.startOf(s.scriptId, useDoc.getState().txn?.base ?? doc.project);
+        const res = await this.runtime.runScene({ ...doc.project, compositions }, script);
         if (this.scrub !== s || !doc.inTransaction) return;
         if (!res.ok) {
           ui.setScript(s.scriptId, { running: false, ok: false, error: res.error, durationMs: res.durationMs, lastRun: Date.now() });
@@ -330,10 +380,14 @@ class ScriptService {
       ui.toast(`Composition code: ${res.error.message}`, 'error');
       return false;
     }
-    const next = res.value;
+    const next: Composition = { ...res.value, id: compId, folder: comp.folder ?? null };
+    const before = { compositions: doc.project.compositions.filter((c) => c.id === compId) };
     doc.apply(`Apply code to ${comp.name}`, (p) => {
       const i = p.compositions.findIndex((c) => c.id === compId);
-      if (i >= 0) p.compositions[i] = { ...next, id: compId, folder: comp.folder ?? null } as Composition;
+      if (i < 0) return;
+      p.compositions[i] = next;
+      // what the code changes on layers of scripts counts as changed by hand
+      recordScriptOverrides(before, p as Project, sameAsCode);
     });
     ui.log('info', `Applied code to ${comp.name}: ${counted(next.layers.length, 'layer')}`, source);
     return true;

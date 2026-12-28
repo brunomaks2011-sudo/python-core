@@ -189,6 +189,8 @@ export interface ScriptBinding {
   key: string;
   /** Property paths edited visually; preserved when the script re-runs. */
   overrides: string[];
+  /** The layer was put into another composition by hand (pre-composed): its script goes on with it there. */
+  away?: boolean;
 }
 
 export interface Layer {
@@ -358,6 +360,11 @@ export interface Script {
   origin?: 'user' | 'ai' | 'template';
   /** What controls() declared the last time the script ran. */
   controls?: ScriptControl[];
+  /**
+   * Keys of layers that the script makes but leaves out, because they were taken from it by hand:
+   * deleted (null), or detached (the id of the layer that is there instead).
+   */
+  released?: Record<string, ID | null>;
 }
 
 /** A copy of an installed plugin that the project uses, so that it opens everywhere. */

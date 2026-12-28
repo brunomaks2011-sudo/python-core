@@ -342,7 +342,7 @@ export function setSeparatePosition(layer: Layer, separate: boolean): void {
 }
 
 /** Deep clone a layer with fresh ids (keyframes, effects, masks, objects). */
-export function cloneLayer(layer: Layer, opts: { keepScript?: boolean } = {}): Layer {
+export function cloneLayer(layer: Layer): Layer {
   const copy: Layer = JSON.parse(JSON.stringify(layer));
   copy.id = uid('ly');
   const reKey = (p: AnimProp) => p.keyframes?.forEach((k) => (k.id = uid('kf')));
@@ -368,7 +368,7 @@ export function cloneLayer(layer: Layer, opts: { keepScript?: boolean } = {}): L
   copy.objects?.forEach((o) => {
     if (o.parentId) o.parentId = idMap.get(o.parentId) ?? null;
   });
-  if (!opts.keepScript) copy.script = null;
+  copy.script = null;
   return copy;
 }
 

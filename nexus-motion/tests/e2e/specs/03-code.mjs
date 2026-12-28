@@ -58,6 +58,71 @@ export default {
       assert.deepEqual(await stack(), ['Box', 'Dot', 'Mine'], 'and so does a new order');
     },
 
+    'leaves out what was deleted or detached, and follows pre-composed layers': async (app) => {
+      const dots = (count, fill = '#ff5533') => `const fill = "${fill}";
+const dot = (i) => scene.create("circle", { name: "Dot " + i, x: 99 + i * 99, fill });
+range(${count}).forEach(dot);`;
+      const all = (names) => app.waitFor((s, names) => s.project().compositions.map((c) => c.layers.map((l) => l.name + (l.script ? '' : '*')).join(' ')).join(' | ') === names, names, names);
+      const of = async (name) => (await app.layer(name)).id;
+      await typeScript(app, dots(5));
+      await all('Dot 4 Dot 3 Dot 2 Dot 1 Dot 0');
+      await app.studio((s, id) => s.actions.setProp([id], 'transform.position', [400, 100]), await of('Dot 3'));
+      const moved = async () => assert.deepEqual((await app.layer('Dot 3')).transform.position.value, [400, 100], 'the edit by hand');
+      // another number, and for a while there is none
+      await typeScript(app, dots(0));
+      await all('');
+      await typeScript(app, dots(6));
+      await all('Dot 5 Dot 4 Dot 3 Dot 2 Dot 1 Dot 0');
+      await moved();
+      await app.studio((s, id) => s.actions.deleteLayers([id]), await of('Dot 0'));
+      await app.studio((s, id) => s.actions.detachFromScript([id]), await of('Dot 1'));
+      await app.studio((s, id) => s.actions.precompose([id], 'Pre'), await of('Dot 2'));
+      await all('Dot 5 Dot 4 Dot 3 Pre* Dot 1* | Dot 2');
+      await typeScript(app, dots(7, '#33ff55'));
+      await all('Dot 6 Dot 5 Dot 4 Dot 3 Pre* Dot 1* | Dot 2');
+      await moved();
+      const fills = await app.studio((s) => s.project().compositions.flatMap((c) => c.layers.filter((l) => l.type === 'shape').map((l) => l.props.fill.value)));
+      assert.deepEqual(fills.map((c) => c.toLowerCase()), ['#33ff55', '#33ff55', '#33ff55', '#33ff55', '#ff5533', '#33ff55'], 'only the detached one keeps its color');
+      // they can be had back
+      const back = app.page.locator('[data-testid=left-out]');
+      assert.equal(await back.textContent(), '2 left out');
+      await back.click();
+      await app.page.locator('.menu-item', { hasText: 'Dot 0' }).click();
+      await all('Dot 6 Dot 5 Dot 4 Dot 3 Dot 0 Pre* Dot 1* | Dot 2');
+      assert.equal(await back.textContent(), '1 left out');
+      await app.studio((s) => (s.run('edit.undo'), s.run('edit.undo')));
+      await all('Dot 5 Dot 4 Dot 3 Pre* Dot 1* | Dot 2');
+    },
+
+    'keeps what was edited by hand while a control is dragged': async (app) => {
+      await typeScript(app, `const { count } = controls({ count: { value: 6, min: 0, max: 9 } });
+const dot = (i) => scene.create("circle", { name: "Dot " + i, x: 99 + i * 99 });
+range(count).forEach((i) => dot(i).effect("glow"));`);
+      const count = (n) => app.waitFor((s, n) => s.editor.comp().layers.length === n, n, `${n} layers`);
+      await count(6);
+      const glow = await app.studio((s) => {
+        const l = s.editor.comp().layers.find((x) => x.name === 'Dot 4');
+        s.actions.setProp([l.id], `effects.${l.effects[0].id}.outerStrength`, 7);
+        s.editor.clearSelection();
+        return l.effects[0].id;
+      });
+      const box = await app.page.locator('[data-control=count] .num').boundingBox();
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await app.page.mouse.move(x, y);
+      await app.page.mouse.down();
+      for (const [dx, n] of [[-2, null], [-300, 0]]) {
+        await app.page.mouse.move(x + dx, y, { steps: 4 });
+        if (n !== null) await count(n);
+      }
+      await app.page.mouse.move(x + 300, y, { steps: 6 });
+      await count(9);
+      await app.page.mouse.up();
+      const dot = await app.layer('Dot 4');
+      assert.deepEqual([dot.effects[0].id, dot.effects[0].params.outerStrength.value], [glow, 7]);
+      await app.studio((s) => s.run('edit.undo'));
+      await count(6);
+    },
+
     'resets a property, links it to another layer and hands it back to the script': async (app) => {
       await typeScript(app, `const a = scene.create("rect", { name: "One", x: 300, y: 200, opacity: 0.5 });\nscene.create("rect", { name: "Two", x: 600, y: 200, rotation: 30 });`);
       await app.waitFor((s) => s.editor.comp().layers.length === 2, null, 'the layers');

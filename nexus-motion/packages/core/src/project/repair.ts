@@ -194,6 +194,7 @@ function repairLayer(layer: Layer, comp: Composition): void {
   if (layer.source) for (const k of ['assetId', 'compositionId']) may(layer.source, k, isId);
   may(layer, 'script', (s) => s === null || (isObj(s) && isText(s.scriptId) && isText(s.key)));
   if (layer.script) need(layer.script, 'overrides', (o) => Array.isArray(o) && o.every(isText), () => []);
+  if (layer.script) may(layer.script, 'away', isBool);
 
   const place = Object.entries(createTransform(layer.type, comp)).map(([key, p]) => ({ key, label: key, type: inferValueType(p.value), default: p.value }));
   layer.transform = repairProps(layer.transform, place, ({ position, positionX, positionY }) => {
@@ -282,6 +283,7 @@ function repairScripts(v: unknown): Script[] {
     need(s, 'createdAt', isText, nowIso);
     need(s, 'modifiedAt', isText, nowIso);
     may(s, 'origin', isText);
+    may(s, 'released', (r) => isObj(r) && Object.values(r).every(isId));
     if (s.controls !== undefined) s.controls = repairControls(s.controls);
   }
   return scripts;

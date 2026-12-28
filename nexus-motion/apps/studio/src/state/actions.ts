@@ -50,6 +50,7 @@ import {
   freezeTime,
   hasOwnTime,
   remapTime,
+  releaseFromScripts,
   removeKeyframe,
   reorderLayers,
   reparentLayers,
@@ -334,7 +335,7 @@ export function deleteLayers(ids = useEditor.getState().selection.layers): void 
   if (!ids.length) return;
   doc.apply(ids.length > 1 ? 'Delete layers' : 'Delete layer', (p) => {
     const c = compOf(p);
-    if (c) coreDeleteLayers(c, ids, editor.time(), live());
+    if (c) releaseFromScripts(p as Project, coreDeleteLayers(c, ids, editor.time(), live()), true);
   });
   editor.selectLayers([]);
 }
@@ -500,9 +501,10 @@ export function ungroup(ids = useEditor.getState().selection.layers): Ungrouped[
     const c = compOf(p);
     if (!c) return;
     for (const id of ids) {
-      const name = findLayer(c, id)?.name ?? '';
+      const { name = '', script } = findLayer(c, id) ?? {};
       const r = ungroupLayers(c, id, editor.time(), live());
       if (!r) continue;
+      releaseFromScripts(p as Project, [{ id, script }], !r.controller);
       out.push({ name, controller: !!r.controller, lost: r.lost });
       freed.push(...r.members);
     }
@@ -628,6 +630,7 @@ export function toggleSeparatePosition(id: string): void {
 export function detachFromScript(ids: string[]): void {
   doc.apply('Detach from script', (p) =>
     eachLayer(p, ids, (l) => {
+      releaseFromScripts(p as Project, [l], false);
       l.script = null;
     }),
   );
@@ -1323,6 +1326,8 @@ export function deleteItems(ids: string[], opts: { made?: boolean } = {}): void 
   const items = projectItems(doc.project).filter((x) => gone.has(x.id));
   if (!items.length) return;
   doc.apply(items.length > 1 ? `Delete ${items.length} items` : `Delete ${items[0].name}`, (p) => {
+    // layers of scripts that were pre-composed go with their composition
+    for (const c of p.compositions) if (has(c.id)) releaseFromScripts(p as Project, c.layers.filter((l) => l.script?.away), true);
     p.compositions = p.compositions.filter((c) => !has(c.id));
     p.scripts = p.scripts.filter((s) => !has(s.id));
     p.assets = p.assets.filter((a) => !has(a.id));

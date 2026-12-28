@@ -28,6 +28,7 @@ import { openMenu } from '../components/Menu';
 import { Select } from '../components/fields';
 import { CODE_ACTIONS } from './ai/examples';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
+import type { Script } from '@nexus/core';
 import type { ScriptDiagnostic } from '@nexus/scripting';
 import { counted } from '../services/format';
 
@@ -266,6 +267,30 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
   );
 }
 
+/** Layers that were deleted or detached by hand: the script makes them, but they are left out. */
+function LeftOut({ script }: { script: Script }) {
+  const keys = Object.keys(script.released ?? {});
+  if (!keys.length) return null;
+  const shown = keys.slice(0, 40);
+  return (
+    <button
+      className="btn small ghost"
+      title={`Deleted or detached by hand, so the script leaves them out: ${shown.join(', ')}${keys.length > shown.length ? '…' : ''}\nClick to bring them back`}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        openMenu(r.left, r.bottom + 2, [
+          { title: 'Bring back' },
+          ...(keys.length > 1 ? [{ label: keys.length > 2 ? `All ${keys.length} Layers` : 'Both Layers', run: () => scripts.giveBack(script.id, keys) }, { separator: true as const }] : []),
+          ...shown.map((key) => ({ label: key, run: () => scripts.giveBack(script.id, [key]) })),
+        ]);
+      }}
+      data-testid="left-out"
+    >
+      {keys.length} left out
+    </button>
+  );
+}
+
 function StatusLine({ info }: { info: TabInfo }) {
   const status = useUI((s) => s.scripts[info.id]);
   const diags = useUI((s) => s.engineDiagnostics);
@@ -320,6 +345,7 @@ function StatusLine({ info }: { info: TabInfo }) {
           {text}
         </span>
       )}
+      {info.kind === 'script' && info.script.released ? <LeftOut script={info.script} /> : null}
       {cls === 'err' ? (
         <button className="btn small ghost" onClick={() => askAbout(CODE_ACTIONS.find((a) => a.needsProblem)!.prompt)} data-testid="fix-with-ai">
           <Sparkles size={11} /> Fix with AI

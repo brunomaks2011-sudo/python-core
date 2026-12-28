@@ -60,7 +60,7 @@ Only the format and one composition are required. What is left out gets its defa
 | `compositions` | See below |
 | `activeCompositionId` | The composition that is shown after opening |
 | `assets` | Media files, see [Files](#files) |
-| `scripts` | Scene scripts, modules, macros and plugins with their code |
+| `scripts` | Scene scripts, modules, macros and plugins with their code. `released` has the keys of layers that a script leaves out because they were deleted (`null`) or detached (the id of the layer) |
 | `folders` | Folders of the Project panel: `id`, `name`, `parentId`. Compositions, scripts and files have a `folder` |
 | `plugins` | Copies of the installed plugins that the project uses, by id |
 | `renderQueue` | Render jobs with their settings |
@@ -90,7 +90,7 @@ Only the format and one composition are required. What is left out gets its defa
 | `timeRemap` | A property in seconds of the source, plus `enabled` |
 | `source` | `assetId` or `compositionId`, for media and nested compositions |
 | `objects` | 3D objects of a `scene3d` layer: `id`, `name`, `kind`, `parentId`, `props` |
-| `script` | Set when a script made the layer: `scriptId`, `key`, and `overrides`, the properties edited by hand |
+| `script` | Set when a script made the layer: `scriptId`, `key`, `overrides`, the properties edited by hand, and `away`, if it was pre-composed and is now in another composition than the one of its script |
 
 Also `visible`, `solo`, `locked`, `shy`, `muted`, `label`, `collapsed`, `notes`, `motionBlur`, `orient` (turn along the path), `separatePosition`.
 
