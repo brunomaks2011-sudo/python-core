@@ -28,7 +28,7 @@ export interface BodySpec {
   friction?: number;
   /** Nothing can push it. */
   fixed?: boolean;
-  /** When it is there at all, and when it is let go. Until then it stays where it is. */
+  /** When it is there at all, and when it is let go. Until then it stays where it is, and holds others like something fixed. */
   enters?: number;
   leaves?: number;
   released?: number;
@@ -327,6 +327,8 @@ export function simulate(world: WorldSpec): Movement {
     return { a, b, atA, atB, length, spring: Math.max(0, link.spring ?? 0), slack: !!link.slack, active: false, ax: 0, ay: 0, bx: 0, by: 0, rows: length < 0.5 ? [row(1, 0), row(0, 1)] : [row(0, 1)] };
   });
   const linked = new Set(joints.flatMap((j) => (j.b ? [pairKey(j.a.index, j.b.index)] : [])));
+  /** Bodies of which one began inside of the other: they get out of each other without a push. */
+  const inside = new Set<number>();
 
   function pairKey(a: number, b: number): number {
     return a < b ? a * 65536 + b : b * 65536 + a;
@@ -356,6 +358,7 @@ export function simulate(world: WorldSpec): Movement {
   /** Bodies that come, go or are let go, and those that move by themselves. */
   const arrivals = (time: number) => {
     let changed = false;
+    const [came, freed] = [new Set<Body>(), new Set<Body>()];
     for (const b of bodies) {
       const { enters = 0, leaves = Infinity, released = 0, fixed, course } = b.spec;
       const present = time >= enters - 1e-9 && time < leaves - 1e-9;
@@ -363,6 +366,7 @@ export function simulate(world: WorldSpec): Movement {
         b.present = present;
         changed = true;
         place(b);
+        if (present) came.add(b);
       }
       if (!present || b.free) continue;
       const free = !fixed && time >= released - 1e-9;
@@ -378,6 +382,7 @@ export function simulate(world: WorldSpec): Movement {
       }
       if (!free) continue;
       b.free = changed = true;
+      freed.add(b);
       record(b, time, true);
       const { velocity = [b.vx, b.vy], spin = b.spin } = b.spec;
       // half a step of gravity is taken off, so that it falls exactly from here
@@ -387,6 +392,14 @@ export function simulate(world: WorldSpec): Movement {
     }
     // what rested on them may fall now
     if (changed) for (const b of bodies) if (b.present && b.free) wake(b, time);
+
+    // many layers may begin at the same place, one after the other
+    for (const p of new Set([...came, ...freed])) {
+      for (const q of live) {
+        if (p === q || !q.present || p.spec.fixed || q.spec.fixed || !(p.free || q.free) || (freed.has(p) && freed.has(q))) continue;
+        if (collide(p, q, 0)?.touches.some((t) => t.gap < -2)) inside.add(pairKey(p.index, q.index));
+      }
+    }
   };
 
   /** What can be pushed right now: bodies that came to rest hold others like the floor does, until something wakes them. */
@@ -496,6 +509,11 @@ export function simulate(world: WorldSpec): Movement {
       const [a, b] = p.index < q.index ? [p, q] : [q, p];
       const m = collide(a, b, reach);
       if (!m || atSeam(a, m.nx, m.ny) || atSeam(b, -m.nx, -m.ny)) return;
+      if (inside.has(key)) {
+        const parting = (b.vx - a.vx) * m.nx + (b.vy - a.vy) * m.ny > 1;
+        if (m.touches.some((t) => t.gap < 0) && (!a.free || !b.free || parting)) return;
+        inside.delete(key);
+      }
       if (wakes(a) || wakes(b)) for (const body of [a, b]) wake(body, time);
       meet(a, b, m, key, a.free && b.free ? (a.bounce + b.bounce) / 2 : a.free ? a.bounce : b.bounce, a.free && b.free ? Math.sqrt(a.friction * b.friction) : a.free ? a.friction : b.friction);
     };

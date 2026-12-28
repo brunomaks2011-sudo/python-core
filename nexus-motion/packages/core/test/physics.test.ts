@@ -111,6 +111,27 @@ describe('the simulation', () => {
     expect(hits.every((h) => h.body === 1 && h.other === 0)).toBe(true);
   });
 
+  it('lets bodies out of each other that begin at the same place', () => {
+    const drops = (when: (i: number) => Partial<BodySpec>) =>
+      simulate({ bodies: Array.from({ length: 8 }, (_, i) => ({ shape: i % 2 ? { radius: 30 } : box(60, 60), position: [500, 100] as [number, number], ...when(i) })), duration: 0.6 }).tracks;
+    // straight down, whether they wait there or appear there, and also when there is little time between them
+    for (const gap of [0.02, 0.15]) {
+      for (const tracks of [drops((i) => ({ released: i * gap })), drops((i) => ({ enters: i * gap }))]) {
+        tracks.forEach((t, i) => {
+          if (i * gap >= 0.6) return;
+          expect(end(t).x).toBe(500);
+          // up to one step late
+          expect(Math.abs(end(t).y - 100 - 1000 * (0.6 - i * gap) ** 2)).toBeLessThan(5);
+        });
+      }
+    }
+    // let go at the same time they push each other away, and one that waits below holds what falls onto it
+    const pair = simulate({ bodies: [{ shape: { radius: 30 }, position: [500, 100] }, { shape: { radius: 30 }, position: [510, 100] }], gravity: [0, 0], duration: 1 }).tracks;
+    expect(end(pair[1]).x - end(pair[0]).x).toBeGreaterThan(59);
+    const held = simulate({ bodies: [{ shape: box(60, 60), position: [500, 100] }, { shape: box(60, 60), position: [500, 160], released: 9 }], duration: 1 }).tracks[0];
+    expect(end(held).y).toBeCloseTo(100, 0);
+  });
+
   it('stops nothing in front of a wall, and nothing behind it', () => {
     const { tracks } = simulate({ bodies: [{ shape: { radius: 10 }, position: [0, 0], velocity: [20_000, 0], bounce: 0.5 }, { shape: box(4, 400), position: [1000, 0], fixed: true }], gravity: [0, 0], duration: 0.5 });
     expect(Math.max(...tracks[0].x)).toBeGreaterThan(987);

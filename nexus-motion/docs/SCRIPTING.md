@@ -102,6 +102,14 @@ scene.create("text", { x: 1300, y: 750, text: "Two\nlines", fontSize: 120, font:
 
 Pictures, video and sound are used by the name they have in the Project panel: `scene.create("image", { asset: "logo.png" })`. `scene.assets()` lists what there is.
 
+`layer.bounds()` is the room that a layer takes in the picture: its middle `x` and `y`, `width`, `height`, `left`, `top`, `right` and `bottom`. Texts are measured with their fonts, so what is built around them fits:
+
+```js scene
+const title = scene.create("text", { x: 960, y: 540, text: "Made to measure", fontSize: 120, color: "#FFFFFF" });
+const { x, y, width, height } = title.bounds();
+scene.create("rect", { name: "Frame", x, y, width: width + 120, height: height + 90, radius: 24, fill: false, stroke: { color: "#00E5FF", width: 6 } });
+```
+
 ## Animation
 
 `animate(layers, options)` moves properties from where they are to new values.
@@ -191,6 +199,65 @@ animate(beads, { along: track, duration: 6, stagger: 0.2, repeat: 2, easing: "li
 const ring = scene.create("ellipse", { x: 960, y: 540, width: 1100, height: 600, fill: false, stroke: { color: "#3A4363", width: 3 } });
 range(24).forEach((i) => scene.create("rect", { name: `Tick ${i}`, ...pointOn(ring, i / 24), width: 34, height: 6, color: "#7C5CFF" }));
 ```
+
+### Falling, bouncing, piling up
+
+`physics()` is a small world with gravity. What you add to it falls, bounces, rolls and pushes other layers. `run()` calculates the movement and gives it to the layers as keyframes, so it plays as fast as any other animation and can be edited by hand.
+
+```js scene
+scene.background("#F6EFE3");
+const ink = "#23202B";
+const ramp = scene.create("path", { x: 0, y: 0, path: curve([[60, 200], [700, 520], [1300, 600]]), fill: false, stroke: { color: ink, width: 16 } });
+const sign = scene.create("text", { x: 1500, y: 960, text: "OPEN", font: "Archivo Black", fontSize: 160, color: ink });
+const balls = range(20).map((i) => scene.create("circle", { name: `Ball ${i}`, x: 200, y: 60, radius: 32, gradient: ["#FF5A4E", "#FFD8CF"] }));
+
+physics({ bounce: 0.5, sides: true })
+  .add([ramp, sign], { fixed: true }) // nothing moves these, but others land on them
+  .add(balls, (ball, i) => ({ release: i * 0.2 })) // one after the other
+  .run();
+```
+
+- **Shapes count as they look.** Things roll on lines, lie in bowls and stay inside of rings. Texts and pictures are boxes, texts as large as their letters. `shape: "circle"` or `"box"` and `size` replace that.
+- **Layers keep their own movement.** A fixed layer with keyframes pushes others out of its way. A layer that is let go later follows its keyframes until then, and goes on with the speed that it has.
+- **A group** falls as one piece, with everything in it.
+
+| `physics({ … })` | |
+|---|---|
+| `gravity` | Pixels per second², 2000 unless you say otherwise. `[x, y]` pulls in another direction, 0 is space |
+| `bounce`, `friction` | From 0 to 1, 0.4 each. `add()` takes them as well, for single layers |
+| `drag` | The part of the speed that air takes away in a second |
+| `floor`, `sides`, `ceiling` | The edges of the picture that stop things. Only the floor does so by itself. Numbers put them elsewhere: `floor: 900`, `sides: [200, 1700]` |
+| `force` | A function that gets `{ layer, index, time, x, y, vx, vy, rotation, spin }` and returns another pull as `[x, y]`: wind, a magnet, a planet |
+
+| `add(layers, { … })` | |
+|---|---|
+| `fixed` | Nothing can move it |
+| `velocity`, `spin` | How it is thrown: pixels per second as `[x, y]`, degrees per second |
+| `release` | When it is let go, as a time of the composition. Until then it stays in its place, and others can land on it |
+| `mass` | Compared with other things of its size |
+
+`link()` holds two layers together, or a layer and a place. Without options that is a stiff rod. `length: 0` makes a hinge, `slack: true` a string and `spring: 2` a spring that swings twice a second. `from` and `to` say where it holds each of them, from their centers.
+
+```js scene
+scene.background("#0B0D12");
+const beam = scene.create("rect", { x: 960, y: 620, width: 700, height: 24, radius: 12, color: "#FFFFFF" });
+const weight = scene.create("rect", { x: 1220, y: 100, width: 120, height: 120, color: "#FFB020" });
+const chain = range(8).map((i) => scene.create("circle", { name: `Bead ${i}`, x: 400 + i * 50, y: 200, radius: 16, color: "#00E5FF" }));
+
+const world = physics({ bounce: 0.3 }).add([beam, weight]).add(chain).link(beam, [960, 620], { length: 0 });
+chain.forEach((bead, i) => world.link(bead, i ? chain[i - 1] : [350, 200], { slack: true }));
+const hits = world.run({ duration: 4 });
+
+// a ring where something hits hard
+for (const { time, x, y } of hits.filter((h) => h.speed > 500)) {
+  const ring = scene.create("circle", { name: "Ring", x, y, radius: 70, fill: false, stroke: { color: "#FFFFFF", width: 4 }, start: time, end: time + 0.4 });
+  animate(ring, { from: { scale: 0.2 }, scale: 1, opacity: 0, delay: time, duration: 0.4 });
+}
+```
+
+`run()` returns the collisions: `time`, `x`, `y`, `speed`, `layer` and `other`, which is `null` for the edges. They are good for sounds, dust and flashes. It also takes a `delay` and a `duration`; without them the world runs from the beginning to the end of the composition.
+
+Without any code, **Plugins ▸ Motion Tools ▸ Fall and Collide** does this to the selected layers. The template *Marble run* is a longer example.
 
 ### Text, one letter at a time
 
@@ -436,7 +503,7 @@ The first layer in the list is the topmost one. This form is handy for search an
 
 Scripts run in a sandbox: a separate worker without the page, files, keys or the network. See [Security](SECURITY.md).
 
-- A run may take 10 seconds. After that it is stopped, whatever it is doing.
+- A run may take 10 seconds. After that it is stopped, whatever it is doing. `physics()` may use 8 of them, which is enough for about 200 layers that pile up.
 - A scene may have 2,000 layers and 200,000 keyframes, and 100 controls.
 - `console.log()` writes to the Console panel. A click on a line there leads to the place in the code.
 - A name that a layer, effect or object does not have costs only that one property: the scene is still made. The word is underlined, the Console names the one that was probably meant, and the status line counts the warnings.

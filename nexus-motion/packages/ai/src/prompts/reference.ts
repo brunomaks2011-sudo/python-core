@@ -95,7 +95,7 @@ export function layerReference(): string {
 - shorthand: radius (circle radius, rect corner radius, polygon/star outer radius), width, height, sides, color or fill, stroke: "#color" or {color, width, dash, gap}, gradient: ["#a", "#b", …] or {type: "linear"|"radial", colors: [2 to 5 colors, evenly spread], angle: degrees} which fits the shape (start: [x,y], end: [x,y] in pixels from the middle place it by hand). gradient also works on text, images and groups. Animate gradientAngle, or gradientOffset from 0 to 2 for colors that travel in a seamless loop, points: [[x,y], ...] with closed: true|false for freeform path/line (coordinates relative to the layer center), d: "SVG path data" (one subpath)
 - full property names: ${layerProps('shape', ['shape'])}
 - trimStart/trimEnd (0..1) draw a stroke on; repeatCount, repeatOffset, repeatRotation, repeatScale make radial or linear arrays inside one layer.
-text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. Text can be measured only by estimate: a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one; set fitWidth to the available width and longer text shrinks to it. Text animates by letters, words or lines within one layer: choose revealStyle ("type" is a typewriter), revealMode and revealOrder, then animate reveal from 0 to 1 with easing "linear" (every part eases by itself; 0.8 to 1.5 s suits a headline), and back to 0 to let it leave. revealClip with "rise" or "drop" hides the letters behind the edge of their line, the classic title look. One text layer per piece is only needed when pieces go to different places.
+text: ${layerProps('text')}. "color" is the same as fill. x is the left edge, the middle or the right edge of the text depending on align; y is its vertical middle. bounds() of a text layer measures it exactly, so build frames, underlines and rows of words from that; to choose a fontSize, a line is about 0.55 × fontSize × characters wide in a regular sans, 0.62 in a heavy one. Set fitWidth to the available width and longer text shrinks to it. Text animates by letters, words or lines within one layer: choose revealStyle ("type" is a typewriter), revealMode and revealOrder, then animate reveal from 0 to 1 with easing "linear" (every part eases by itself; 0.8 to 1.5 s suits a headline), and back to 0 to let it leave. revealClip with "rise" or "drop" hides the letters behind the edge of their line, the classic title look. One text layer per piece is only needed when pieces go to different places.
 image / video / audio: asset: "asset name"; ${[layerProps('image'), layerProps('video'), layerProps('audio')].filter(Boolean).join('; ')}
 precomp: composition: "composition name". solid: width, height, color; ${layerProps('solid')}
 adjustment: its effects apply to everything below it. null: invisible, used as a parent.
@@ -134,6 +134,8 @@ const HELPERS = `Helpers (globals): random(), random(max), random(min,max), rand
 const SOUND = `Sound: audio("file or layer name"), without a name the first layer with sound, tells what can be heard: tempo (bpm, 0 without a steady beat), beats (times of all beats), hits (times when anything starts to sound), level(part, time, fall = 0) from 0 to 1, how loud "all", "bass", "mid", "treble" or a tone from 0 (lowest) to 1 (highest) is, going down over fall seconds; pulse(fade, time) is 1 on every beat and fades, beat(time) counts beats with their fraction. Times are those of the composition, starting where the layer does. The file has to be among the assets. Put it into the composition with scene.create("audio", { asset: "song.mp3" }).
 Keyframes at the beats: for (const t of audio().beats) dot.keys("scale", [[t, 1.4], [t + 0.3, 1, "easeOut"]]); or as an expression, where time is the default: dot.expression("scale", "1 + 0.4 * audio().pulse(0.3)").`;
 
+const PHYSICS = `Physics: physics({gravity: 2000 (px/s² downwards, or [x, y], 0 for none), bounce: 0.4, friction: 0.4, drag: 0, floor: true | y | false, sides: false | true | [left, right], ceiling: false, force: ({layer, index, time, x, y, vx, vy}) => [ax, ay]}).add(layer or array, options or (layer, i) => options).link(layer, other layer or [x, y], {length: 0 = hinge, slack: true = string, spring: swings per second, nothing = rod}).run() lets layers fall, bounce, roll, push each other and pile up until the end of the composition, as keyframes of position and rotation. Options of add: fixed: true for what others land on (lines and paths, shapes, texts; it may be animated), velocity: [x, y] px/s, spin: degrees/s, release: when it is let go, a time of the composition, mass, bounce, friction, shape: "circle" | "box". It returns the collisions, [{time, x, y, speed, layer, other}], for sparks, dust or flashes. Put layers where they start and leave their x, y and rotation to it. Use it whenever things should drop, bounce, tumble or collide: physics({bounce: 0.5, sides: true}).add(ground, {fixed: true}).add(balls, (b, i) => ({release: i * 0.1})).run(). Up to about 100 layers.`;
+
 const HANDLE = `A layer handle has:
 - animate({x, y, scale, rotation, opacity, any property..., from: {...}, duration, delay, easing, stagger, repeat, yoyo})
 - animate({along: path, orient: true, duration, easing}) moves it over a path in composition pixels: curve([[x, y], …]), a list of points, SVG path data or a shape layer (its outline). orient turns it the way it goes. {along: {path, from: 0, to: 1}} takes a part (to: 2 is twice around a closed one). Prefer this to x and y for curved ways
@@ -141,6 +143,7 @@ const HANDLE = `A layer handle has:
 - expression(prop, "code"): evaluated every frame, After Effects style (time, value, wiggle(freq, amp), loopOut("cycle"|"pingpong"), ease/linear, index, thisComp.layer("Name")...). Use whole properties ("position", "rotation", "scale", "opacity"). scale is a multiplier, opacity 0..1.
 - effect(type, params) → handle with animate, key, keys, set, expression
 - x, y, z, position, anchor, scale, rotation, opacity (read or assign) and get(prop, time?). Everything else is changed with set(); assigning another property is an error.
+- bounds(time?) → {x, y, width, height, left, top, right, bottom}: the room it takes, in composition pixels, x and y are its middle
 - mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's center
 - matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), trim(start, end)
 - parent(layer): follow it from now on without moving. With parent: layer in create(), x and y are relative to the parent's center (default 0, 0). Position, rotation and scale are inherited, opacity is not.
@@ -180,6 +183,7 @@ Blend modes: ${BLEND_MODES.join(', ')}
 Fonts: ${fontReference()}
 ${EASING()}
 ${HELPERS}
+${PHYSICS}
 ${SOUND}
 
 Shaders
@@ -237,5 +241,6 @@ Blend modes: ${BLEND_MODES.join(', ')}
 Fonts: ${fontReference()}
 ${EASING()}
 ${HELPERS}
+${PHYSICS.replaceAll('.run()', '.run({delay: time})').replace('release: i * 0.1', 'release: time + i * 0.1')}
 ${SOUND.replace('scene.create', 'comp.add')}`;
 }

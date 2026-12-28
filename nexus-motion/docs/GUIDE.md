@@ -207,6 +207,8 @@ Shift keeps a diamond on one line, and turns handles in steps. The points of dra
 - **Animation ▸ Motion Path** makes one smooth curve through all keyframes, or straight lines. *Even Out Speed* moves the keyframes in between in time, until the layer is equally fast everywhere.
 - **Plugins ▸ Motion Tools ▸ Move Along a Path** sends layers along a path that you have drawn, or around any other shape. Select them and the shape together.
 
+**Falling layers.** **Plugins ▸ Motion Tools ▸ Fall and Collide** drops the selected layers at the playhead. They land on the other shapes, roll down lines, bounce off each other and pile up. They can also burst apart, fly upwards, or fall one after the other. The movement becomes keyframes, and one undo takes it back. What should stay together has to be in a group. Scripts have the same with more possibilities, from hinges to planets: [`physics()`](SCRIPTING.md#falling-bouncing-piling-up).
+
 ## Text
 
 - Eleven font families come with the app and look the same on every computer. Import a font file to use another one.
@@ -295,7 +297,7 @@ Nothing is sent before you press Send, and the box under the message shows what 
 | Plugin | Adds |
 |---|---|
 | Looks | Effects: line art, oil paint, light leaks, heat haze, frosted glass, long shadows, mirrors |
-| Motion Tools | Stagger, sequence and arrange many layers at once, or send them along a path; presets, easings and expression functions |
+| Motion Tools | Stagger, sequence and arrange many layers at once, send them along a path, or let them fall and collide; presets, easings and expression functions |
 | Music | Layers that follow the beat or the bass, cuts on the beat, sound shown as bars |
 | HUD Parts | Dials, progress rings, level bars, gears and callouts that animate by themselves |
 | Subtitles | SRT and VTT files to text layers and back |

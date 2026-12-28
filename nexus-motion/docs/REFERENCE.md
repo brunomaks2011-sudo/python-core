@@ -1081,6 +1081,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | New from Template: Kinetic type |  |
 | New from Template: Logo sting |  |
 | New from Template: Lower third |  |
+| New from Template: Marble run |  |
 | New from Template: Neon grid |  |
 | New from Template: Product spin |  |
 | New from Template: Quote card |  |

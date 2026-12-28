@@ -187,7 +187,7 @@ After `// @param` come: `label`, `group`, `default`, `min`, `max`, `step`, `unit
 
 ## Commands
 
-A command gets everything that [macros](SCRIPTING.md#macros) have, as one object: `project`, `comp`, `selection`, `time` and its `params`. `animate()`, `timeline()` and [`audio()`](SCRIPTING.md#sound) are there as well. All of its changes are one step to undo; if it fails, nothing has changed. A text that `run` returns is shown to the user.
+A command gets everything that [macros](SCRIPTING.md#macros) have, as one object: `project`, `comp`, `selection`, `time` and its `params`. `animate()`, `timeline()`, [`physics()`](SCRIPTING.md#falling-bouncing-piling-up) and [`audio()`](SCRIPTING.md#sound) are there as well. All of its changes are one step to undo; if it fails, nothing has changed. A text that `run` returns is shown to the user.
 
 `needs` says what has to be there: a `"selection"`, or an open `"composition"`. With `file`, the app asks for a file with one of the given extensions first. `save(name, data)` makes files, and the person decides where they go.
 
