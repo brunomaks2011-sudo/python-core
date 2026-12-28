@@ -44,6 +44,7 @@ import {
   normalizeGroups,
   OBJECT3D_LABELS,
   precompose as corePrecompose,
+  putOnPlane as corePutOnPlane,
   projectItems,
   rectPath,
   removeFolder,
@@ -524,6 +525,23 @@ export function precompose(ids = useEditor.getState().selection.layers, name?: s
     nestedId = nested.id;
   });
   return nestedId;
+}
+
+/** Pre-compose layers and show them on a plane in a new 3D scene. */
+export function putOnPlane(ids = useEditor.getState().selection.layers): string | null {
+  const comp = activeComp();
+  if (!comp || !ids.length) return null;
+  const only = ids.length === 1 ? findLayer(comp, ids[0]) : undefined;
+  let plane: { layerId: string; objectId: string } | null = null;
+  doc.apply('Put on 3D plane', (p) => {
+    const c = compOf(p);
+    if (!c) return;
+    const scene = corePutOnPlane(p as Project, c, ids, only ? `${only.name} 3D` : `3D Plane ${p.compositions.length}`, editor.time(), live());
+    plane = { layerId: scene.id, objectId: scene.objects![0].id };
+  });
+  if (!plane) return null;
+  editor.select({ layers: [(plane as { layerId: string }).layerId], object: plane });
+  return (plane as { layerId: string }).layerId;
 }
 
 export function splitLayers(ids = useEditor.getState().selection.layers, time = editor.time()): void {

@@ -309,7 +309,7 @@ For `box` `sphere` `plane` `cylinder` `cone` `torus` `torusKnot` `icosahedron` `
 | `transmission` | Transmission | 0 … 1 | `0` |
 | `wireframe` | Wireframe | `true` `false` | `false` |
 | `flatShading` | Flat Shading | `true` `false` | `false` |
-| `map` | Texture | image or video or composition from the project, by name. A picture, a video or a composition on the surface. Videos and compositions run with the layer and start over at their end. The color of the object tints it. |  |
+| `map` | Texture | image or video or composition from the project, by name. A picture, a video or a composition on the surface. Videos and compositions run with the layer, with their sound, and start over at their end. The color of the object tints it. |  |
 | **Shadows** |  |  |  |
 | `castShadow` | Cast Shadows | `true` `false` | `true` |
 | `receiveShadow` | Receive Shadows | `true` `false` | `true` |
@@ -1130,6 +1130,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Group Layers | `Ctrl+G` |
 | Ungroup | `Ctrl+Shift+G` |
 | Pre-compose… | `Ctrl+Shift+C` |
+| Put on a 3D Plane |  |
 | Split Layer at Playhead | `Ctrl+Shift+D` |
 | Move In Point to Playhead | `[` |
 | Move Out Point to Playhead | `]` |

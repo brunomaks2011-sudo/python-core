@@ -263,9 +263,11 @@ Lights and groups cannot be seen in the picture, so the viewer shows icons for t
 
 **The camera.** Drag with the 3D camera tool (O) to look around, with Shift to move sideways; the wheel changes the distance. **Layer ▸ Aim 3D Camera at Selected Object** turns it to an object, and from then on it circles around that. Position, target and field of view can be animated. The grid button shows the floor of the scene.
 
-**Textures.** With *Texture*, an object is covered with an image, a video or a composition of the project. Videos and compositions run along and start over at their end. So the screen of a phone in a 3D scene can show an animation that you go on editing in its own composition. What is transparent in the picture is open.
+**Textures.** With *Texture*, an object is covered with an image, a video or a composition of the project. Videos and compositions run along and start over at their end. So the screen of a phone in a 3D scene can show an animation that you go on editing in its own composition. They can also be heard, unless you mute the layer. What is transparent in the picture is open.
 
 An object turns white when it gets a texture, because its color tints the picture, and a plane takes the proportions of the picture. Both keep what you have set yourself. For the exact colors of the picture, without light and shade, set the *Material* of the object to *Unlit* and the *Tone Mapping* of the layer to *None*.
+
+**2D layers in space.** **Layer ▸ Put on a 3D Plane** pre-composes the selected layers and shows them on a plane in a new 3D scene. At first everything looks as it did, down to the colors. Now turn the plane with its rings, look around with the camera, or put lights and other objects into the scene. The layers themselves are in a composition of their own now. Double-click the plane to edit them there.
 
 *Bloom* and *Depth of field* are properties of the layer.
 

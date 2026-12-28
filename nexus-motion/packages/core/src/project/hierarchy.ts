@@ -17,8 +17,8 @@ import { cloneValue } from '../animation/interpolate';
 import { evaluateProp, hasExpression, isAnimated } from '../animation/keyframes';
 import * as M from '../math/matrix';
 import type { Mat2D } from '../math/matrix';
-import type { Vec2 } from '../math/vec';
-import { createComposition, createLayer, descriptorDefault, propDefaults, type LayerInit } from '../model/factory';
+import { roundTo, type Vec2, type Vec3 } from '../math/vec';
+import { createComposition, createLayer, createObject3D, descriptorDefault, propDefaults, type LayerInit } from '../model/factory';
 import { findLayer, getPropDescriptor, layerIndex } from '../model/query';
 import type { AnimProp, Composition, Layer, Object3D, Project, PropValue } from '../model/types';
 import { cloneLayer, layerKeyframeTimes, markScriptOverride, setSeparatePosition } from './ops';
@@ -540,4 +540,27 @@ export function precompose(project: Project, comp: Composition, layerIds: Iterab
   normalizeGroups(nested);
   project.compositions.push(nested);
   return nested;
+}
+
+/** How far the camera of a new scene is away from the plane, and its field of view. */
+const PLANE_DISTANCE = 7;
+const PLANE_FOV = 45;
+
+/**
+ * Put layers into space: they get a composition of their own, which a new 3D scene shows on a
+ * plane. The plane fills the view of the scene's camera exactly, so everything looks as it did
+ * until the plane or the camera is moved. Returns the new layer.
+ */
+export function putOnPlane(project: Project, comp: Composition, layerIds: Iterable<string>, name = '3D Plane', compTime = 0, options: EvaluatorOptions = {}): Layer {
+  const nested = precompose(project, comp, layerIds, name, compTime, options);
+  const at = comp.layers.findIndex((l) => l.source?.compositionId === nested.id);
+  const pre = comp.layers[at];
+  const height = 2 * PLANE_DISTANCE * Math.tan((PLANE_FOV * Math.PI) / 360);
+  const size: Vec2 = [roundTo((height * comp.width) / comp.height, 10000), roundTo(height, 10000)];
+  // no light and no tone mapping: the colors stay as they are
+  const props = { cameraPosition: [0, 0, PLANE_DISTANCE] as Vec3, cameraTarget: [0, 0, 0] as Vec3, fov: PLANE_FOV, toneMapping: 'none' };
+  const scene: Layer = { ...createLayer('scene3d', comp, { name, props }), id: pre.id, groupId: pre.groupId };
+  scene.objects = [createObject3D('plane', { size, map: nested.id, material: 'basic', color: '#FFFFFF' }, 'Plane')];
+  comp.layers[at] = scene;
+  return scene;
 }

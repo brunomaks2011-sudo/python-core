@@ -379,7 +379,7 @@ space.object("pointLight", { position: [3, 2, 3], color: "#00E5FF", intensity: 4
 animate(knot, { rotation: [180, 360, 0], duration: scene.duration, easing: "linear" });
 ```
 
-`map` covers an object with an image, a video or a composition of the project. The object is white then unless you give it a color, which tints the picture, and a plane takes the proportions of the picture. A screen that shows its picture in the exact colors has the material `basic`, on a layer without tone mapping:
+`map` covers an object with an image, a video or a composition of the project. The object is white then unless you give it a color, which tints the picture, and a plane takes the proportions of the picture. Videos and compositions are heard as well; `muted: true` on the layer turns that off. A screen that shows its picture in the exact colors has the material `basic`, on a layer without tone mapping:
 
 ```js scene
 const room = scene.create("scene3d", { width: scene.width, height: scene.height, toneMapping: "none" });

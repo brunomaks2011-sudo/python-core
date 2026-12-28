@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { countFrames, countingClip, hasFfmpeg } from '../media.mjs';
-import { near, nearAll } from '../lib.mjs';
+import { audioPeak, countFrames, countingClip, hasFfmpeg, toneWav } from '../media.mjs';
+import { near, nearAll, samePicture } from '../lib.mjs';
 
 const RED = [230, 40, 40];
 const GREEN = [40, 180, 70];
@@ -221,6 +221,37 @@ export default {
       await row.locator('select').selectOption({ label: 'Other' });
       await row.getByTitle('Open Other').click();
       assert.equal(await app.studio((s) => s.editor.comp().name), 'Other');
+    },
+
+    'layers on a 3D plane look and sound as before until it is turned': async (app) => {
+      await app.blank({ width: 640, height: 360, fps: 30, duration: 2 });
+      await app.studio(async (s, tone) => {
+        const [sound] = await s.importFiles([new File([Uint8Array.from(atob(tone), (c) => c.charCodeAt(0))], 'tone.wav', { type: 'audio/wav' })]);
+        const card = s.actions.addLayer('shape', { name: 'Card', transform: { position: [200, 150], rotation: 12 }, props: { size: [240, 160], fill: '#E62828' } });
+        const title = s.actions.addLayer('text', { name: 'Title', transform: { position: [420, 240] }, props: { text: 'Space', fontSize: 90, color: '#FFFFFF' } });
+        s.actions.addEffect('glow', [title]);
+        s.editor.selectLayers([card, title, s.actions.addAssetLayer(sound)]);
+      }, toneWav(1).toString('base64'));
+      const flat = await app.picture(320);
+      await app.menu('Layer', 'Put on a 3D Plane');
+      const { layerId, objectId } = await app.studio((s) => s.editorState().selection.object);
+      await app.waitFor((s, id) => s.engine.geometry(id), layerId, 'the scene');
+      assert.deepEqual(await app.studio((s) => s.project().compositions.map((c) => c.layers.map((l) => `${l.name} ${l.type}`))), [['3D Plane 1 scene3d'], ['tone audio', 'Title text', 'Card shape']]);
+      samePicture(await app.picture(320), flat, 'the plane that nobody has turned');
+      if (hasFfmpeg) {
+        const { file } = await app.render({ format: 'wav' }, 'plane.wav');
+        assert.ok(audioPeak(file, 0.2, 0.6) > 0.3, 'the tone is heard');
+        assert.ok(audioPeak(file, 1.2, 0.6) < 0.01, 'and ends');
+      }
+      const turn = (y) => app.studio((s, [layer, object, y]) => s.actions.setProp([layer], `objects.${object}.rotation`, [0, y, 0]), [layerId, objectId, y]);
+      await turn(90);
+      near(await app.coverage(), 0, 0.01, 'what is seen of it from the side');
+      await turn(45);
+      assert.ok((await app.coverage()) > 0.05, 'it can be seen again');
+      await app.page.mouse.dblclick(...(await app.toPage([320, 180])));
+      assert.equal(await app.studio((s) => s.editor.comp().name), '3D Plane 1', 'a double click goes inside');
+      await app.studio((s) => { while (s.project().compositions.length > 1) s.run('edit.undo'); });
+      samePicture(await app.picture(320), flat, 'the layers after undoing it');
     },
 
     'files and compositions that are deleted leave the things that showed them': async (app) => {

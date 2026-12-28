@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Eye, EyeOff, Lock, Unlock, Search, Plus, Magnet, LineChart, Ghost, SlidersHorizontal, Volume2, VolumeX, Sparkles as AnimIcon } from 'lucide-react';
 import {
+  compositionIn,
   findComposition,
   getProp,
   hasExpression,
@@ -361,8 +362,9 @@ function Timeline({ comp }: { comp: Composition }) {
           editor.selectLayers([L.id], 'toggle');
           return;
         }
-        if (e.detail === 2 && L.type === 'precomp' && L.source?.compositionId) {
-          editor.openComp(L.source.compositionId, { trail: true });
+        const inside = e.detail === 2 ? compositionIn(doc.project, L) : undefined;
+        if (inside) {
+          editor.openComp(inside.id, { trail: true });
           return;
         }
         if (!selLayers.has(L.id)) editor.selectLayers([L.id]);

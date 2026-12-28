@@ -5,6 +5,7 @@ import {
   LABEL_COLORS,
   SPRING_PRESETS,
   blendModeLabel,
+  compositionIn,
   getLayerType,
   getProp,
   getPropDescriptor,
@@ -92,6 +93,7 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
   const others = comp.layers.filter((l) => l.id !== layer.id && !followers.has(l.id));
   const idx = comp.layers.findIndex((l) => l.id === layer.id);
   const above = comp.layers[idx - 1];
+  const inside = compositionIn(doc.project, layer);
   const scriptName = layer.script ? doc.project.scripts.find((s) => s.id === layer.script!.scriptId)?.name : null;
   return [
     { title: layer.name },
@@ -126,6 +128,7 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
     { label: 'Label Color', submenu: Object.entries(LABEL_COLORS).map(([label, color]) => ({ label, color, checked: layer.label === color, run: () => A.setLayerFields(ids, { label: color }, 'Label color') })) },
     SEP,
     cmd('layer.precompose'),
+    cmd('layer.plane3d'),
     cmd('layer.group'),
     ...(layer.type === 'group' ? [cmd('layer.ungroup')] : []),
     cmd('layer.split'),
@@ -138,7 +141,7 @@ export function layerMenu(comp: Composition, layer: Layer): MenuItem[] {
     { label: layer.shy ? 'Unmark Shy' : 'Mark Shy', run: () => A.setLayerFields(ids, { shy: !layer.shy }) },
     SEP,
     { label: 'Add Mask', disabled: !getLayerType(layer.type)?.masks, submenu: [{ label: 'Rectangle', run: () => void A.addMask(layer.id, 'rect') }, { label: 'Ellipse', run: () => void A.addMask(layer.id, 'ellipse') }, { label: 'Star', run: () => void A.addMask(layer.id, 'star') }] },
-    ...(layer.type === 'precomp' && layer.source?.compositionId ? [{ label: 'Open Composition', run: () => editor.openComp(layer.source!.compositionId!, { trail: true }) }] : []),
+    ...(inside ? [{ label: 'Open Composition', run: () => editor.openComp(inside.id, { trail: true }) }] : []),
     ...(layer.script
       ? [
           SEP,

@@ -131,6 +131,7 @@ const MENUS: Array<{ id: string; label: string; items: () => MenuItem[] }> = [
       { label: 'New', submenu: newLayerMenu() },
       SEP,
       cmd('layer.precompose'),
+      cmd('layer.plane3d'),
       cmd('layer.group'),
       cmd('layer.ungroup'),
       cmd('layer.split'),

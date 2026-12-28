@@ -22,7 +22,7 @@ const MATERIAL: PropertyDescriptor[] = [
   P.num('transmission', 'Transmission', 0, { min: 0, max: 1, step: 0.01, group: 'Material', showIf: (v) => v.material === 'physical' }),
   P.bool('wireframe', 'Wireframe', false, { group: 'Material' }),
   P.bool('flatShading', 'Flat Shading', false, { group: 'Material' }),
-  P.asset('map', 'Texture', ['image', 'video', 'composition'], { group: 'Material', description: 'A picture, a video or a composition on the surface. Videos and compositions run with the layer and start over at their end. The color of the object tints it.' }),
+  P.asset('map', 'Texture', ['image', 'video', 'composition'], { group: 'Material', description: 'A picture, a video or a composition on the surface. Videos and compositions run with the layer, with their sound, and start over at their end. The color of the object tints it.' }),
   P.bool('castShadow', 'Cast Shadows', true, { group: 'Shadows' }),
   P.bool('receiveShadow', 'Receive Shadows', true, { group: 'Shadows' }),
 ];

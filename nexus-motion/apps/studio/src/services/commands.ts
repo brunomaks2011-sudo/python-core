@@ -216,6 +216,7 @@ register([
   { id: 'layer.group', label: 'Group Layers', category: 'Layer', shortcut: 'Mod+G', run: () => void A.groupLayers(), enabled: hasLayers },
   { id: 'layer.ungroup', label: 'Ungroup', category: 'Layer', shortcut: 'Mod+Shift+G', run: ungroup, enabled: () => sel().layers.some((id) => findLayer(editor.comp()!, id)?.type === 'group') },
   { id: 'layer.precompose', label: 'Pre-compose…', category: 'Layer', shortcut: 'Mod+Shift+C', run: () => void A.precompose(), enabled: hasLayers },
+  { id: 'layer.plane3d', label: 'Put on a 3D Plane', category: 'Layer', run: () => void A.putOnPlane(), enabled: hasLayers },
   { id: 'layer.split', label: 'Split Layer at Playhead', category: 'Layer', shortcut: 'Mod+Shift+D', run: () => A.splitLayers(), enabled: hasLayers },
   { id: 'layer.inToPlayhead', label: 'Move In Point to Playhead', category: 'Layer', shortcut: '[', run: () => A.setLayerTiming(sel().layers, 'in', editor.time(), false), enabled: hasLayers },
   { id: 'layer.outToPlayhead', label: 'Move Out Point to Playhead', category: 'Layer', shortcut: ']', run: () => A.setLayerTiming(sel().layers, 'out', editor.time() + 1 / (editor.comp()?.fps ?? 30), false), enabled: hasLayers },

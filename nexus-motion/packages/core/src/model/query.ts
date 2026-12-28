@@ -10,7 +10,7 @@
  *   objects.<objectId>.<key>   scene3d object property
  *   timeRemap                  layer.timeRemap
  */
-import type { AnimProp, Composition, Effect, Layer, Mask, Object3D, Project, PropValue, ValueType } from './types';
+import type { AnimProp, Composition, Effect, ID, Layer, Mask, Object3D, Project, PropValue, ValueType } from './types';
 import { effectParamDescriptors } from '../registry/effects';
 import { layerPropDescriptors, TRANSFORM_PROPS } from '../registry/layerTypes';
 import { object3DDescriptors } from '../registry/objects3d';
@@ -23,8 +23,20 @@ export function findComposition(project: Project, id: string | null | undefined)
   return project.compositions.find((c) => c.id === id);
 }
 
+/**
+ * The composition that one enters through a layer: that of a precomp layer, or the only one on
+ * the objects of a 3D scene. With `objectId` it is the one on that object.
+ */
+export function compositionIn(project: Pick<Project, 'compositions'>, layer: Layer, objectId?: ID): Composition | undefined {
+  if (layer.type === 'precomp') return project.compositions.find((c) => c.id === layer.source?.compositionId);
+  const maps = (layer.objects ?? []).filter((o) => !objectId || o.id === objectId).map((o) => o.props.map?.value);
+  const shown = project.compositions.filter((c) => maps.includes(c.id));
+  return shown.length === 1 ? shown[0] : undefined;
+}
+
 /** Whether there can be sound in a layer, so that muting it makes sense. */
-export function layerCanSound(layer: Pick<Layer, 'type'>): boolean {
+export function layerCanSound(layer: Pick<Layer, 'type' | 'objects'>): boolean {
+  if (layer.type === 'scene3d') return !!layer.objects?.some((o) => o.props.map?.value);
   return layer.type === 'audio' || layer.type === 'video' || layer.type === 'precomp' || layer.type === 'group';
 }
 

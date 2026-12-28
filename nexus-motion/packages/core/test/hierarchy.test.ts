@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CompositionEvaluator, Mat, buildComposition, canParent, cloneLayers, createComposition, createLayer, createProject, declarativeApi, deleteLayers, duplicateLayers,
-  evaluateProp, generateCompositionCode, groupLayers, isAnimated, moveToGroup, normalizeGroups, precompose, reorderLayers, reparentLayers, resetValue, selectionRoots, setSeparatePosition,
+  evaluateProp, generateCompositionCode, groupLayers, isAnimated, moveToGroup, normalizeGroups, precompose, putOnPlane, reorderLayers, reparentLayers, resetValue, selectionRoots, setSeparatePosition,
   splitLayer, transformDescendants, transformLayer, ungroupLayers, withMembers, type Composition, type Layer, type LayerInit, type LayerType, type Mat2D,
 } from '../src';
 
@@ -335,5 +335,37 @@ describe('precompose', () => {
     // nested composition pixels map through the precomp layer (its content is centered on it)
     const m = Mat.multiply(world(c, pre), Mat.multiply(Mat.translate(-500, -300), world(nested, a)));
     expectSame([[0, 0], [100, 0], [0, 50]].map((pt) => Mat.apply(m, pt as [number, number])), before);
+  });
+});
+
+describe('putOnPlane', () => {
+  it('shows the layers on a plane that fills the view of the camera', () => {
+    const p = createProject({ width: 1000, height: 600 });
+    const c = p.compositions[0];
+    const [a, b, d] = ['a', 'b', 'd'].map((name) => add(c, name));
+    d.matte = { layerId: b.id, mode: 'alpha' };
+    const scene = putOnPlane(p, c, [b.id], 'Card');
+    expect(names(c)).toEqual(['a', 'Card', 'd']);
+    expect(c.layers[1]).toBe(scene);
+    expect(d.matte.layerId).toBe(scene.id);
+    expect([a.type, scene.type, scene.props.size.value]).toEqual(['shape', 'scene3d', [1000, 600]]);
+    const nested = p.compositions[1];
+    expect([nested.name, nested.transparent, names(nested)]).toEqual(['Card', true, ['b']]);
+    const [plane] = scene.objects!;
+    expect([plane.props.map.value, plane.props.material.value, plane.props.color.value]).toEqual([nested.id, 'basic', '#FFFFFF']);
+    const [w, h] = plane.props.size.value as [number, number];
+    const [, , distance] = scene.props.cameraPosition.value as number[];
+    expect(h / 2 / distance).toBeCloseTo(Math.tan((Number(scene.props.fov.value) * Math.PI) / 360), 4);
+    expect(w / h).toBeCloseTo(1000 / 600, 4);
+  });
+
+  it('stays in the group', () => {
+    const p = createProject();
+    const c = p.compositions[0];
+    const [a, b] = ['a', 'b'].map((name) => add(c, name));
+    const g = groupLayers(c, [a.id, b.id], { name: 'G' })!;
+    const scene = putOnPlane(p, c, [b.id]);
+    expect(scene.groupId).toBe(g.id);
+    expect(names(c)).toEqual(['G', 'a', '3D Plane']);
   });
 });

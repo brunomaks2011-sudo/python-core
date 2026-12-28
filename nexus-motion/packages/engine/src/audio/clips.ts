@@ -1,8 +1,8 @@
 /**
  * What is heard when: audio layers and the sound of video layers, also those in nested
- * compositions, in seconds of the composition that is played.
+ * compositions and on 3D objects, in seconds of the composition that is played.
  */
-import { CompositionEvaluator, findComposition, hasExpression, isAnimated, RUSH, type AnimProp, type Composition, type ExpressionResolver, type Layer, type Project } from '@nexus/core';
+import { CompositionEvaluator, findComposition, hasExpression, isAnimated, RUSH, type AnimProp, type Composition, type ExpressionResolver, type ID, type Layer, type Project } from '@nexus/core';
 
 export interface AudioClip {
   /** Unique path of layer ids from the root composition. */
@@ -39,6 +39,8 @@ interface CollectOptions {
 }
 
 const MAX_DEPTH = 12;
+/** How often a composition on a 3D object is heard again. Shorter ones fall silent after that. */
+const MAX_ROUNDS = 500;
 
 /**
  * Expressions have values for frames. Between two of them a value goes evenly from one to the
@@ -73,6 +75,12 @@ interface Place {
 }
 
 const isDynamic = (p: AnimProp | undefined): boolean => isAnimated(p) || hasExpression(p);
+
+/** What is on the objects of a 3D scene. When it changes during the scene, nothing of it is heard. */
+function onObjects({ objects = [] }: Layer): ID[] {
+  const maps = objects.filter((o) => o.visible && o.props.map && !isDynamic(o.props.map)).map((o) => String(o.props.map.value ?? ''));
+  return [...new Set(maps)].filter(Boolean);
+}
 
 /** Collect every audible clip of a composition (pure: no WebAudio needed). */
 export function collectAudioClips(project: Project, compId: string, opts: CollectOptions = {}): AudioClip[] {
@@ -113,57 +121,71 @@ export function collectAudioClips(project: Project, compId: string, opts: Collec
         const c = toComp(t);
         return c >= layer.inPoint && c < layer.outPoint ? source(c) : NaN;
       };
-      if (layer.type === 'precomp') {
-        const nested = layer.source?.compositionId ? findComposition(project, layer.source.compositionId) : undefined;
-        if (!nested || within.includes(nested.id)) continue;
-        const { duration } = nested;
-        const next: Place = { a: origin, b: scale, bent: null, basis: [...basis, duration], live, from, to };
-        if (bent || remap) {
-          next.bent = (t) => {
-            const s = inside(t);
-            return s >= 0 && s < duration ? s : NaN;
-          };
-        } else {
-          next.from = Math.max(from, origin);
-          next.to = Math.min(to, origin + scale * duration);
-        }
-        walk(nested, next, `${path}/${layer.id}`, [...within, nested.id]);
-        continue;
-      }
-      if (layer.type !== 'audio' && layer.type !== 'video') continue;
-      const assetId = layer.source?.assetId;
-      const asset = assetId ? project.assets.find((x) => x.id === assetId) : undefined;
-      if (!asset || (asset.kind !== 'audio' && asset.kind !== 'video')) continue;
-      if (asset.kind === 'video' && asset.hasAudio === false) continue;
-      const { volume, pan } = layer.props;
-      const loop = !!ev.value(layer, 'props.loop', layer.inPoint, false);
       const uneven = !!bent || !!remap;
-      const expressions = hasExpression(volume) || hasExpression(pan);
-      const dial = (key: 'volume' | 'pan', otherwise: number) => {
-        const value = (c: number) => Number(ev.value(layer, `props.${key}`, c, otherwise));
-        return hasExpression(layer.props[key]) ? betweenFrames(value, comp.fps) : value;
+
+      /** A composition in this layer. With `again` it starts over at its end. */
+      const enter = (nested: Composition | undefined, key: string, again: boolean): void => {
+        if (!nested || within.includes(nested.id)) return;
+        const { duration } = nested;
+        const next: Place = { a: origin, b: scale, bent: null, basis: [...basis, duration, again], live, from, to };
+        const inner = [...within, nested.id];
+        if (uneven) {
+          const moment = again ? (s: number) => s - Math.floor(s / duration) * duration : (s: number) => (s >= 0 && s < duration ? s : NaN);
+          walk(nested, { ...next, bent: (t) => moment(inside(t)) }, key, inner);
+          return;
+        }
+        const round = scale * duration;
+        const first = again ? Math.floor((from - origin) / round) : 0;
+        const rounds = again ? Math.min(MAX_ROUNDS, Math.ceil((to - origin) / round) - first) : 1;
+        for (let n = first; n < first + rounds; n++) {
+          const a = origin + n * round;
+          walk(nested, { ...next, a, from: Math.max(from, a), to: Math.min(to, a + round) }, n ? `${key}:${n}` : key, inner);
+        }
       };
-      const [gain, side] = [dial('volume', 1), dial('pan', 0)];
-      // footage is silent before its first sample unless it loops
-      const start = loop || uneven ? from : Math.max(from, origin);
-      if (to <= start) continue;
-      out.push({
-        key: `${path}/${layer.id}`,
-        layerId: layer.id,
-        compId: comp.id,
-        assetId: asset.id,
-        origin,
-        rate: 1 / scale,
-        start,
-        end: to,
-        loop,
-        animated: isDynamic(volume) || isDynamic(pan),
-        ...((uneven || expressions) && { at: inside }),
-        // an expression can depend on anything
-        basis: [...basis, volume, pan, loop, expressions || live ? project : null],
-        gain: (t) => Math.max(0, gain(toComp(t))),
-        pan: (t) => Math.max(-1, Math.min(1, side(toComp(t)))),
-      });
+
+      /** A file in this layer. */
+      const hear = (assetId: ID | null | undefined, key: string, loop: boolean, { volume, pan }: Record<string, AnimProp>): void => {
+        const asset = assetId ? project.assets.find((x) => x.id === assetId) : undefined;
+        if (!asset || (asset.kind !== 'audio' && asset.kind !== 'video')) return;
+        if (asset.kind === 'video' && asset.hasAudio === false) return;
+        const expressions = hasExpression(volume) || hasExpression(pan);
+        const dial = (name: 'volume' | 'pan', prop: AnimProp | undefined, otherwise: number) => {
+          if (!prop) return () => otherwise;
+          const value = (c: number) => Number(ev.value(layer, `props.${name}`, c, otherwise));
+          return hasExpression(prop) ? betweenFrames(value, comp.fps) : value;
+        };
+        const [gain, side] = [dial('volume', volume, 1), dial('pan', pan, 0)];
+        // footage is silent before its first sample unless it loops
+        const start = loop || uneven ? from : Math.max(from, origin);
+        if (to <= start) return;
+        out.push({
+          key,
+          layerId: layer.id,
+          compId: comp.id,
+          assetId: asset.id,
+          origin,
+          rate: 1 / scale,
+          start,
+          end: to,
+          loop,
+          animated: isDynamic(volume) || isDynamic(pan),
+          ...((uneven || expressions) && { at: inside }),
+          // an expression can depend on anything
+          basis: [...basis, volume, pan, loop, expressions || live ? project : null],
+          gain: (t) => Math.max(0, gain(toComp(t))),
+          pan: (t) => Math.max(-1, Math.min(1, side(toComp(t)))),
+        });
+      };
+
+      const key = `${path}/${layer.id}`;
+      if (layer.type === 'precomp') enter(findComposition(project, layer.source?.compositionId), key, false);
+      else if (layer.type === 'audio' || layer.type === 'video') hear(layer.source?.assetId, key, !!ev.value(layer, 'props.loop', layer.inPoint, false), layer.props);
+      else if (layer.type === 'scene3d') {
+        for (const id of onObjects(layer)) {
+          enter(findComposition(project, id), `${key}/${id}`, true);
+          hear(id, `${key}/${id}`, true, {});
+        }
+      }
     }
   };
   walk(root, { a: 0, b: 1, bent: null, basis: [], live: false, from: 0, to: root.duration }, '', [root.id]);
