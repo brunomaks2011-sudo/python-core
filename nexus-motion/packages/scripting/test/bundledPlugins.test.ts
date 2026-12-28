@@ -9,7 +9,7 @@ import { createMacroApi } from '../src/sandbox/macroApi';
 import { describePlugin, PluginSet } from '../src/sandbox/plugins';
 import { createSceneApi } from '../src/sandbox/sceneApi';
 import { pluginTypings } from '../src/typings';
-import { pluginStarter } from '../../../apps/studio/src/state/pluginStarter';
+import { pluginStarter } from '../../../apps/studio/src/state/starters';
 import { check } from './check';
 
 const dir = new URL('../../../plugins/', import.meta.url);

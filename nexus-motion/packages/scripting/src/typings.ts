@@ -75,6 +75,8 @@ interface SoundFacts {
   /** Times when something starts to sound: a drum, a word, a click. */
   readonly hits: readonly number[];
 }
+/** What layers have in the property K. */
+type ValueOf<K extends string> = K extends "x" | "y" | "rotation" | "opacity" ? number : K extends "position" | "scale" | "anchor" ? [number, number] : any;
 /** [x, y], or one number for both. */
 type Vec2Like = readonly [number, number] | readonly number[] | number | { x: number; y: number };
 /** [x, y, z], or one number for all three. */
@@ -146,8 +148,8 @@ export const SCRIPT_CHECK_OPTIONS = {
   noImplicitAny: false,
   lib: ['es2022'],
 };
-/** Diagnostics that make no sense in the sandbox: top-level return and await, imports of project modules. */
-export const SCRIPT_CHECK_IGNORED = [1108, 1375, 1378, 2307, 7016, 2792, 1208];
+/** Diagnostics that make no sense in the sandbox: top-level return and await, imports of project modules, parameters without a type. */
+export const SCRIPT_CHECK_IGNORED = [1108, 1375, 1378, 2307, 7016, 2792, 1208, 7043, 7044, 7045, 7046, 7047, 7048, 7049, 7050];
 
 const CONTROLS = `
 /** A value that can be changed outside the code. Its type decides how: a slider, a switch, a color… */
@@ -396,7 +398,7 @@ declare class LayerHandle {
   /** Set static values (replaces existing animation of these properties). */
   set(props: Record<string, unknown>): this;
   /** Value of a property at a composition time (default: the layer start). */
-  get(prop: string, time?: number): unknown;
+  get<K extends string>(prop: K, time?: number): ValueOf<K>;
   animate(options: AnimateOptions): Tween;
   /** Add a keyframe at composition time. */
   key(prop: string, time: number, value: unknown, easing?: EasingLike): this;
@@ -646,9 +648,9 @@ declare class MacroLayer extends LayerHandle {
   /** Dissolve this group. Its transform passes to the members, which are returned. */
   ungroup(): MacroLayer[];
   /** Value at a composition time (default: playhead), before any expression. */
-  get(prop: string, time?: number): unknown;
+  get<K extends string>(prop: K, time?: number): ValueOf<K>;
   /** What is seen at these composition times, with expressions: layer.sample(["x", "opacity"], range(0, 2, 0.1)) */
-  sample<K extends string>(props: readonly K[], times: readonly number[]): Array<{ time: number } & { [P in K]: P extends "x" | "y" | "rotation" | "opacity" ? number : P extends "position" | "scale" | "anchor" ? [number, number] : any }>;
+  sample<K extends string>(props: readonly K[], times: readonly number[]): Array<{ time: number } & { [P in K]: ValueOf<P> }>;
   /** Set like the inspector: keyframes animated properties at \`time\` (default: playhead). */
   set(prop: string, value: unknown, time?: number): this;
   set(values: Record<string, unknown>, time?: number): this;

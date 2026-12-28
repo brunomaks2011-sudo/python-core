@@ -18,7 +18,6 @@ import {
   createMask,
   createObject3D,
   createScript,
-  DEFAULT_SCENE_SCRIPT,
   deleteLayers as coreDeleteLayers,
   duplicateLayers as coreDuplicateLayers,
   easyEase,
@@ -100,7 +99,7 @@ import type { Draft } from 'immer';
 import { engineHost } from '../services/engineHost';
 import { doc } from './doc';
 import { editor, useEditor } from './editor';
-import { pluginStarter } from './pluginStarter';
+import { starterCode } from './starters';
 
 type D = Draft<Project>;
 
@@ -1267,24 +1266,6 @@ export function removeObject3D(layerId: string, objectId: string): void {
 
 /* ================================================================== scripts */
 
-const SCRIPT_TEMPLATES: Record<Exclude<ScriptKind, 'plugin'>, string> = {
-  scene: DEFAULT_SCENE_SCRIPT,
-  module: `// Module script: export reusable helpers and import them from scene scripts with
-//   import { orbit } from "./${'Helpers'}";
-
-export function orbit(layer, { cx = 960, cy = 540, radius = 300, turns = 1, duration = 4 } = {}) {
-  layer.expression("position", \`[\${cx} + Math.cos(time / \${duration} * Math.PI * 2 * \${turns}) * \${radius}, \${cy} + Math.sin(time / \${duration} * Math.PI * 2 * \${turns}) * \${radius}]\`);
-  return layer;
-}
-`,
-  macro: `// Macro: runs once on the current project (undoable). Selected layers are in \`selection\`.
-for (const layer of selection) {
-  layer.animate({ from: { opacity: 0, y: layer.get("y") + 40 }, opacity: 1, y: layer.get("y"), duration: 0.6, delay: time - layer.inPoint, easing: "easeOutCubic" });
-}
-console.log(\`Animated \${selection.length} layer(s) in at \${time.toFixed(2)}s\`);
-`,
-};
-
 export function newScript(kind: ScriptKind = 'scene', init: Partial<Script> = {}, opts: { merge?: string; label?: string; open?: boolean } = {}): string {
   const compId = useEditor.getState().compId;
   const n = doc.project.scripts.filter((s) => s.kind === kind).length + 1;
@@ -1292,7 +1273,7 @@ export function newScript(kind: ScriptKind = 'scene', init: Partial<Script> = {}
   const script = createScript({
     kind,
     name,
-    code: init.code ?? (kind === 'plugin' ? pluginStarter(n === 1 ? 'my.plugin' : `my.plugin-${n}`, name) : SCRIPT_TEMPLATES[kind]),
+    code: init.code ?? starterCode(kind, name, n === 1 ? 'my.plugin' : `my.plugin-${n}`),
     compositionId: kind === 'scene' ? (init.compositionId ?? compId) : null,
     live: kind === 'scene' ? (init.live ?? true) : false,
     language: init.language ?? 'javascript',

@@ -1,4 +1,42 @@
-/** The code a new plugin starts with: one small example of the things most plugins add. */
+/** The code that new scripts start with. */
+import { DEFAULT_SCENE_SCRIPT, type ScriptKind } from '@nexus/core';
+
+const moduleStarter = (name: string) => `// Functions for all scenes of this project. A scene script imports them:
+//   import { orbit } from "./${name}";
+
+/** Let a layer circle around a point. */
+export function orbit(layer, { cx = 960, cy = 540, radius = 300, seconds = 4 } = {}) {
+  layer.expression("position", \`
+    const angle = (time / \${seconds}) * TAU;
+    [\${cx} + Math.cos(angle) * \${radius}, \${cy} + Math.sin(angle) * \${radius}]
+  \`);
+  return layer;
+}
+`;
+
+const MACRO_STARTER = `// A macro runs once and changes the layers that are there. It is one step to undo.
+// This one lets the selected layers rise in at the playhead, one after the other.
+selection.forEach((layer, i) => {
+  const y = layer.get("y");
+  layer.animate({
+    from: { opacity: 0, y: y + 40 },
+    opacity: 1,
+    y,
+    delay: time + i * 0.08,
+    duration: 0.6,
+    easing: "easeOutCubic",
+  });
+});
+console.log(\`\${selection.length} layers rise in at \${time.toFixed(2)} s\`);
+`;
+
+/** `name` is the name of the script, `id` that of the plugin. */
+export function starterCode(kind: ScriptKind, name: string, id = 'my.plugin'): string {
+  if (kind === 'plugin') return pluginStarter(id, name);
+  if (kind === 'module') return moduleStarter(name);
+  return kind === 'macro' ? MACRO_STARTER : DEFAULT_SCENE_SCRIPT;
+}
+
 export const pluginStarter = (id: string, name: string) => `// A plugin can add layers, effects, tools, presets, easings and expression functions.
 // It works in this project while you edit it. Install it to have it in every project.
 export default definePlugin({

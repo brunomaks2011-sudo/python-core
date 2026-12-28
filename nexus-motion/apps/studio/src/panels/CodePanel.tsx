@@ -74,6 +74,12 @@ export function CodePanel() {
   const infos = useMemo(() => tabs.map((t) => tabInfo(project, t)).filter((x): x is TabInfo => !!x), [project, tabs]);
   const info = active ? infos.find((i) => i.id === active) ?? null : null;
 
+  // the open tab is always in sight, also when there are more than fit
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, infos.length]);
+
   // open something useful on first show
   useEffect(() => {
     if (tabs.length) return;
@@ -83,7 +89,7 @@ export function CodePanel() {
 
   return (
     <div className="panel" data-panel="code">
-      <div className="code-tabs">
+      <div className="code-tabs" ref={strip}>
         {infos.map((t) => (
           <div key={t.id} className={`code-tab${t.id === active ? ' active' : ''}`} onClick={() => ed.openTab(t.id)} onAuxClick={(e) => e.button === 1 && ed.closeTab(t.id)} title={t.title} data-tab={t.id}>
             {t.kind === 'comp' ? <FileCode2 size={12} /> : t.kind === 'expr' ? <i style={{ color: 'var(--expr)' }}>ƒ</i> : t.kind === 'prop' ? <Code2 size={12} /> : t.script.kind === 'macro' ? <Wand2 size={12} /> : t.script.kind === 'plugin' ? <Puzzle size={12} /> : <Code2 size={12} style={{ color: t.script.kind === 'scene' ? 'var(--accent-2)' : undefined }} />}
@@ -101,7 +107,7 @@ export function CodePanel() {
           </div>
         ))}
         <button
-          className="icon-btn sm"
+          className="icon-btn sm add"
           title="New script or view"
           onClick={(e) =>
             openMenu(e.clientX, e.clientY, [
@@ -114,7 +120,6 @@ export function CodePanel() {
               ...(project.scripts.length ? [{ separator: true }, ...project.scripts.map((s) => ({ label: `Open ${s.name}`, run: () => ed.openTab(s.id) }))] : []),
             ])
           }
-          style={{ margin: '0 4px', flexShrink: 0 }}
         >
           <Plus />
         </button>
@@ -211,7 +216,6 @@ function Toolbar({ info, showHelp, setShowHelp }: { info: TabInfo; showHelp: boo
           <Download size={12} /> Install…
         </button>
       ) : null}
-      {info.kind === 'script' && info.script.kind === 'module' ? <Hint text={`Module · import it from scene scripts: import { … } from './${info.script.name}'`} /> : null}
       {info.kind === 'comp' ? (
         <>
           <button className="btn small primary" onClick={run} title="Rebuild the composition from this code (Ctrl/Cmd+Enter)" data-testid="apply-comp-code">
@@ -311,7 +315,8 @@ function StatusLine({ info }: { info: TabInfo }) {
     else if (status?.error) {
       cls = 'err';
       text = told(status.error);
-    } else if (info.script.kind === 'plugin') text = plugin ? `✓ ${plugin.id} ${plugin.version} · adds ${contents(plugin)}` : 'Plugins run isolated in a sandbox worker (no network, no file access)';
+    } else if (info.script.kind === 'module') text = `For other scripts: import { … } from "./${info.script.name}"`;
+    else if (info.script.kind === 'plugin') text = plugin ? `✓ ${plugin.id} ${plugin.version} · adds ${contents(plugin)}` : 'Plugins run isolated in a sandbox worker (no network, no file access)';
     else if (status?.ok) {
       const { warnings } = status;
       text = `✓ ${counted(status.layers ?? 0, 'layer')} · ${Math.round(status.durationMs)} ms${warnings.length ? ` · ${counted(warnings.length, 'warning')}` : ''}`;

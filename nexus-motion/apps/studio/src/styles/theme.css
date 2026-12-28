@@ -549,8 +549,9 @@ textarea.input:focus {
 .panel-toolbar > .grow {
   flex-shrink: 1;
 }
+/* takes what is left and never breaks the row */
 .panel-toolbar > .hint {
-  flex: 0 1 auto;
+  flex: 1000 1 0;
   min-width: 0;
   padding: 0 4px;
   overflow: hidden;
@@ -1561,6 +1562,20 @@ button.list-item {
   color: var(--text);
   background: var(--bg-1);
   box-shadow: inset 0 2px 0 var(--accent);
+}
+.code-tabs > .add {
+  position: sticky;
+  right: 0;
+  flex-shrink: 0;
+  align-self: center;
+  margin: 0;
+  padding: 0 4px;
+  box-sizing: content-box;
+  border-radius: 0;
+  background: var(--bg-0);
+}
+.code-tab.active {
+  scroll-margin-right: 32px;
 }
 .code-tab .close {
   display: grid;
