@@ -63,6 +63,8 @@ The viewer draws when something changed or while it plays, at most once per scre
 
 Sound is a function of time as well. After an import, the [listener](../packages/engine/src/audio/listen.ts) goes through a file once, in small pieces, and finds its beats and its loudness. The result stays with the file in the project, so scripts, expressions and the timeline can ask what is heard at any time without playing anything. Runs and exports that need it wait until it is there.
 
+[`clips.ts`](../packages/engine/src/audio/clips.ts) says which part of which file is heard when, through nested compositions and remapped time. What runs evenly is given to WebAudio as it is. The rest is [calculated](../packages/engine/src/audio/bent.ts) in pieces a second ahead of the playhead, or one after another for an export, so both sound the same. When the project changes while it plays, the new sound takes over from the old one within a few milliseconds.
+
 ## Code
 
 Every piece of code runs in a [sandbox worker](../packages/scripting/src/sandbox/sandboxWorker.ts) that has no access to the app. See [Security](SECURITY.md).

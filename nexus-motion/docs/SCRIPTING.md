@@ -259,6 +259,31 @@ for (const { time, x, y } of hits.filter((h) => h.speed > 500)) {
 
 Without any code, **Plugins ▸ Motion Tools ▸ Fall and Collide** does this to the selected layers. The template *Marble run* is a longer example.
 
+### Slower, faster, backwards
+
+Videos, sounds, compositions, particles, shaders and 3D scenes run by themselves. `timeRemap` is the second of their content that is shown, and it can be animated like any other property. The sound goes along with the picture.
+
+```js scene
+const clip = scene.create("video", { asset: "jump.mp4" });
+
+// as usual for 2 seconds, then at a quarter of the speed, then on at the usual one
+animate(clip, { timeRemap: 2.5, delay: 2, duration: 2, easing: "linear" });
+animate(clip, { timeRemap: 6, delay: 4, duration: 3.5, easing: "linear" });
+
+// the same clip backwards, and a picture of it that stands still
+animate(scene.create("video", { name: "Back", asset: "jump.mp4" }), { from: { timeRemap: 6 }, timeRemap: 0, duration: 6, easing: "linear" });
+scene.create("video", { name: "Still", asset: "jump.mp4", timeRemap: 1.2 });
+
+// sparks that come and go: value is the usual time in an expression
+const sparks = scene.create("particles");
+sparks.expression("timeRemap", "2 + 2 * Math.sin(value)");
+```
+
+- **Before the first animation** it runs as usual, **after the last one** it stands still.
+- **`null`** gives a layer its usual time back: `clip.set({ timeRemap: null })`.
+- **`layer.reverse()`** turns around everything that a layer has so far: its keyframes and what it shows. It works for every layer, and a group takes its members along.
+- To run a whole layer faster or slower, give it a `speed`.
+
 ### Text, one letter at a time
 
 ```js scene
@@ -359,7 +384,7 @@ const line = scene.create("rect", { name: "Bass", x: 960, y: 700, width: 1500, h
 line.expression("scale", '[audio().level("bass", time, 0.3), 1]');
 ```
 
-`audio()` takes a layer, or the name of a layer or of a file; without a name it is the first layer with sound. Its times are those of the composition: when the layer is moved, trimmed, stretched or looped, the beats go with it. They count from the beginning of the file only if no layer plays it.
+`audio()` takes a layer, or the name of a layer or of a file; without a name it is the first layer with sound. Its times are those of the composition: when the layer is moved, trimmed, stretched, looped or runs backwards, the beats go with it. They count from the beginning of the file only if no layer plays it.
 
 | `audio(…)` | |
 |---|---|
@@ -371,7 +396,7 @@ line.expression("scale", '[audio().level("bass", time, 0.3), 1]');
 | `beat(time)` | Which beat it is, with a fraction: 2.5 is half way from the second to the third |
 | `name`, `duration` | Name and length of the file |
 
-In [expressions](EXPRESSIONS.md) the time can be left out: `audio().pulse(0.3)`. The volume of the layer makes no difference, and neither does time remapping.
+In [expressions](EXPRESSIONS.md) the time can be left out: `audio().pulse(0.3)`. The volume of the layer makes no difference.
 
 The timeline marks the beats on the layer, and the playhead, layers and keyframes snap to them. Without any code, the plugin **Music** (in **Window ▸ Plugins**) lets layers follow a sound, cuts pictures to the beat, sets markers, and draws the sound as bars.
 

@@ -101,6 +101,27 @@ function wav(seconds, rate, at) {
 /** A sine tone. */
 export const toneWav = (seconds = 1, freq = 440, rate = 48000) => wav(seconds, rate, (t) => 0.5 * Math.sin(t * Math.PI * 2 * freq));
 
+/** One tone after another, a second each: [[frequency, loudness], …]. */
+export const tonesWav = (tones, rate = 48000) => wav(tones.length, rate, (t) => { const [freq, level] = tones[Math.min(tones.length - 1, Math.floor(t))]; return level * Math.sin(t * Math.PI * 2 * freq); });
+
+/** Frequency and loudness (peak) of the sound in a part of a file. */
+export function toneIn(file, start, length) {
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-af', `atrim=${start}:${start + length}`, '-ac', '1', '-ar', '48000', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
+  const n = raw.length >> 1;
+  let peak = 0;
+  let ups = 0;
+  let [first, last] = [0, 0];
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [i ? raw.readInt16LE(i * 2 - 2) : 0, raw.readInt16LE(i * 2)];
+    peak = Math.max(peak, Math.abs(b));
+    if (i && a < 0 && b >= 0) {
+      last = i + b / (a - b);
+      if (!ups++) first = last;
+    }
+  }
+  return { freq: ups > 1 && peak > 100 ? ((ups - 1) * 48000) / (last - first) : 0, peak: peak / 32768 };
+}
+
 /** Drums: a bass drum on every beat and a hiss between them, beginning after `offset` seconds. */
 export function drumsWav({ bpm = 120, beats = 16, offset = 0.25, tail = 0 } = {}) {
   const beat = 60 / bpm;

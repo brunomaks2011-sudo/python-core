@@ -176,8 +176,23 @@ With several layers selected, a change applies to all of them.
 - **U** shows only what is animated. The search field finds layers by name.
 - **Snapping** (the magnet) pulls to the playhead, to markers, to other layers and keyframes, and to the beats of sounds. Hold Alt while you drag the playhead to ignore it.
 - **Zoom** with Ctrl+wheel, `=` and `-`, or the slider. Shift+wheel scrolls sideways.
-- **Time remapping** (Ctrl+Alt+T) gives a video or a nested composition a keyframed time: faster, slower, backwards, frozen.
+- **Slow motion, freeze, reverse**: see [Time](#time).
 - **Frame by frame**: Page Up and Page Down, or Ctrl with the arrow keys; ten frames with Shift.
+
+## Time
+
+**Layer ▸ Time** changes how time runs in a layer: in a video, a sound, a nested composition, particles, a shader or a 3D scene. What is heard goes along with the picture.
+
+| | |
+|---|---|
+| Reverse (Ctrl+Alt+R) | The layer runs backwards, with all of its keyframes. This works for every layer, and a group takes its members along. Expressions go on forwards |
+| Freeze Frame at Playhead | It stands still at the picture that you see |
+| Enable Time Remapping (Ctrl+Alt+T) | Gives the layer the property *Time Remap*, with a keyframe at both ends. Its value says which second of the content is shown |
+
+**Time remapping** is for everything in between. Keyframes that are farther apart than their values make slow motion, keyframes that are closer make it fast. Two with the same value are a still picture, and a smaller value after a larger one runs backwards. For a speed ramp, open the graph editor and bend the curve: the steeper it is, the faster it runs.
+
+- To run a whole layer slower or faster, change *Stretch* under **Timing** in the Properties: 200 % takes twice as long.
+- To turn around only a part of an animation, select its keyframes and choose *Reverse Keyframes* in the right-click menu.
 
 ## Easing and the graph editor
 
@@ -254,7 +269,7 @@ A 3D scene is a layer like any other. It takes effects, masks and blending modes
 
 ## Sound
 
-Import a sound and drop it into the timeline: the layer shows its waveform. Volume and pan can be animated. Video keeps its own sound; the speaker switch silences it.
+Import a sound and drop it into the timeline: the layer shows its waveform. Volume and pan can be animated. Video keeps its own sound; the speaker switch silences it. You can change things while it plays, and hear the difference at once.
 
 The studio listens to every sound and finds its **tempo and beats**. They show as ticks on the bar, and dragged things snap to them. From there:
 

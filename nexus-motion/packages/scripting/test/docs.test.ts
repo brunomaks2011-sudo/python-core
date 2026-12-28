@@ -72,11 +72,12 @@ function mistakes(typings: string, some: Listing[]): string[] {
   return check(typings, Object.fromEntries(some.map((l) => [`${l.at.replace(/[:/]/g, '_')}.${l.language === 'typescript' ? 'ts' : 'js'}`, `${l.code}\nexport {};`])));
 }
 
-/** A project with the file that examples about sound use. */
-function withSong() {
+/** A project with the files that examples use. */
+function withMedia() {
   const project = createProject();
   const beats = Array.from({ length: 16 }, (_, i) => i / 2).join(' ');
   project.assets.push(createAsset({ name: 'song.mp3', kind: 'audio', uri: 'song', duration: 8, sound: { tempo: 120, beats, hits: beats, rate: 1, levels: writeLevels(new Uint8Array(8 * SOUND_VALUES).fill(200)) } }));
+  project.assets.push(createAsset({ name: 'jump.mp4', kind: 'video', uri: 'jump', width: 1920, height: 1080, fps: 30, duration: 8 }));
   return project;
 }
 
@@ -98,7 +99,7 @@ describe('examples in the documentation', () => {
 
   for (const l of of('scene')) {
     it(`${l.at} makes a scene`, async () => {
-      const project = withSong();
+      const project = withMedia();
       const script = createScript({ kind: 'scene', name: 'Example', code: l.code, language: l.language });
       project.scripts.push(script, ...modules);
       const comp = project.compositions[0];
@@ -153,7 +154,7 @@ describe('examples in the documentation', () => {
 
   for (const l of of('expression')) {
     it(`${l.at} gives a value`, () => {
-      const project = withSong();
+      const project = withMedia();
       const comp = project.compositions[0];
       const box = createLayer('shape', comp, { name: 'Box' });
       const other = createLayer('null', comp, { name: 'Controller' });

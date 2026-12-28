@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { drumsWav, frameOf, hasFfmpeg } from '../media.mjs';
+import { drumsWav, frameOf, hasFfmpeg, tonesWav, toneIn } from '../media.mjs';
 import { near } from '../lib.mjs';
 
 /** Import a sound and put it into the composition. */
@@ -100,6 +100,60 @@ export default {
       const light = Array.from({ length: 20 }, (_, i) => (frameOf(file, i, { width: 64, height: 64 }).at(32, 32)[0] > 128 ? '#' : '.')).join('');
       assert.equal(light, '...#....#....#....#.');
       await heard(app, id);
+    },
+
+    'sound follows remapped time and expressions while playing and in an export': async (app) => {
+      await app.blank({ width: 64, height: 64, fps: 10, duration: 4 });
+      await addSound(app, tonesWav([[300, 0.2], [600, 0.4], [900, 0.6]]), 'tones.wav');
+      await app.studio((s) => {
+        const [layer] = s.editor.comp().layers;
+        s.editor.selectLayers([layer.id]);
+        s.run('layer.reverse');
+      });
+      /** How loud it is, over and over, from a time of the composition on. `act` happens after `wait` ms. */
+      const listen = (from, ms, wait = 0, act = null) =>
+        app.studio(
+          async (s, [from, ms, wait, act]) => {
+            const out = [];
+            s.editor.setTime(from);
+            s.run('play.toggle');
+            const start = performance.now();
+            let acted = !act;
+            for (let now = 0; now < ms; now = performance.now() - start) {
+              if (!acted && now >= wait) {
+                acted = true;
+                s.actions.setProp([s.editor.comp().layers[0].id], 'props.volume', act.volume);
+              }
+              await new Promise((r) => setTimeout(r, 30));
+              out.push([s.editor.time(), Math.max(...s.engine.audio.levels())]);
+            }
+            s.run('play.toggle');
+            return out;
+          },
+          [from, ms, wait, act],
+        );
+      const loud = (heard, from, to) => {
+        const v = heard.filter(([t]) => t > from && t < to).map(([, level]) => level).sort((a, b) => a - b);
+        assert.ok(v.length, `something was measured from ${from} to ${to}`);
+        return v[v.length >> 1];
+      };
+      const back = await listen(0, 3400);
+      // peaks 0.6, 0.4 and 0.2 are about 0.7 of that on average, and 0.7 of that on each of two channels
+      [0.3, 0.2, 0.1, 0].forEach((level, i) => near(loud(back, i + 0.25, i + 0.95), level, 0.03, `second ${i + 1}, backwards`));
+      // a change is heard at once
+      const changed = await listen(0, 900, 400, { volume: 0.5 });
+      near(loud(changed, 0.1, 0.35), 0.3, 0.03, 'before the change');
+      near(loud(changed, 0.7, 0.95), 0.15, 0.03, 'after it');
+      if (!hasFfmpeg) return;
+      await app.studio((s) => {
+        const [layer] = s.editor.comp().layers;
+        s.actions.setProp([layer.id], 'props.volume', 1);
+        s.actions.setExpression(layer.id, 'props.volume', 'time < 0.5 ? 0 : 1');
+      });
+      const { file } = await app.render({ format: 'webm' }, 'tones.webm');
+      const tones = [[0.1, 0.3], [0.6, 0.3], [1.2, 0.6], [2.2, 0.6], [3.2, 0.6]].map((part) => toneIn(file, ...part));
+      [0, 900, 600, 300, 0].forEach((freq, i) => near(tones[i].freq, freq, 3, `tone ${i + 1}`));
+      [0.42, 0.28, 0.14].forEach((peak, i) => near(tones[i + 1].peak, peak, 0.05, `loudness ${i + 1}`));
     },
 
     'the Music plugin shows layers on the beat': async (app) => {

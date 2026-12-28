@@ -118,6 +118,60 @@ export default {
       assert.equal(await color(0), 'red', 'the first keyframe still starts at the beginning');
     },
 
+    'lets a video run backwards, stand still and follow a script': async (app) => {
+      if (!hasFfmpeg) return;
+      const clip = path.join(os.tmpdir(), `nexus-turn-${process.pid}.webm`);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=30:d=1', '-f', 'lavfi', '-i', 'color=blue:s=320x180:r=30:d=1', '-filter_complex', '[0][1]concat', '-c:v', 'libvpx-vp9', '-g', '10', clip]);
+      await app.blank({ width: 320, height: 180, duration: 4 });
+      const asset = await importBytes(app, readFileSync(clip), 'clip.webm', 'video/webm');
+      rmSync(clip);
+      const color = async (t) => {
+        await app.time(t);
+        const [p] = await app.sample([[160, 90]]);
+        return p[0] > 180 && p[2] < 80 ? 'red' : p[2] > 180 && p[0] < 80 ? 'blue' : p.join();
+      };
+      const colors = async (...times) => {
+        const out = [];
+        for (const t of times) out.push(await color(t));
+        return out.join(' ');
+      };
+      const id = await app.studio((s, a) => s.actions.addAssetLayer(a, { time: 0 }), asset.id);
+      await app.studio((s, l) => s.editor.selectLayers([l]), id);
+      await app.page.keyboard.press('Control+Alt+r');
+      assert.equal(await colors(0.4, 1.6), 'blue red', 'backwards');
+      // its time can be seen in the timeline then
+      const row = app.page.locator('[data-panel=timeline]').getByText('Time Remap', { exact: true });
+      await app.studio((s) => void s.run('layer.reverse'));
+      assert.equal(await colors(0.4, 1.6), 'red blue', 'and forwards again');
+      await app.studio((s) => void s.run('edit.undo'));
+      assert.equal(await colors(0.4, 1.6), 'blue red');
+      await app.time(0.4);
+      await app.menu('Layer', 'Time', 'Freeze Frame at Playhead');
+      assert.equal(await colors(0.1, 1.6), 'blue blue', 'stands still');
+      await app.studio((s) => void s.run('layer.timeRemap'));
+      assert.equal(await colors(0.4, 1.6), 'red blue', 'without remapping');
+      await app.studio((s) => void s.run('layer.timeRemap'));
+      await row.waitFor();
+      // what only has keyframes is turned around with them
+      const text = await app.studio((s) => {
+        const id = s.actions.addLayer('solid', { name: 'Box' });
+        for (const [t, v] of [[0, 0], [1, 1]]) (s.editor.setTime(t), s.actions.addKeyframeAtPlayhead(id, 'transform.opacity'), s.actions.setProp([id], 'transform.opacity', v));
+        s.editor.selectLayers([id]);
+        s.run('layer.reverse');
+        const l = s.editor.comp().layers.find((x) => x.id === id);
+        return l.transform.opacity.keyframes.map((k) => [k.time, k.value]);
+      });
+      assert.deepEqual(text, [[3, 1], [4, 0]]);
+      await app.studio(async (s, id) => {
+        s.actions.deleteLayers([...s.editor.comp().layers.map((l) => l.id)]);
+        const script = s.actions.newScript('scene', { code: `const clip = scene.create("video", { asset: "clip.webm" });
+          animate(clip, { timeRemap: 0.2, delay: 0.5, duration: 0 });
+          animate(clip, { timeRemap: 1.8, delay: 1, duration: 0.5, easing: "linear" });` }, { open: false });
+        await s.scripts.runScene(script);
+      }, id);
+      assert.equal(await colors(0.3, 0.8, 1.1, 1.45, 1.9), 'red red red blue blue', 'as the script says');
+    },
+
     'renders every picture of a video, forwards and backwards, with its sound': async (app) => {
       if (!hasFfmpeg) return;
       const clip = path.join(os.tmpdir(), `nexus-count-${process.pid}.webm`);

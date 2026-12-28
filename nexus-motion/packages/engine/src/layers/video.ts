@@ -4,7 +4,7 @@
  * Renders decode the file picture by picture instead, which is exact and does not start at
  * a key frame for every frame. The element also serves files that only it can play.
  */
-import { ImageSource, Sprite, Texture, VideoSource } from 'pixi.js';
+import { detectVideoAlphaMode, ImageSource, Sprite, Texture, VideoSource } from 'pixi.js';
 import type { PropValue } from '@nexus/core';
 import { VideoReader } from '../assets/videoFile';
 import { nextTask } from '../gl/wait';
@@ -86,12 +86,13 @@ class PlayedVideo implements Footage {
     v.preload = 'auto';
     v.crossOrigin = 'anonymous';
     v.src = url;
-    this.busy = settled(v, 'loadeddata', () => true).then(() => {
+    this.busy = Promise.all([detectVideoAlphaMode(), settled(v, 'loadeddata', () => true)]).then(([alphaMode]) => {
       if (this.gone) return;
       this.busy = null;
       if (v.error) this.problem = `Video could not be decoded (${v.error.message || v.error.code})`;
       else {
-        this.source = new VideoSource({ resource: v, autoPlay: false, autoLoad: true, updateFPS: 0 });
+        // the source does not load by itself: it would go on with that after it was destroyed
+        this.source = new VideoSource({ resource: v, alphaMode, autoPlay: false, autoLoad: false, updateFPS: 0 });
         this.source.autoUpdate = false;
         this.texture = new Texture({ source: this.source });
       }
