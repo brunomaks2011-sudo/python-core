@@ -9,7 +9,7 @@ import type { PropValue } from '@nexus/core';
 import { VideoReader } from '../assets/videoFile';
 import { nextTask } from '../gl/wait';
 import { hexToNum } from './basic';
-import type { ContentFrame, LayerContent, Rect } from './types';
+import type { ContentFrame, EngineServices, LayerContent, Rect } from './types';
 
 interface Footage {
   /** Set while it loads or moves to another picture. Exact renders wait for it. */
@@ -17,16 +17,21 @@ interface Footage {
   readonly problem: string | null;
   /** Null until there is a picture. */
   readonly texture: Texture | null;
+  /** How often the texture got another picture. */
+  readonly stamp: number;
   /** Bring the texture to a time of the file. */
   follow(time: number, loop: boolean, frame: ContentFrame): void;
   destroy(): void;
 }
 
+/** The time within something that starts over at its end. A hair before the end counts as the beginning. */
+export const repeated = (time: number, length: number): number => Math.max(0, time - Math.floor(time / length + 1e-6) * length);
+
 /** The time within the file. */
 function clampTime(time: number, duration: number, loop: boolean): number {
   // recordings made in a browser often do not know how long they are
   const length = duration > 0 ? duration : Infinity;
-  if (loop && Number.isFinite(length)) return ((time % length) + length) % length;
+  if (loop && Number.isFinite(length)) return repeated(time, length);
   return Math.max(0, Math.min(length - 1e-3, time));
 }
 
@@ -68,6 +73,7 @@ class PlayedVideo implements Footage {
   busy: Promise<void> | null;
   problem: string | null = null;
   texture: Texture | null = null;
+  stamp = 0;
   private readonly video = document.createElement('video');
   private source: VideoSource | null = null;
   /** Time last asked for, and the one whose picture the texture holds (NaN: some other). */
@@ -177,6 +183,7 @@ class PlayedVideo implements Footage {
   private show(time: number) {
     this.source?.update();
     this.shown = time;
+    this.stamp++;
   }
 
   destroy(): void {
@@ -192,11 +199,12 @@ class DecodedVideo implements Footage {
   busy: Promise<void> | null;
   readonly problem = null;
   texture: Texture | null = null;
+  stamp = 0;
   private reader: VideoReader | null = null;
   private source: ImageSource | null = null;
   private picture: VideoFrame | HTMLCanvasElement | null = null;
-  /** Which picture of the file it is. */
-  private stamp = NaN;
+  /** Which picture of the file it is, by its time. */
+  private moment = NaN;
   private shown = NaN;
   private gone = false;
 
@@ -223,8 +231,8 @@ class DecodedVideo implements Footage {
         if (this.gone) return;
         this.busy = null;
         this.shown = target;
-        if (sample && sample.timestamp !== this.stamp) {
-          this.stamp = sample.timestamp;
+        if (sample && sample.timestamp !== this.moment) {
+          this.moment = sample.timestamp;
           this.show(sample);
         }
       },
@@ -252,6 +260,7 @@ class DecodedVideo implements Footage {
     }
     this.release();
     this.picture = picture;
+    this.stamp++;
   }
 
   private release() {
@@ -267,10 +276,81 @@ class DecodedVideo implements Footage {
   }
 }
 
+/** A video file as a texture that follows the time. */
+export class VideoPicture {
+  private footage: Footage | null = null;
+  /** The file it was made from. An asset can get another one. */
+  private uri = '';
+  /** Pictures of the footage before this one. */
+  private stamps = 0;
+
+  constructor(readonly assetId: string) {}
+
+  /** Null until there is a picture. */
+  get texture(): Texture | null {
+    return this.footage?.texture ?? null;
+  }
+
+  /** Changes with every picture. */
+  get stamp(): number {
+    return this.stamps + (this.footage?.stamp ?? 0);
+  }
+
+  get problem(): string | null {
+    return this.footage?.problem ?? null;
+  }
+
+  follow(time: number, loop: boolean, frame: ContentFrame): void {
+    const { services } = frame;
+    const uri = services.assets.get(this.assetId)?.uri ?? '';
+    if (uri !== this.uri) {
+      this.drop();
+      this.uri = uri;
+    }
+    if (!this.footage) {
+      const url = services.assets.urlNow(this.assetId);
+      if (url) this.attach(url, services);
+      else {
+        const loading = services.assets.url(this.assetId);
+        if (loading) {
+          services.waitFor(loading);
+          loading.then(() => services.invalidate(), () => {});
+        }
+      }
+    }
+    this.footage?.follow(time, loop, frame);
+    if (this.footage?.busy) services.waitFor(this.footage.busy);
+  }
+
+  private attach(url: string, services: EngineServices): void {
+    const play = () => new PlayedVideo(url, () => services.invalidate());
+    if (!services.offline) {
+      this.footage = play();
+      return;
+    }
+    const decoded: Footage = new DecodedVideo(url, () => {
+      if (this.footage !== decoded) return;
+      this.drop();
+      this.footage = play();
+      services.invalidate();
+    });
+    this.footage = decoded;
+  }
+
+  private drop(): void {
+    this.stamps = this.stamp + 1;
+    this.footage?.destroy();
+    this.footage = null;
+  }
+
+  destroy(): void {
+    this.drop();
+  }
+}
+
 export class VideoContent implements LayerContent {
   readonly view = new Sprite(Texture.EMPTY);
-  private footage: Footage | null = null;
-  private assetId: string | null = null;
+  private video: VideoPicture | null = null;
 
   constructor() {
     this.view.anchor.set(0.5);
@@ -279,48 +359,21 @@ export class VideoContent implements LayerContent {
   update(frame: ContentFrame): void {
     const { services } = frame;
     const assetId = frame.layer.source?.assetId ?? null;
-    if (assetId !== this.assetId) {
-      this.assetId = assetId;
+    if (assetId !== (this.video?.assetId ?? null)) {
       this.detach();
-    }
-    if (assetId && !this.footage) {
-      const url = services.assets.urlNow(assetId);
-      if (url) this.attach(url, frame);
-      else {
-        const loading = services.assets.url(assetId);
-        if (loading) {
-          services.waitFor(loading);
-          loading.then(() => services.invalidate(), () => {});
-        }
-      }
+      if (assetId) this.video = new VideoPicture(assetId);
     }
     this.view.tint = hexToNum(String(frame.props.tint ?? '#FFFFFF'));
-    this.footage?.follow(frame.sourceTime, (frame.props.loop as PropValue) === true, frame);
-    this.view.texture = this.footage?.texture ?? Texture.EMPTY;
-    if (this.footage?.busy) services.waitFor(this.footage.busy);
+    this.video?.follow(frame.sourceTime, (frame.props.loop as PropValue) === true, frame);
+    this.view.texture = this.video?.texture ?? Texture.EMPTY;
     const missing = assetId && !services.assets.get(assetId);
-    services.diagnose(`layer:${frame.layer.id}:media`, missing ? 'The video cannot be shown: its file is no longer in the project' : (this.footage?.problem ?? null));
-  }
-
-  private attach(url: string, { services }: ContentFrame) {
-    const play = () => new PlayedVideo(url, () => services.invalidate());
-    if (!services.offline) {
-      this.footage = play();
-      return;
-    }
-    const decoded: Footage = new DecodedVideo(url, () => {
-      if (this.footage !== decoded) return;
-      this.detach();
-      this.footage = play();
-      services.invalidate();
-    });
-    this.footage = decoded;
+    services.diagnose(`layer:${frame.layer.id}:media`, missing ? 'The video cannot be shown: its file is no longer in the project' : (this.video?.problem ?? null));
   }
 
   private detach() {
     this.view.texture = Texture.EMPTY;
-    this.footage?.destroy();
-    this.footage = null;
+    this.video?.destroy();
+    this.video = null;
   }
 
   bounds(): Rect {

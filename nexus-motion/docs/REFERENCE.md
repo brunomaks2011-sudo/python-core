@@ -107,7 +107,7 @@ Scripts also understand short names:
 | --- | --- | --- | --- |
 | **Text** |  |  |  |
 | `text` | Text | text | `"NEXUS"` |
-| `font` | Font | font. Family name, or the id of an imported font asset. | `Inter` |
+| `font` | Font | font. A bundled or installed family, or an imported font file. | `Inter` |
 | `fontSize` | Font Size | from 1 px | `96` |
 | `fontWeight` | Weight | `300` `400` `500` `600` `700` `800` `900` | `700` |
 | `fontStyle` | Style | `normal` `italic` | `normal` |
@@ -309,7 +309,7 @@ For `box` `sphere` `plane` `cylinder` `cone` `torus` `torusKnot` `icosahedron` `
 | `transmission` | Transmission | 0 … 1 | `0` |
 | `wireframe` | Wireframe | `true` `false` | `false` |
 | `flatShading` | Flat Shading | `true` `false` | `false` |
-| `map` | Texture | image from the project, by name |  |
+| `map` | Texture | image or video or composition from the project, by name. A picture, a video or a composition on the surface. Videos and compositions run with the layer and start over at their end. The color of the object tints it. |  |
 | **Shadows** |  |  |  |
 | `castShadow` | Cast Shadows | `true` `false` | `true` |
 | `receiveShadow` | Receive Shadows | `true` `false` | `true` |
@@ -776,7 +776,7 @@ The effects of a layer run from top to bottom.
 
 | Name | In the app | Values | Default |
 | --- | --- | --- | --- |
-| `map` | Map Image | image from the project, by name |  |
+| `map` | Map | image or video or composition from the project, by name. Red moves the layer to the side, green up and down; medium gray and transparent parts leave it where it is. |  |
 | `scale` | Max Displacement | [x, y] px | `[30,30]` |
 | `offset` | Map Offset | [x, y] | `[0,0]` |
 | `repeatEdges` | Repeat Edge Pixels | `true` `false`. Keeps the edges of a photo or a video closed: its outermost pixels go on beyond them. | `false` |

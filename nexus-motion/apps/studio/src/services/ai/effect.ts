@@ -79,11 +79,11 @@ export function planShader(kind: 'effect' | 'generator', code: string, title: st
         subject: { ...subject, title },
         recipe: (p) => {
           const l = comp(p, compId)?.layers.find((x) => x.id === subject.layerId);
-          if (l) replaceShaderCode(l.props, code);
+          if (l) replaceShaderCode(l.props, code, 'layer');
         },
       };
     }
-    const params = Object.fromEntries(parseShaderParams(code).map((x) => [x.key, x.default]));
+    const params = Object.fromEntries(parseShaderParams(code, 'layer').map((x) => [x.key, x.default]));
     const layer = createLayer('shader', c, { name: title, props: { ...params, code } });
     const back = metaComments(code).place?.toLowerCase() === 'back';
     return {
@@ -105,7 +105,7 @@ export function planShader(kind: 'effect' | 'generator', code: string, title: st
           const l = comp(p, compId)?.layers.find((x) => x.id === layerId);
           const e = l?.effects.find((x) => x.id === effectId);
           if (!l || !e) continue;
-          replaceShaderCode(e.params, code);
+          replaceShaderCode(e.params, code, 'effect');
           markScriptOverride(l, 'layer.effects');
         }
       },

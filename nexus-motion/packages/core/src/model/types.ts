@@ -162,8 +162,6 @@ export interface Object3D {
   kind: Object3DKind;
   visible: boolean;
   parentId?: ID | null;
-  /** asset id for kind === 'model' (GLTF/GLB) or texture maps */
-  assetId?: ID | null;
   props: Record<string, AnimProp>;
 }
 
@@ -307,6 +305,8 @@ export interface Asset {
   duration?: number;
   fps?: number;
   hasAudio?: boolean;
+  /** Videos: the pictures can have transparent parts. */
+  transparent?: boolean;
   folder?: ID | null;
   tags?: string[];
   createdAt: string;

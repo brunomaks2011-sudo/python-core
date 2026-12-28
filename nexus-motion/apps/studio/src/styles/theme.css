@@ -671,6 +671,21 @@ textarea.input:focus {
   height: 22px;
   font-size: 11.5px;
 }
+/* A file or composition of the project, with buttons to open or import one. */
+.source-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  border-radius: 4px;
+}
+.source-field .select {
+  flex: 1;
+}
+.source-field.over {
+  box-shadow: 0 0 0 2px var(--accent);
+}
 .stopwatch {
   width: 16px;
   height: 16px;

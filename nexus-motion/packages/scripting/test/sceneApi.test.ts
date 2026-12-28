@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CompositionEvaluator, createAsset, createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
+import { CompositionEvaluator, createAsset, createComposition, createLayer, createObject3D, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
 import { runScript } from '../src/sandbox/compile';
 import { checkExpression } from '../src/sandbox/expressions';
 import { createSceneApi } from '../src/sandbox/sceneApi';
@@ -504,6 +504,85 @@ describe('scene API', () => {
     project.assets.push(createAsset({ name: 'chair.glb', kind: 'model', uri: 'idb://chair' }));
     const { out } = await run('scene.create("scene3d").object("model", { asset: "chair.glb" });', project);
     expect(out.layers[0].objects![0].props.asset.value).toBe(project.assets[0].id);
+  });
+
+  describe('files, compositions and fonts by name', () => {
+    const withFiles = () => {
+      const project = createProject();
+      const [wood, clip, sign, song] = (['image wood.png', 'video clip.mp4', 'font Sign.ttf', 'audio song.mp3'] as const).map((x) => {
+        const [kind, name] = x.split(' ') as ['image', string];
+        return createAsset({ kind, name, uri: `idb://${name}`, ...(kind === 'image' && { width: 300, height: 600 }) });
+      });
+      const screen = createComposition({ name: 'Screen' });
+      project.assets.push(wood, clip, sign, song);
+      project.compositions.push(screen);
+      return { project, main: project.compositions[0], wood, clip, sign, screen };
+    };
+
+    it('finds them for textures, maps and texts', async () => {
+      const { project, wood, clip, sign, screen } = withFiles();
+      const { out, logs } = await run(
+        `const s = scene.create("scene3d");
+        s.object("box", { map: "wood.png" });
+        s.object("plane", { map: "clip", color: "#ff0000" });
+        s.object("sphere", { color: "#00E5FF", map: scene.compositions().find((c) => c.name === "Screen") });
+        s.object("cone", { map: scene.asset("wood") }).set({ map: null });
+        s.object("text3d", { font: "Sign", text: "A" }).set({ map: "Screen" });
+        scene.create("text", { font: "Sign.ttf" }).effect("displacementMap", { map: "Screen" });
+        scene.create("text", { font: "Montserrat" }).effect("displacementMap").set({ map: "clip.mp4" });`,
+        project,
+      );
+      expect(logs).toEqual([]);
+      const [plain, signed, space] = out.layers;
+      // white shows a texture as it is; a color that was asked for tints it
+      expect(space.objects!.map((o) => [o.props.map.value, String(o.props.color.value).toLowerCase()])).toEqual([
+        [wood.id, '#ffffff'],
+        [clip.id, '#ff0000'],
+        [screen.id, '#00e5ff'],
+        ['', '#ffffff'],
+        [screen.id, '#ffffff'],
+      ]);
+      expect(space.objects![4].props.font.value).toBe(sign.id);
+      expect(space.objects![1].props.size.value).toEqual([4, 4]);
+      expect([signed.props.font.value, signed.effects[0].params.map.value]).toEqual([sign.id, screen.id]);
+      expect([plain.props.font.value, plain.effects[0].params.map.value]).toEqual(['Montserrat', clip.id]);
+    });
+
+    it('gives planes the proportions of their texture', async () => {
+      const { project } = withFiles();
+      const { out } = await run(
+        `const s = scene.create("scene3d");
+        const size = (props) => s.object("plane", props);
+        size({ map: "Screen" });
+        size({ map: "wood.png" });
+        size({ map: "wood.png", size: [1, 1] });
+        size({ size: 3, map: "Screen" });
+        size({ map: "Screen" }).set({ map: "wood.png" });
+        size({ map: "Screen" }).set({ map: null });
+        size({ map: "Screen", size: [4, 2] }).set({ map: "wood.png" });
+        s.object("box", { map: "wood.png" });`,
+        project,
+      );
+      expect(out.layers[0].objects!.map((o) => o.props.size.value)).toEqual([[4, 2.25], [2, 4], [1, 1], [3, 3], [2, 4], [4, 2.25], [4, 2], [1.6, 1.6, 1.6]]);
+    });
+
+    it('says what is wrong with others', async () => {
+      const { project, main, screen } = withFiles();
+      const outer = createComposition({ name: 'Outer' });
+      const box = createObject3D('box', { map: screen.id });
+      outer.layers.push({ ...createLayer('scene3d', outer, {}), objects: [box] });
+      project.compositions.push(outer);
+      const after = async (code: string) => (await run(code, project)).logs[0];
+      const box3d = (map: string) => after(`scene.create("scene3d").object("box", { map: ${map} })`);
+      expect(await box3d('"song.mp3"')).toBe('warn:Asset "song.mp3" is audio; expected image or video or composition');
+      expect(await box3d('"wod.png"')).toBe('warn:There is no file or composition "wod.png". Import files in the Project panel first. Did you mean "wood.png"?');
+      expect(await box3d(JSON.stringify(main.name))).toBe('warn:A composition cannot contain itself');
+      expect(await box3d('"Outer"')).toBeUndefined();
+      // a layer, and a texture deep inside
+      screen.layers.push(createLayer('precomp', screen, { source: { compositionId: main.id } }));
+      expect(await box3d('"Outer"')).toBe(`warn:"Outer" cannot be in "${main.name}", because "${main.name}" is in "Outer"`);
+      await expect(run('scene.create("composition", { comp: "Outer" })', project)).rejects.toThrow('"Outer" cannot be in');
+    });
   });
 
   it('is deterministic: random and Math.random are seeded', async () => {

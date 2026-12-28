@@ -1,5 +1,5 @@
 /** GLSL sources for built-in effects implemented as single-pass filters. */
-import { BLEND_GLSL, COLOR_GLSL, FILTER_HEADER, NOISE_GLSL } from '../gl/glsl';
+import { BLEND_GLSL, COLOR_GLSL, FILTER_HEADER, NOISE_GLSL, PICTURE_GLSL } from '../gl/glsl';
 
 const H = FILTER_HEADER;
 
@@ -442,7 +442,7 @@ void main() {
   finalColor = color * smoothstep(0.0, 0.4, (1.0 - uLoss) * 1.4 - far);
 }`,
 
-  displacementMap: `${H}
+  displacementMap: `${H}${PICTURE_GLSL}
 uniform sampler2D uMap;
 uniform vec2 uScale;
 uniform vec2 uOffset;
@@ -450,8 +450,9 @@ uniform float uHasMap;
 void main() {
   vec2 local = nxLocal();
   if (uHasMap < 0.5) { finalColor = nxSample(vTextureCoord); return; }
-  vec4 m = texture(uMap, fract(local + uOffset));
-  vec2 d = (m.rg - 0.5) * 2.0 * uScale;
+  vec4 m = nxTile(uMap, local + uOffset);
+  // no color, no way: colors are multiplied with their alpha
+  vec2 d = (m.rg - 0.5 * m.a) * 2.0 * uScale;
   finalColor = nxSamplePx(nxPixel() + d);
 }`,
 

@@ -1,5 +1,5 @@
 /** What people do with the items of the Project panel: sort, delete and tidy up. */
-import { layersUsing, projectItems, usedAssetIds } from '@nexus/core';
+import { projectItems, usedAssetIds, usesOf } from '@nexus/core';
 import * as A from '../state/actions';
 import { doc } from '../state/doc';
 import { useEditor } from '../state/editor';
@@ -17,12 +17,14 @@ export async function deleteItems(ids = useEditor.getState().selection.items): P
   const one = items.length === 1;
   // layers of compositions that are deleted themselves do not count
   const rest = { ...p, compositions: p.compositions.filter((c) => !set.has(c.id)) };
-  const shown = layersUsing(rest, ids);
+  const { whole, part } = usesOf(rest, ids);
   const made = rest.compositions.flatMap((c) => c.layers).filter((l) => l.script && set.has(l.script.scriptId)).length;
   let layersToo = false;
-  if (shown || made) {
+  if (whole || part || made) {
+    const them = one ? 'it' : 'them';
     const about = [
-      shown ? `${counted(shown, 'layer')} that ${shown === 1 ? 'uses' : 'use'} ${one ? 'it' : 'them'} will be deleted too.` : '',
+      whole ? `${counted(whole, 'layer')} that ${whole === 1 ? 'uses' : 'use'} ${them} will be deleted too.` : '',
+      part ? `${counted(part, 'layer')} ${part === 1 ? 'uses' : 'use'} ${them} for a 3D object, an effect or text and will do without.` : '',
       made ? `${counted(made, 'layer')} ${made === 1 ? 'was' : 'were'} made by ${one ? 'this script' : 'scripts'}. You can keep ${made === 1 ? 'it as an ordinary layer' : 'them as ordinary layers'}.` : '',
     ].filter(Boolean);
     const answer = await ui.choose(`Delete ${one ? `“${items[0].name}”` : `${items.length} items`}?`, about.join('\n'), {

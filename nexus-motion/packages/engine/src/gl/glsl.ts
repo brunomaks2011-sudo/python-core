@@ -62,6 +62,22 @@ vec3 nxUnpremul(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
 float nxLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 `;
 
+/** Reading pictures that are not the layer. */
+export const PICTURE_GLSL = /* glsl */ `
+// a picture that starts over at its edges. Textures stop there, because layers share them,
+// so the last pixels are mixed with those of the other side here
+vec4 nxTileGrad(sampler2D s, vec2 uv, vec2 dx, vec2 dy) {
+  vec2 p = fract(uv);
+  vec4 c = textureGrad(s, p, dx, dy);
+  vec2 w = max(0.5 - min(p, 1.0 - p) * vec2(textureSize(s, 0)), 0.0);
+  if (w.x + w.y == 0.0) return c;
+  vec2 q = step(p, vec2(0.5));
+  vec4 over = mix(textureGrad(s, vec2(p.x, q.y), dx, dy), textureGrad(s, q, dx, dy), w.x);
+  return mix(mix(c, textureGrad(s, vec2(q.x, p.y), dx, dy), w.x), over, w.y);
+}
+vec4 nxTile(sampler2D s, vec2 uv) { return nxTileGrad(s, uv, dFdx(uv), dFdy(uv)); }
+`;
+
 export const NOISE_GLSL = /* glsl */ `
 float nxHash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);

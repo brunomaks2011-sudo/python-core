@@ -4,6 +4,7 @@
  * mark edited script-generated layers so their next script run keeps the change.
  */
 import {
+  adaptToTexture,
   canParent,
   canParentObject,
   changeKeyframe,
@@ -32,8 +33,10 @@ import {
   getPropType,
   groupLayers as coreGroupLayers,
   insertKeyframe,
+  isMadeOf,
   isPathValue,
   layerIndex,
+  letGo,
   markScriptOverride,
   Mat,
   moveKeyframes,
@@ -296,8 +299,7 @@ export function addAssetLayer(assetId: string, opts: { time?: number; index?: nu
       compId: comp.id,
       index: opts.index,
       mutate: (l) => {
-        l.objects = [createObject3D('model', { scale: [1, 1, 1] }, name), createObject3D('directionalLight', {}, 'Key Light')];
-        l.objects[0].assetId = asset.id;
+        l.objects = [createObject3D('model', { asset: asset.id }, name), createObject3D('directionalLight', {}, 'Key Light')];
       },
     });
   }
@@ -652,7 +654,17 @@ export function setProp(ids: string[], path: string, value: PropValue, opts: { m
   const comp = activeComp();
   const first = comp && findLayer(comp, ids[0]);
   const label = opts.label ?? (first ? `Change ${propLabel(first, path)}` : 'Change property');
-  doc.apply(label, (p) => eachLayer(p, ids, (l) => setLayerProp(l, path, value, t, { forceKey: opts.forceKey })), { merge: opts.merge });
+  doc.apply(
+    label,
+    (p) =>
+      eachLayer(p, ids, (l) => {
+        const textured = l.objects?.find((o) => path === `objects.${o.id}.map`);
+        const before = String(textured?.props.map.value ?? '');
+        setLayerProp(l, path, value, t, { forceKey: opts.forceKey });
+        if (textured) for (const key of adaptToTexture(p, textured, before)) markScriptOverride(l, `objects.${textured.id}.${key}`);
+      }),
+    { merge: opts.merge },
+  );
 }
 
 /** Replace the code of a shader layer ('props.code') or custom shader effect, parameters included. */
@@ -660,7 +672,7 @@ export function setShaderCode(layerId: string, path: string, code: string, label
   doc.apply(label, (p) =>
     eachLayer(p, [layerId], (l) => {
       const effect = path.startsWith('effects.') ? l.effects.find((e) => e.id === path.split('.')[1]) : null;
-      replaceShaderCode(effect ? effect.params : l.props, code);
+      replaceShaderCode(effect ? effect.params : l.props, code, effect ? 'effect' : 'layer');
       markScriptOverride(l, effect ? 'layer.effects' : 'props.code');
     }),
   );
@@ -1184,7 +1196,7 @@ export function addObject3D(layerId: string, kind: Object3DKind): string | null 
   return ok ? o.id : null;
 }
 
-export function updateObject3D(layerId: string, objectId: string, patch: { name?: string; visible?: boolean; parentId?: string | null; assetId?: string | null }): void {
+export function updateObject3D(layerId: string, objectId: string, patch: { name?: string; visible?: boolean; parentId?: string | null }): void {
   doc.apply('Edit 3D object', (p) =>
     eachLayer(p, [layerId], (l) => {
       const o = l.objects?.find((x) => x.id === objectId);
@@ -1317,11 +1329,11 @@ export function deleteItems(ids: string[], opts: { made?: boolean } = {}): void 
     p.renderQueue = p.renderQueue.filter((j) => !has(j.compositionId));
     for (const s of p.scripts) if (has(s.compositionId)) s.compositionId = null;
     for (const c of p.compositions) {
-      const doomed = c.layers.filter((l) => has(l.source?.assetId) || has(l.source?.compositionId) || (opts.made && has(l.script?.scriptId)));
+      const doomed = c.layers.filter((l) => isMadeOf(l, gone) || (opts.made && has(l.script?.scriptId)));
       if (doomed.length) coreDeleteLayers(c as Composition, doomed.map((l) => l.id), editor.time(c.id), live());
       for (const l of c.layers) {
         if (has(l.script?.scriptId)) l.script = null;
-        for (const o of l.objects ?? []) if (has(o.assetId)) o.assetId = null;
+        letGo(l, gone);
       }
     }
     if (has(p.activeCompositionId)) p.activeCompositionId = p.compositions[0].id;

@@ -98,7 +98,7 @@ describe('document operations', () => {
       size: { value: [1920, 1080] },
     };
     const code = 'uniform float uSpeed; // @param default=3\nuniform float uSize; // @param default=0.1\nuniform vec3 uTint; // @param default=#00ff00\nuniform float uNew; // @param default=7';
-    replaceShaderCode(props, code);
+    replaceShaderCode(props, code, 'layer');
     expect(props.uSpeed.value).toBe(3); // was still the old default
     expect(props.uSize.value).toBe(0.8); // set by hand
     expect(props.uTint.keyframes).toHaveLength(1); // animated

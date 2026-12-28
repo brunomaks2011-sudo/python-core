@@ -1,5 +1,5 @@
 /** Asset import: store bytes through the platform, probe metadata, make thumbnails. */
-import { createAsset, type Asset, type AssetKind } from '@nexus/core';
+import { createAsset, type Asset, type AssetKind, type SourceKind } from '@nexus/core';
 import { videoFacts } from '@nexus/engine';
 import { platform } from '../platform';
 import * as A from '../state/actions';
@@ -176,7 +176,7 @@ export async function replaceMedia(id: string): Promise<boolean> {
     const next = await readMedia(file, asset.kind);
     doc.apply(`Replace ${asset.name}`, (p) => {
       const a = p.assets.find((x) => x.id === id);
-      if (a) Object.assign(a, { width: undefined, height: undefined, duration: undefined, hasAudio: undefined, thumbnail: undefined, sound: undefined }, next);
+      if (a) Object.assign(a, { width: undefined, height: undefined, duration: undefined, hasAudio: undefined, transparent: undefined, thumbnail: undefined, sound: undefined }, next);
     });
     return true;
   } catch (err) {
@@ -203,7 +203,9 @@ export async function addGeneratedAsset(name: string, data: Blob, mime: string, 
   return asset.id;
 }
 
-export async function pickAndImport(): Promise<string[]> {
-  const files = await platform.pickFiles(await importAccept(), true);
+/** Let somebody choose files and import them. With kinds, it is a single file for something. */
+export async function pickAndImport(kinds?: readonly SourceKind[]): Promise<string[]> {
+  const accept = kinds?.map((k) => ACCEPT[k as AssetKind]).filter(Boolean).join(',');
+  const files = await platform.pickFiles(accept || (await importAccept()), !kinds);
   return files.length ? importFiles(files) : [];
 }

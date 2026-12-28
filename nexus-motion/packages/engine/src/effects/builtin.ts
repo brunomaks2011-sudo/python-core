@@ -7,7 +7,7 @@ import { AdvancedBloomFilter } from 'pixi-filters/advanced-bloom';
 import { DropShadowFilter } from 'pixi-filters/drop-shadow';
 import { GlowFilter } from 'pixi-filters/glow';
 import { OutlineFilter } from 'pixi-filters/outline';
-import { colorToNumber, degToRad, hash01, MAX_GRADIENT_COLORS, type PropValue } from '@nexus/core';
+import { colorToNumber, degToRad, hash01, MAX_GRADIENT_COLORS, type PropValue, type Vec2 } from '@nexus/core';
 import { ShaderFilter, type UniformSpec } from '../gl/filters';
 import { FLUID_STEPS, SHADERS } from './shaders';
 import { createCustomEffect } from './custom';
@@ -21,7 +21,8 @@ export interface EffectFrame {
   /** Size of the layer in its own pixels. */
   width: number;
   height: number;
-  textureFor(assetId: string | null | undefined): TextureSource | null;
+  /** An image, a video or a composition of the project, with its own size, whatever the size of the texture. */
+  picture(id: string | null | undefined): { source: TextureSource; size: Vec2 } | null;
 }
 
 export interface EffectInstance {
@@ -438,11 +439,9 @@ export const EFFECT_IMPLS: Record<string, EffectImpl> = {
       return {
         filters: [filter],
         update(p, f) {
-          const src = f.textureFor(typeof p.map === 'string' ? p.map : null);
-          if (src) {
-            src.addressMode = 'repeat';
-            filter.setTexture('uMap', src);
-          }
+          const src = f.picture(typeof p.map === 'string' ? p.map : null)?.source;
+          // the one before it may be gone
+          filter.setTexture('uMap', src ?? Texture.WHITE.source);
           filter.set('uHasMap', src ? 1 : 0);
           const sc = vec(p.scale, [30, 30]);
           filter.set('uScale', [sc[0] * f.pixelScale, sc[1] * f.pixelScale]);

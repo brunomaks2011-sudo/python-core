@@ -4,7 +4,7 @@
  */
 // shaders without generated code: the page's policy forbids eval()
 import 'pixi.js/unsafe-eval';
-import { autoDetectRenderer, CanvasPool, Container, type Renderer, type WebGLRenderer } from 'pixi.js';
+import { autoDetectRenderer, CanvasPool, Container, Sprite, Texture, type Renderer, type WebGLRenderer } from 'pixi.js';
 import { findComposition, type Box, type ExpressionResolver, type Layer, type Project, type TextLook, type Vec2 } from '@nexus/core';
 import { AssetCache, type AssetUrlResolver } from './assets/AssetCache';
 import { CompRenderer, type LayerGeometry } from './compose/CompRenderer';
@@ -67,6 +67,7 @@ export class Engine {
   private exporting = false;
   private services: EngineServices;
   private wrapper = new Container();
+  private readonly copied = new Sprite(Texture.EMPTY);
   private invalidateQueued = false;
   private readonly context: ContextWatch;
 
@@ -80,6 +81,7 @@ export class Engine {
       assets: this.assets,
       invalidate: () => this.invalidate(),
       diagnose: (key, message) => this.diagnose(key, message),
+      copy: (texture, canvas) => this.copy(texture, canvas),
       waitFor: (p) => {
         this.waits.add(p);
         p.finally(() => this.waits.delete(p)).catch(() => {});
@@ -169,7 +171,7 @@ export class Engine {
   private comp(compId: string): CompRenderer {
     let cr = this.comps.get(compId);
     if (!cr) {
-      cr = new CompRenderer(this.services, compId, 0);
+      cr = new CompRenderer(this.services, compId);
       this.comps.set(compId, cr);
     }
     return cr;
@@ -214,14 +216,38 @@ export class Engine {
     if (this.lost) return { width: 0, height: 0, ms: 0 };
     const t0 = performance.now();
     const p = this.prepare(compId, time, o);
+    this.show(p?.cr.stage ?? null);
+    return p ? { width: p.w, height: p.h, ms: performance.now() - t0 } : { width: 0, height: 0, ms: 0 };
+  }
+
+  /** Draw something on the canvas, and nothing else. */
+  private show(what: Container | null): void {
     // Pixi blends its back buffer over the canvas, so transparent frames would pile up
     // (clear() alone would wipe the target that was bound last)
     this.renderer.renderTarget.bind({ target: this.renderer.view.renderTarget, clear: true, clearColor: [0, 0, 0, 0] });
-    if (!p) return { width: 0, height: 0, ms: 0 };
+    if (!what) return;
     this.wrapper.removeChildren();
-    this.wrapper.addChild(p.cr.stage);
+    this.wrapper.addChild(what);
     this.renderer.render({ container: this.wrapper, clear: true, clearColor: [0, 0, 0, 0] });
-    return { width: p.w, height: p.h, ms: performance.now() - t0 };
+  }
+
+  /** See EngineServices. What is larger than the canvas of the engine goes over in pieces. */
+  private copy(texture: Texture, canvas: HTMLCanvasElement): void {
+    const { width, height } = texture;
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    const to = canvas.getContext('2d')!;
+    to.clearRect(0, 0, width, height);
+    const from = this.canvas;
+    this.copied.texture = texture;
+    for (let y = 0; y < height; y += from.height) {
+      for (let x = 0; x < width; x += from.width) {
+        this.copied.position.set(-x, -y);
+        this.show(this.copied);
+        const [w, h] = [Math.min(from.width, width - x), Math.min(from.height, height - y)];
+        to.drawImage(from, 0, 0, w, h, x, y, w, h);
+      }
+    }
+    this.copied.texture = Texture.EMPTY;
   }
 
   /**

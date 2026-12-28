@@ -166,6 +166,8 @@ export interface VideoFacts {
   duration: number;
   hasAudio: boolean;
   fps?: number;
+  /** Its pictures can have transparent parts. */
+  transparent?: boolean;
 }
 
 /** What the file says about itself. Null when it cannot be read. */
@@ -179,6 +181,7 @@ export async function videoFacts(url: string): Promise<VideoFacts | null> {
       duration: await input.computeDuration(),
       hasAudio: !!(await input.getPrimaryAudioTrack()),
       fps: Number.isFinite(rate) && rate > 0 ? Math.round(rate * 1000) / 1000 : undefined,
+      transparent: (await video.canBeTransparent()) || undefined,
     };
   } catch {
     return null;

@@ -12,7 +12,7 @@ import { buildArcLengthTableN } from '../math/bezier';
 import { roundHandles, splitSpatial } from '../math/path';
 import { uid } from '../model/ids';
 import { getPropForEdit, getPropType, findLayer } from '../model/query';
-import { parseShaderParams } from '../shaders/annotations';
+import { parseShaderParams, type ShaderPurpose } from '../shaders/annotations';
 import type { AnimProp, Composition, Easing, Keyframe, Layer, PropValue, ValueType } from '../model/types';
 
 const EPS = 1e-6;
@@ -282,9 +282,9 @@ export function setLayerProp(layer: Layer, path: string, value: PropValue, compT
  * animated keep their values, the others follow the defaults of the new code, and
  * parameters that no longer exist are removed.
  */
-export function replaceShaderCode(props: Record<string, AnimProp>, code: string): void {
-  const old = new Map(parseShaderParams(String(props.code?.value ?? '')).map((p) => [p.key, p]));
-  const next = parseShaderParams(code);
+export function replaceShaderCode(props: Record<string, AnimProp>, code: string, purpose: ShaderPurpose): void {
+  const old = new Map(parseShaderParams(String(props.code?.value ?? ''), purpose).map((p) => [p.key, p]));
+  const next = parseShaderParams(code, purpose);
   const keep = new Set(next.map((p) => p.key));
   for (const key of old.keys()) if (!keep.has(key)) delete props[key];
   for (const p of next) {

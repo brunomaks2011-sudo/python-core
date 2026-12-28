@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createCustomEffect, shaderEffect, type ShaderEffectSpec } from '../src/effects/custom';
+import { Texture } from 'pixi.js';
+import { compileUserShader, createCustomEffect, shaderEffect, type ShaderEffectSpec } from '../src/effects/custom';
 import type { EffectFrame } from '../src/effects/builtin';
 import type { ShaderFilter } from '../src/gl/filters';
 
@@ -7,7 +8,7 @@ import type { ShaderFilter } from '../src/gl/filters';
 beforeAll(() => void vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) }));
 afterAll(() => vi.unstubAllGlobals());
 
-const frame = (o: Partial<EffectFrame> = {}): EffectFrame => ({ time: 1.5, fps: 24, pixelScale: 0.5, width: 640, height: 360, textureFor: () => null, ...o }) as EffectFrame;
+const frame = (o: Partial<EffectFrame> = {}): EffectFrame => ({ time: 1.5, fps: 24, pixelScale: 0.5, width: 640, height: 360, picture: () => null, ...o }) as EffectFrame;
 const CODE = `
 uniform int uMode; // @param options="Soft,Hard,Off" default=1
 uniform bool uFlip; // @param default=true
@@ -45,6 +46,39 @@ describe('shaders written by people', () => {
     const u = uniforms(fx.filters[0]);
     expect(u).toMatchObject({ uTime: 2, iTime: 2, iFrame: 50, uPixelScale: 0.25 });
     expect(plain(u.uResolution)).toEqual([300, 200]);
+  });
+});
+
+describe('pictures for shaders', () => {
+  const picture = (name: string, size: [number, number]) => ({ source: { name } as never, size });
+  const PICTURES: Record<string, ReturnType<typeof picture>> = { photo: picture('photo', [400, 300]), clip: picture('clip', [320, 180]) };
+  const given = frame({ picture: (id) => PICTURES[id ?? ''] ?? null });
+  const textures = (filter: unknown) => (filter as ShaderFilter).resources as Record<string, unknown>;
+
+  it('are the files and compositions that were chosen, with their own size', () => {
+    const fx = createCustomEffect('uniform sampler2D uPicture; // @param\nvec4 effect(vec2 uv) { return texture(uPicture, uv); }');
+    expect(fx.error).toBeNull();
+    fx.update({ uPicture: 'photo' }, given);
+    expect(textures(fx.filters[0]).uPicture).toBe(PICTURES.photo.source);
+    expect(plain(uniforms(fx.filters[0]).uPicture_nxSize)).toEqual([400, 300]);
+    // it is gone, and must not be used any more
+    fx.update({ uPicture: 'gone' }, given);
+    expect(textures(fx.filters[0]).uPicture).toBe(Texture.EMPTY.source);
+  });
+
+  it('are the channels of Shadertoy code, except for the one that is the layer', () => {
+    const { fragment, pictures } = compileUserShader('void mainImage(out vec4 o, in vec2 p) { o = texture(iChannel0, p) + texture(iChannel2, p); }', 'effect');
+    expect(pictures).toEqual(['iChannel2']);
+    expect(fragment).toMatch(/if \(n == 0\) return nxSampleLocal\(uv\);/);
+    expect(fragment).toMatch(/if \(n == 2\) c = nxTileGrad\(iChannel2, /);
+    expect(compileUserShader('void mainImage(out vec4 o, in vec2 p) { o = texture(iChannel0, p); }', 'layer').pictures).toEqual(['iChannel0']);
+  });
+
+  it('can have names of their own there', () => {
+    const { fragment, pictures } = compileUserShader('uniform sampler2D uMap; // @param\nvoid mainImage(out vec4 o, in vec2 p) { o = texture(uMap, p); }', 'layer');
+    expect(pictures).toEqual(['uMap']);
+    expect(fragment).toMatch(/#define uMap 4\n/);
+    expect(fragment.match(/uniform sampler2D uMap;/g)).toHaveLength(1);
   });
 });
 

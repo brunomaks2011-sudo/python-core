@@ -36,6 +36,8 @@ function tsType(d: PropertyDescriptor): string {
       const names = fontRegistry.all().filter((f) => !d.outlineFont || f.outlines?.length).map((f) => f.name);
       return names.length ? `${union(names)} | (string & {})` : 'string';
     }
+    case 'asset':
+      return 'SourceRef | null';
     default:
       return 'string';
   }
@@ -163,7 +165,7 @@ interface ControlSpec {
   unit?: string;
   /** What there is to choose from: ["soft", "hard"] or { soft: "Soft light" }. */
   options?: ReadonlyArray<string | readonly [string, string] | { value: string; label?: string }> | Readonly<Record<string, string>>;
-  /** Kinds of files, for "asset": image, video, audio, font, model. */
+  /** What it can be, for "asset": image, video, audio, font, model, composition. */
   kinds?: readonly string[];
 }
 type ControlSpecs = Readonly<Record<string, number | boolean | string | readonly number[] | ControlSpec>>;
@@ -294,13 +296,13 @@ interface CreatePropsMap extends Generated {
   shape: ShapeCreateProps;
   text: With<LayerProps_text, CommonCreateProps & PaintProps>;
   solid: With<LayerProps_solid, CommonCreateProps>;
-  image: With<LayerProps_image, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
-  video: With<LayerProps_video, CommonCreateProps & WithTime & { /** Asset name or id */ asset?: string }>;
-  audio: With<LayerProps_audio, CommonCreateProps & WithTime & { /** Asset name or id */ asset?: string }>;
+  image: With<LayerProps_image, CommonCreateProps & { /** The file, by its name */ asset?: SourceRef }>;
+  video: With<LayerProps_video, CommonCreateProps & WithTime & { /** The file, by its name */ asset?: SourceRef }>;
+  audio: With<LayerProps_audio, CommonCreateProps & WithTime & { /** The file, by its name */ asset?: SourceRef }>;
   null: With<LayerProps_null, CommonCreateProps>;
   nullObject: CreatePropsMap["null"];
   group: With<LayerProps_group, CommonCreateProps>;
-  composition: With<LayerProps_precomp, CommonCreateProps & WithTime & { /** Composition name or id */ composition?: string }>;
+  composition: With<LayerProps_precomp, CommonCreateProps & WithTime & { /** The composition, by its name */ composition?: SourceRef }>;
   comp: CreatePropsMap["composition"];
   precomp: CreatePropsMap["composition"];
   adjustment: With<LayerProps_adjustment, CommonCreateProps>;
@@ -441,6 +443,8 @@ declare class ObjectHandle {
   expression(prop: string, code: string): this;
 }
 
+/** A file or composition of the project: its name, its id, or what scene.asset() and scene.compositions() tell about it. */
+type SourceRef = string | { readonly id: string };
 interface AssetInfo { readonly id: string; readonly name: string; readonly kind: string; readonly width?: number; readonly height?: number; readonly duration?: number }
 
 interface Scene {
@@ -993,7 +997,7 @@ declare function expr(code: string, base?: any, enabled?: boolean): AnimProp;
 declare function effect(type: string, params?: Record<string, unknown>, opts?: { id?: string; name?: string; enabled?: boolean }): any;
 declare function mask(spec: { id?: string; name?: string; mode?: "add" | "subtract" | "intersect" | "none"; inverted?: boolean; path: PathValue | AnimProp; feather?: unknown; opacity?: unknown }): any;
 declare function marker(time: number, label?: string, opts?: { id?: string; color?: string; duration?: number }): any;
-declare function object3d(kind: string, spec?: { id?: string; name?: string; visible?: boolean; parent?: string; assetId?: string; props?: Record<string, unknown> }): any;
+declare function object3d(kind: string, spec?: { id?: string; name?: string; visible?: boolean; parent?: string; props?: Record<string, unknown> }): any;
 declare function path(vertices: number[][], closed?: boolean): PathValue;
 `;
 }

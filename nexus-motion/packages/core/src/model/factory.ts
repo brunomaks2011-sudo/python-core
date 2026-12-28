@@ -169,7 +169,6 @@ export function createObject3D(kind: Object3DKind, props: Record<string, PropVal
     kind,
     visible: true,
     parentId: null,
-    assetId: null,
     props: propsFromDescriptors(object3DDescriptors(kind), props),
   };
 }

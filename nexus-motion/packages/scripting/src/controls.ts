@@ -27,7 +27,7 @@ const TYPES: Record<string, ValueType> = {
   asset: 'asset',
 };
 const EMPTY: Partial<Record<ValueType, PropValue>> = { number: 0, angle: 0, boolean: false, color: '#FFFFFF', vec2: [0, 0], vec3: [0, 0, 0], font: 'Inter' };
-const ASSET_KINDS = ['image', 'video', 'audio', 'font', 'model', 'other'] as const;
+const SOURCE_KINDS = ['image', 'video', 'audio', 'font', 'model', 'other', 'composition'] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown, max = 400) => (v === undefined || v === null ? undefined : String(v).slice(0, max));
@@ -74,7 +74,7 @@ function describeControl(key: string, spec: unknown, what: string): PropertyDesc
   }
   if (type === 'asset') {
     const kinds = (Array.isArray(o.kinds) ? o.kinds : o.kinds !== undefined ? [o.kinds] : []).map(String);
-    const known = ASSET_KINDS.filter((k) => kinds.includes(k));
+    const known = SOURCE_KINDS.filter((k) => kinds.includes(k));
     if (known.length) d.assetKinds = known;
   }
   if (type === 'text') d.multiline = true;

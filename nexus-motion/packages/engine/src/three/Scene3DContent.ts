@@ -7,13 +7,18 @@ import { ImageSource, Sprite, Texture } from 'pixi.js';
 import type * as THREE_NS from 'three';
 import type { Font } from 'three/addons/loaders/FontLoader.js';
 import { degToRad, hash01, parseColor, type EvaluatedObject3D, type PropValue, type Vec2 } from '@nexus/core';
+import type { NestedCompFactory } from '../layers/pictures';
 import type { ContentFrame, LayerContent, Rect } from '../layers/types';
+import { Surfaces } from './Surfaces';
 import { SceneView, placeOf, type SceneTools } from './SceneView';
 import { ThreeHost } from './ThreeHost';
 
 const num = (v: PropValue | undefined, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const v3 = (v: PropValue | undefined, d: [number, number, number]): [number, number, number] => (Array.isArray(v) && v.length >= 3 ? [Number(v[0]), Number(v[1]), Number(v[2])] : d);
 const v2 = (v: PropValue | undefined, d: Vec2): Vec2 => (Array.isArray(v) && typeof v[0] === 'number' ? [Number(v[0]), Number(v[1])] : d);
+
+/** The file or composition on an object, if any. */
+const pictureOf = (o: EvaluatedObject3D): string => (typeof o.props.map === 'string' ? o.props.map : '');
 
 let hostPromise: Promise<ThreeHost> | null = null;
 let host: ThreeHost | null = null;
@@ -41,6 +46,46 @@ class Shared<T extends { dispose(): void }> {
   }
 }
 
+/** Shadows of the same quality from every light. */
+function withShadows<L extends THREE_NS.PointLight | THREE_NS.DirectionalLight | THREE_NS.SpotLight>(light: L): L {
+  const { shadow } = light;
+  // a point light needs six of them
+  const side = 'isPointLight' in light ? 1024 : 2048;
+  shadow.mapSize.set(side, side);
+  // a surface would cast stripes of shadow on itself
+  shadow.normalBias = 0.02;
+  if ('isDirectionalLight' in light) Object.assign(shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 0.5, far: 50 });
+  return light;
+}
+
+/** How far around a shape the middle of a picture is moved, so that it is in front. */
+const FRONT: Record<string, number> = { sphere: 0.25, capsule: 0.25, cylinder: 0.5, cone: 0.5, icosahedron: -0.25 };
+
+/** Where a picture lies on a shape. */
+function layPicture(kind: string, g: THREE_NS.BufferGeometry): void {
+  const { position, normal, uv } = g.attributes as Record<string, THREE_NS.BufferAttribute>;
+  if (kind === 'text3d') {
+    // one picture across the whole text. Its colors go on along the sides
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    const [w, h] = [max.x - min.x || 1, max.y - min.y || 1];
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (position.getX(i) - min.x) / w, (position.getY(i) - min.y) / h);
+    return;
+  }
+  const turn = FRONT[kind];
+  if (!turn) return;
+  const ends = kind === 'cylinder' || kind === 'cone';
+  const across: Record<number, number> = {};
+  const side = (i: number) => (ends && Math.abs(normal.getY(i)) > 0.999 ? Math.sign(normal.getY(i)) : 0);
+  for (let i = 0; i < uv.count; i++) if (side(i)) across[side(i)] = Math.max(across[side(i)] ?? 0, 2 * Math.hypot(position.getX(i), position.getZ(i)));
+  for (let i = 0; i < uv.count; i++) {
+    const s = side(i);
+    // upright when the end is turned to the front, like the face of a coin
+    if (s) uv.setXY(i, 0.5 + position.getX(i) / (across[s] || 1), 0.5 - (s * position.getZ(i)) / (across[s] || 1));
+    else uv.setX(i, uv.getX(i) + turn);
+  }
+}
+
 interface Entry {
   kind: string;
   object: THREE_NS.Object3D;
@@ -62,6 +107,8 @@ export class Scene3DContent implements LayerContent {
   private entries = new Map<string, Entry>();
   private readonly geometries = new Shared<THREE_NS.BufferGeometry>();
   private readonly materials = new Shared<THREE_NS.Material>();
+  /** Pictures on the objects. */
+  private readonly surfaces: Surfaces;
   private size: Vec2 = [1920, 1080];
   private presetLights: THREE_NS.Object3D[] = [];
   private preset = '';
@@ -73,7 +120,8 @@ export class Scene3DContent implements LayerContent {
   private restarts = 0;
   private models = new Map<string, Promise<{ scene: THREE_NS.Object3D; animations: THREE_NS.AnimationClip[] }>>();
 
-  constructor() {
+  constructor(factory: NestedCompFactory) {
+    this.surfaces = new Surfaces(factory);
     this.view.anchor.set(0.5);
   }
 
@@ -115,13 +163,7 @@ export class Scene3DContent implements LayerContent {
         const d = new T.DirectionalLight(color, intensity);
         d.position.set(...pos);
         d.castShadow = true;
-        d.shadow.mapSize.set(1024, 1024);
-        d.shadow.camera.near = 0.5;
-        d.shadow.camera.far = 50;
-        (d.shadow.camera as THREE_NS.OrthographicCamera).left = -10;
-        (d.shadow.camera as THREE_NS.OrthographicCamera).right = 10;
-        (d.shadow.camera as THREE_NS.OrthographicCamera).top = 10;
-        (d.shadow.camera as THREE_NS.OrthographicCamera).bottom = -10;
+        withShadows(d);
         scene.add(d);
         this.presetLights.push(d);
       };
@@ -166,12 +208,17 @@ export class Scene3DContent implements LayerContent {
 
     // objects
     const objects = frame.evaluator.objects(frame.layer, frame.compTime);
+    this.surfaces.update(new Set(objects.filter((o) => o.visible).map(pictureOf).filter(Boolean)), t, frame, T);
     const seen = new Set<string>();
     for (const o of objects) {
       seen.add(o.id);
       this.syncObject(o, t, frame);
     }
-    for (const [id, e] of this.entries) if (!seen.has(id)) this.remove(id, e);
+    for (const [id, e] of this.entries) {
+      if (seen.has(id)) continue;
+      this.remove(id, e);
+      for (const what of ['', ':map']) frame.services.diagnose(`layer:${frame.layer.id}:${id}${what}`, null);
+    }
     // hierarchy. All that go elsewhere let go first, because two objects can change places
     const places = objects.map((o) => ({ object: this.entries.get(o.id)!.object, parent: (o.parentId && this.entries.get(o.parentId)?.object) || scene }));
     for (const { object, parent } of places) if (object.parent !== parent) scene.add(object);
@@ -205,7 +252,7 @@ export class Scene3DContent implements LayerContent {
       const e = this.entries.get(o.id)!;
       return [o.visible, o.parentId, o.props, e.geoKey, e.matKey, e.object.children.length];
     });
-    const drawn = JSON.stringify([w, h, moving ? t : null, p, parts]);
+    const drawn = JSON.stringify([w, h, moving ? t : null, p, parts, this.surfaces.version]);
     if (drawn === this.drawn) return;
     this.drawn = '';
     const background = parseColor(String(p.background ?? '#00000000'));
@@ -240,60 +287,46 @@ export class Scene3DContent implements LayerContent {
     frame.services.renderer.texture.initSource(source);
   }
 
-  private material(o: EvaluatedObject3D, frame: ContentFrame): THREE_NS.Material {
+  private material(o: EvaluatedObject3D): THREE_NS.Material {
     const T = host!.T;
     const p = o.props;
     const kind = String(p.material ?? 'standard');
     const color = new T.Color(String(p.color ?? '#00E5FF'));
     const opacity = num(p.opacity, 1);
-    const common = { transparent: opacity < 1, opacity, wireframe: p.wireframe === true };
-    const map = typeof p.map === 'string' ? frame.services.assets.texture(p.map) : null;
-    let mapTex: THREE_NS.Texture | null = null;
-    if (map) {
-      const res = map.source.resource as CanvasImageSource | undefined;
-      if (res) {
-        mapTex = new T.Texture(res as never);
-        mapTex.colorSpace = T.SRGBColorSpace;
-        mapTex.needsUpdate = true;
-      }
-    }
-    const withMap = <M extends THREE_NS.Material>(m: M): M => {
-      if (mapTex) m.addEventListener('dispose', () => mapTex.dispose());
-      return m;
+    const surface = this.surfaces.get(pictureOf(o));
+    const map = surface?.texture(o.kind in FRONT) ?? null;
+    const open = !!surface?.open;
+    const common = {
+      transparent: opacity < 1 || open,
+      opacity,
+      wireframe: p.wireframe === true,
+      // nothing at all is drawn where a picture is transparent, so that it does not hide what is behind it
+      alphaTest: open ? 0.004 : 0,
+      side: open || o.kind === 'plane' ? T.DoubleSide : T.FrontSide,
+      // with the side turned to the light too, or light gets in where an object stands on another one
+      shadowSide: T.DoubleSide,
     };
+    const lit = {
+      ...common,
+      color,
+      map,
+      // a picture that gives off light does so in its own colors
+      emissive: new T.Color(String(p.emissive ?? '#000000')),
+      emissiveMap: map,
+      emissiveIntensity: num(p.emissiveIntensity, 1),
+    };
+    const solid = { ...lit, metalness: num(p.metalness, 0.2), roughness: num(p.roughness, 0.35), flatShading: p.flatShading === true };
     switch (kind) {
       case 'basic':
-        return withMap(new T.MeshBasicMaterial({ ...common, color, map: mapTex }));
+        return new T.MeshBasicMaterial({ ...common, color, map });
       case 'normal':
         return new T.MeshNormalMaterial({ ...common, flatShading: p.flatShading === true });
       case 'toon':
-        return withMap(new T.MeshToonMaterial({ ...common, color, map: mapTex, emissive: new T.Color(String(p.emissive ?? '#000000')), emissiveIntensity: num(p.emissiveIntensity, 1) }));
+        return new T.MeshToonMaterial(lit);
       case 'physical':
-        return withMap(new T.MeshPhysicalMaterial({
-          ...common,
-          color,
-          map: mapTex,
-          metalness: num(p.metalness, 0.2),
-          roughness: num(p.roughness, 0.35),
-          transmission: num(p.transmission, 0),
-          thickness: 1,
-          clearcoat: 1,
-          clearcoatRoughness: 0.1,
-          emissive: new T.Color(String(p.emissive ?? '#000000')),
-          emissiveIntensity: num(p.emissiveIntensity, 1),
-          flatShading: p.flatShading === true,
-        }));
+        return new T.MeshPhysicalMaterial({ ...solid, transmission: num(p.transmission, 0), thickness: 1, clearcoat: 1, clearcoatRoughness: 0.1 });
       default:
-        return withMap(new T.MeshStandardMaterial({
-          ...common,
-          color,
-          map: mapTex,
-          metalness: num(p.metalness, 0.2),
-          roughness: num(p.roughness, 0.35),
-          emissive: new T.Color(String(p.emissive ?? '#000000')),
-          emissiveIntensity: num(p.emissiveIntensity, 1),
-          flatShading: p.flatShading === true,
-        }));
+        return new T.MeshStandardMaterial(solid);
     }
   }
 
@@ -404,13 +437,21 @@ export class Scene3DContent implements LayerContent {
     if (face) frame.services.diagnose(`layer:${frame.layer.id}:${o.id}`, face.error ?? null);
     const geoKey = JSON.stringify([o.kind, p.size, p.bevel, p.radius, p.segments, p.radiusTop, p.radiusBottom, p.height, p.tube, p.p, p.q, p.detail, p.length, p.text, p.depth, p.align, p.font, face?.version]);
     if (geoKey !== e.geoKey) {
-      mesh.geometry = this.geometries.take(geoKey, () => this.geometry(o, face?.font ?? null) ?? new T.BoxGeometry(1, 1, 1));
+      mesh.geometry = this.geometries.take(geoKey, () => {
+        const g = this.geometry(o, face?.font ?? null) ?? new T.BoxGeometry(1, 1, 1);
+        layPicture(o.kind, g);
+        return g;
+      });
       this.geometries.release(e.geoKey);
       e.geoKey = geoKey;
     }
-    const matKey = JSON.stringify([p.material, p.color, p.metalness, p.roughness, p.emissive, p.emissiveIntensity, p.opacity, p.transmission, p.wireframe, p.flatShading, p.map, frame.services.assets.epoch]);
+    const id = pictureOf(o);
+    const surface = this.surfaces.get(id);
+    const problem = o.visible ? this.surfaces.problem(id, frame) : null;
+    frame.services.diagnose(`layer:${frame.layer.id}:${o.id}:map`, problem && `The texture of ${o.name} cannot be shown: ${problem}`);
+    const matKey = JSON.stringify([p.material, p.color, p.metalness, p.roughness, p.emissive, p.emissiveIntensity, p.opacity, p.transmission, p.wireframe, p.flatShading, surface && [id, surface.open, o.kind in FRONT], o.kind === 'plane']);
     if (matKey !== e.matKey) {
-      mesh.material = this.materials.take(matKey, () => this.material(o, frame));
+      mesh.material = this.materials.take(matKey, () => this.material(o));
       this.materials.release(e.matKey);
       e.matKey = matKey;
     }
@@ -422,14 +463,11 @@ export class Scene3DContent implements LayerContent {
     const T = host!.T;
     switch (o.kind) {
       case 'pointLight':
-        return new T.PointLight(0xffffff, 3);
-      case 'directionalLight': {
-        const d = new T.DirectionalLight(0xffffff, 3);
-        d.shadow.mapSize.set(1024, 1024);
-        return d;
-      }
+        return withShadows(new T.PointLight(0xffffff, 3));
+      case 'directionalLight':
+        return withShadows(new T.DirectionalLight(0xffffff, 3));
       case 'spotLight':
-        return new T.SpotLight(0xffffff, 3);
+        return withShadows(new T.SpotLight(0xffffff, 3));
       case 'group':
         return new T.Group();
       case 'model':
@@ -444,6 +482,7 @@ export class Scene3DContent implements LayerContent {
   /** Make everything again: pictures on the objects may be gone. */
   private forget(): void {
     for (const [id, e] of this.entries) this.remove(id, e);
+    this.surfaces.forget();
     this.dropPresetLights();
     this.preset = '';
     this.drawn = '';
@@ -532,7 +571,7 @@ export class Scene3DContent implements LayerContent {
   }
 
   private syncModel(e: Entry, o: EvaluatedObject3D, t: number, frame: ContentFrame) {
-    const assetId = (typeof o.props.asset === 'string' && o.props.asset) || o.assetId;
+    const assetId = typeof o.props.asset === 'string' ? o.props.asset : '';
     if (!assetId) return;
     if (e.modelAsset !== assetId) {
       e.modelAsset = assetId;
@@ -632,6 +671,7 @@ export class Scene3DContent implements LayerContent {
 
   destroy(): void {
     for (const [id, e] of this.entries) this.remove(id, e);
+    this.surfaces.destroy();
     this.dropPresetLights();
     this.texture?.destroy(true);
     this.view.destroy();

@@ -36,6 +36,23 @@ describe('@param annotations', () => {
     expect(menu(' default=7').default).toBe('Soft');
   });
 
+  it('are pictures of the project', () => {
+    expect(parseShaderParams('uniform sampler2D uPicture; // @param label="Photo" group="Look"\nuniform sampler2D uOther;')).toEqual([
+      { key: 'uPicture', uniform: 'uPicture', glslType: 'sampler2D', type: 'asset', label: 'Photo', group: 'Look', default: '', assetKinds: ['image', 'video', 'composition'] },
+    ]);
+  });
+
+  it('are the channels that Shadertoy code uses. In an effect the first one is the layer', () => {
+    const code = `// iChannel3 is not used
+      void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, p) + texture(iChannel1, p / iChannelResolution[ 2 ].xy); }`;
+    const channels = (...rest: Array<'effect' | 'layer'>) => parseShaderParams(code, ...rest).map((x) => [x.key, x.label]);
+    expect(channels('layer')).toEqual([['iChannel0', 'Channel 0'], ['iChannel1', 'Channel 1'], ['iChannel2', 'Channel 2']]);
+    expect(channels()).toEqual([['iChannel1', 'Channel 1'], ['iChannel2', 'Channel 2']]);
+    expect(parseShaderParams('vec4 effect(vec2 uv) { return vec4(iChannel1); }')).toEqual([]);
+    // one with a name of its own
+    expect(parseShaderParams(`uniform sampler2D iChannel1; // @param label="Noise"\n${code}`).map((x) => x.label)).toEqual(['Noise', 'Channel 2']);
+  });
+
   it('leave alone what the studio sets, and repeated names', () => {
     expect(parseShaderParams('uniform float uTime; // @param\nuniform float uA; // @param default=1\nuniform float uA; // @param default=2')).toMatchObject([{ key: 'uA', default: 1 }]);
   });

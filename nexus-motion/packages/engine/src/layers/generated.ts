@@ -4,27 +4,18 @@ import { findComposition, type Composition, type PropValue, type Vec2 } from '@n
 import { createLayerShader } from '../effects/custom';
 import { affordable, targetOfSize } from '../gl/target';
 import { particleParams, simulateParticles, type ParticleState } from '../particles/simulate';
+import { CompPicture, Pictures, type NestedCompFactory } from './pictures';
 import type { ContentFrame, LayerContent, Rect } from './types';
 
 const vec = (v: PropValue | undefined, d: Vec2): Vec2 => (Array.isArray(v) && typeof v[0] === 'number' ? [Number(v[0]), Number(v[1])] : d);
 
-/** Minimal surface of CompRenderer needed by precomp layers (avoids an import cycle). */
-export interface NestedComp {
-  readonly stage: Container;
-  update(frame: { project: ContentFrame['project']; time: number; rootTime?: number; viewScale: number; playing: boolean; motionBlur: boolean; transparent: boolean; expressions?: ContentFrame['expressions'] }): void;
-  destroy(): void;
-}
-export type NestedCompFactory = (compId: string, depth: number) => NestedComp;
-
 export class PrecompContent implements LayerContent {
   readonly view = new Sprite(Texture.EMPTY);
-  private rt: RenderTexture | null = null;
-  private nested: NestedComp | null = null;
-  private compId: string | null = null;
+  private readonly picture: CompPicture;
   private size: Vec2 = [1920, 1080];
-  private res = 1;
 
-  constructor(private readonly factory: NestedCompFactory) {
+  constructor(factory: NestedCompFactory) {
+    this.picture = new CompPicture(factory);
     this.view.anchor.set(0.5);
   }
 
@@ -41,25 +32,19 @@ export class PrecompContent implements LayerContent {
 
   update(frame: ContentFrame): void {
     const comp = this.shown(frame);
-    if (!comp || frame.depth > 12) {
-      this.view.visible = false;
-      return;
+    const around = !!comp && frame.within.includes(comp.id);
+    frame.services.diagnose(`layer:${frame.layer.id}:nesting`, around ? `It cannot be shown here: the composition "${comp.name}" would be inside of itself` : null);
+    let texture: Texture | null = null;
+    if (comp) {
+      const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
+      const resolution = affordable(Math.round(res * 20) / 20, comp.width, comp.height);
+      // where its time is bent, it stands still at its ends
+      const time = frame.layer.timeRemap?.enabled ? Math.max(0, Math.min(comp.duration - 1 / comp.fps, frame.sourceTime)) : frame.sourceTime;
+      texture = this.picture.draw(comp, time, resolution, true, frame);
+      this.view.scale.set(1 / resolution);
     }
-    this.view.visible = true;
-    if (comp.id !== this.compId) {
-      this.nested?.destroy();
-      this.nested = this.factory(comp.id, frame.depth + 1);
-      this.compId = comp.id;
-    }
-    const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
-    this.res = affordable(Math.round(res * 20) / 20, comp.width, comp.height);
-    this.rt = targetOfSize(this.rt, comp.width * this.res, comp.height * this.res);
-    // where its time is bent, it stands still at its ends
-    const time = frame.layer.timeRemap?.enabled ? Math.max(0, Math.min(comp.duration - 1 / comp.fps, frame.sourceTime)) : frame.sourceTime;
-    this.nested!.update({ project: frame.project, time, rootTime: frame.rootTime, viewScale: this.res, playing: frame.playing, motionBlur: frame.motionBlur, transparent: true, expressions: frame.expressions });
-    frame.services.renderer.render({ container: this.nested!.stage, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
-    if (this.view.texture !== this.rt) this.view.texture = this.rt;
-    this.view.scale.set(1 / this.res);
+    this.view.visible = !!texture;
+    this.view.texture = texture ?? Texture.EMPTY;
   }
 
   bounds(): Rect {
@@ -67,9 +52,8 @@ export class PrecompContent implements LayerContent {
   }
 
   destroy(): void {
-    this.nested?.destroy();
+    this.picture.destroy();
     this.view.destroy();
-    this.rt?.destroy(true);
   }
 }
 
@@ -81,8 +65,10 @@ export class ShaderContent implements LayerContent {
   private shader: ReturnType<typeof createLayerShader> | null = null;
   private code = '';
   private size: Vec2 = [1920, 1080];
+  private readonly pictures: Pictures;
 
-  constructor() {
+  constructor(factory: NestedCompFactory) {
+    this.pictures = new Pictures(factory);
     this.view.anchor.set(0.5);
     this.holder.addChild(this.quad);
   }
@@ -108,7 +94,8 @@ export class ShaderContent implements LayerContent {
     this.quad.height = h;
     this.holder.filterArea = new Rectangle(0, 0, w, h);
     const dur = Math.max(1e-6, frame.layer.outPoint - frame.layer.inPoint);
-    this.shader.update(frame.props, { time: frame.compTime, fps: frame.comp.fps, pixelScale: res, width: this.size[0], height: this.size[1], textureFor: (id) => frame.services.assets.textureSource(id) }, frame.sourceTime, (frame.compTime - frame.layer.inPoint) / dur);
+    this.shader.update(frame.props, { time: frame.compTime, fps: frame.comp.fps, pixelScale: res, width: this.size[0], height: this.size[1], picture: (id) => this.pictures.source(id, frame.sourceTime, frame) }, frame.sourceTime, (frame.compTime - frame.layer.inPoint) / dur);
+    this.pictures.sweep();
     frame.services.renderer.render({ container: this.holder, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
     if (this.view.texture !== this.rt) this.view.texture = this.rt;
     this.view.scale.set(this.size[0] / w, this.size[1] / h);
@@ -119,6 +106,7 @@ export class ShaderContent implements LayerContent {
   }
 
   destroy(): void {
+    this.pictures.destroy();
     this.view.destroy();
     this.holder.destroy({ children: true });
     this.rt?.destroy(true);

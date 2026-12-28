@@ -29,6 +29,7 @@ import { scripts } from '../services/scripts';
 import { propMenu } from '../timeline/menus';
 import { openMenu } from './Menu';
 import { ColorField, NumberField, Select, TextField, Toggle, VectorField, type EditPhase } from './fields';
+import { SourceField } from './SourceField';
 
 const OTHER_FONT = '\u0000other';
 
@@ -79,10 +80,8 @@ export function ValueEditor({ d, value, onEdit, layer, path }: { d: PropertyDesc
       };
       return <Select value={String(value)} options={options} onChange={choose} />;
     }
-    case 'asset': {
-      const assets = project.assets.filter((a) => !d.assetKinds || d.assetKinds.includes(a.kind));
-      return <Select value={String(value ?? '')} options={[{ value: '', label: '— none —' }, ...assets.map((a) => ({ value: a.id, label: a.name }))]} onChange={(v) => onEdit(v, 'set')} />;
-    }
+    case 'asset':
+      return <SourceField value={String(value ?? '')} kinds={d.assetKinds} onChange={(v) => onEdit(v, 'set')} />;
     case 'layer': {
       const comp = editor.comp();
       const layers = comp?.layers.filter((l) => l.id !== layer?.id) ?? [];

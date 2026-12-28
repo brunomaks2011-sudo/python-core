@@ -43,6 +43,7 @@ import { openMenu, SEP, type MenuItem } from '../components/Menu';
 import { LAYER_ICONS, OBJECT_ICONS } from '../components/icons';
 import { ColorField, NumberField, Section, Select, TextField, Toggle } from '../components/fields';
 import { PropRow } from '../components/PropEditor';
+import { SourceField } from '../components/SourceField';
 import { ControlsSection } from './ControlsSection';
 
 export function InspectorPanel() {
@@ -282,25 +283,24 @@ function TimingEditor({ comp, layer, ids }: { comp: Composition; layer: Layer; i
 function SourceEditor({ layer, comp }: { layer: Layer; comp: Composition }) {
   const project = useDoc((s) => s.project);
   if (layer.type === 'precomp') {
-    const options = project.compositions.filter((c) => c.id !== comp.id).map((c) => ({ value: c.id, label: c.name }));
     return (
       <div className="form-grid">
         <label>Composition</label>
-        <Select value={layer.source?.compositionId ?? ''} options={[{ value: '', label: '— none —' }, ...options]} onChange={(v) => A.setLayerSource(layer.id, { compositionId: v || null })} />
-        <span />
-        <button className="btn small" disabled={!layer.source?.compositionId} onClick={() => layer.source?.compositionId && editor.openComp(layer.source.compositionId, { trail: true })}>
-          Open composition
-        </button>
+        <SourceField value={layer.source?.compositionId ?? ''} kinds={['composition']} onChange={(v) => A.setLayerSource(layer.id, { compositionId: v || null })} />
       </div>
     );
   }
   const kind = layer.type === 'image' ? 'image' : layer.type === 'video' ? 'video' : 'audio';
-  const assets = project.assets.filter((a) => a.kind === kind || (kind === 'audio' && a.kind === 'video' && a.hasAudio));
   const current = project.assets.find((a) => a.id === layer.source?.assetId);
   return (
     <div className="form-grid">
       <label>Asset</label>
-      <Select value={layer.source?.assetId ?? ''} options={[{ value: '', label: '— missing —' }, ...assets.map((a) => ({ value: a.id, label: a.name }))]} onChange={(v) => A.setLayerSource(layer.id, { assetId: v || null })} />
+      <SourceField
+        value={layer.source?.assetId ?? ''}
+        kinds={kind === 'audio' ? ['audio', 'video'] : [kind]}
+        fits={(a) => a.kind === kind || !!a.hasAudio}
+        onChange={(v) => A.setLayerSource(layer.id, { assetId: v || null })}
+      />
       {current ? (
         <>
           <span />
@@ -558,16 +558,6 @@ function ObjectsSection({ layer }: { layer: Layer }) {
                 <div className="form-grid" style={{ padding: '4px 10px' }}>
                   <label>Name</label>
                   <TextField value={o.name} onCommit={(v) => A.updateObject3D(layer.id, o.id, { name: v })} />
-                  {o.kind === 'model' ? (
-                    <>
-                      <label>Model</label>
-                      <Select
-                        value={o.assetId ?? ''}
-                        options={[{ value: '', label: '— none —' }, ...project.assets.filter((a) => a.kind === 'model').map((a) => ({ value: a.id, label: a.name }))]}
-                        onChange={(v) => A.updateObject3D(layer.id, o.id, { assetId: v || null })}
-                      />
-                    </>
-                  ) : null}
                   <label>Parent</label>
                   <Select
                     value={o.parentId ?? ''}

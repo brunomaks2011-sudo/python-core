@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAsset, createComposition, createEffect, createLayer, createObject3D, createProject, createScript, folderPaths, isInFolder, layersUsing, moveToFolder, parseProject, removeFolder, serializeProject, usedAssetIds, type Project } from '../src';
+import { compositionsAround, createAsset, createComposition, createEffect, createLayer, createObject3D, createProject, createScript, folderPaths, isInFolder, letGo, moveToFolder, parseProject, removeFolder, serializeProject, usedAssetIds, usesOf, wouldCreateCycle, type Project } from '../src';
 
 function project(): Project {
   const p = createProject({ name: 'Items' });
@@ -75,7 +75,7 @@ describe('what uses a file', () => {
     expect([...usedAssetIds(p)].sort()).toEqual(['clip', 'font', 'logo', 'map']);
   });
 
-  it('counts the layers that show it', () => {
+  it('counts the layers that show it, and those that use it for a part of them', () => {
     const p = project();
     const c = p.compositions[0];
     const other = { ...createComposition({ name: 'Other' }), id: 'other' };
@@ -85,11 +85,42 @@ describe('what uses a file', () => {
     const nested = createLayer('precomp', c);
     nested.source = { compositionId: 'other' };
     const scene = createLayer('scene3d', c);
-    scene.objects = [createObject3D('model')];
-    scene.objects[0].assetId = 'clip';
+    scene.objects = [createObject3D('model', { asset: 'clip' })];
     c.layers = [image, nested, scene];
-    expect(layersUsing(p, ['logo'])).toBe(1);
-    expect(layersUsing(p, ['other', 'clip'])).toBe(2);
-    expect(layersUsing(p, ['spare'])).toBe(0);
+    expect(usesOf(p, ['logo'])).toEqual({ whole: 1, part: 0 });
+    expect(usesOf(p, ['other', 'clip'])).toEqual({ whole: 1, part: 1 });
+    expect(usesOf(p, ['spare'])).toEqual({ whole: 0, part: 0 });
+  });
+
+  it('knows which compositions a composition is in, in any way', () => {
+    const p = project();
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id) => ({ ...createComposition({ name: id }), id }));
+    p.compositions = [a, b, c, d];
+    // a is nested in b, b is on an object in c, and c distorts something in d
+    b.layers.push({ ...createLayer('precomp', b), source: { compositionId: 'a' } });
+    c.layers.push({ ...createLayer('scene3d', c), objects: [createObject3D('plane', { map: 'b' })] });
+    d.layers.push({ ...createLayer('text', d), effects: [{ ...createEffect('displacementMap'), params: { map: { value: 'c' } } }] });
+    const around = (id: string) => [...compositionsAround(p, id)].sort().join('');
+    expect([around('a'), around('b'), around('c'), around('d')]).toEqual(['abcd', 'bcd', 'cd', 'd']);
+    expect([wouldCreateCycle(p, 'a', 'd'), wouldCreateCycle(p, 'a', 'a'), wouldCreateCycle(p, 'd', 'a')]).toEqual([true, true, false]);
+  });
+
+  it('lets a layer do without what it used for a part', () => {
+    const p = project();
+    const c = p.compositions[0];
+    const scene = createLayer('scene3d', c);
+    scene.objects = [createObject3D('box', { map: 'map' }), createObject3D('model', { asset: 'clip' })];
+    scene.objects[0].props.map.keyframes = [{ id: 'a', time: 0, value: 'logo' }, { id: 'b', time: 1, value: 'clip' }];
+    scene.effects = [createEffect('displacementMap')];
+    scene.effects[0].params.map.value = 'logo';
+    const text = createLayer('text', c);
+    text.props.font.value = 'font';
+    c.layers = [scene, text];
+    expect(usesOf(p, ['map', 'font'])).toEqual({ whole: 0, part: 2 });
+    for (const l of c.layers) letGo(l, new Set(['map', 'clip', 'font']));
+    expect(scene.objects.map((o) => [o.props.map?.value, o.props.asset?.value])).toEqual([['', undefined], [undefined, '']]);
+    expect(scene.objects[0].props.map.keyframes!.map((k) => k.value)).toEqual(['logo', '']);
+    expect(scene.effects[0].params.map.value).toBe('logo');
+    expect(text.props.font.value).toBe('Inter');
   });
 });

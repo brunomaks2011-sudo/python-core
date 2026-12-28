@@ -10,6 +10,7 @@
  * worker and in unit tests.
  */
 import {
+  adaptToTexture,
   BLEND_MODES,
   boxAround,
   canParent,
@@ -58,6 +59,7 @@ import {
   TRANSFORM_PROPS,
   translatePath,
   uid,
+  wouldCreateCycle,
   effectRegistry,
   type AnimProp,
   type Asset,
@@ -78,6 +80,7 @@ import {
   type PropValue,
   type ScriptControl,
   type Sound,
+  type SourceKind,
   type Surroundings,
   type PropertyDescriptor,
   type ValueType,
@@ -189,8 +192,15 @@ const isHandle = (v: unknown): v is LayerHandle => v instanceof LayerHandle;
 /** A layer with separate X and Y has no position of its own: what is asked of it goes to both. */
 export const isApart = (h: LayerHandle, prop: string): boolean => prop === 'position' && !!h.layer.separatePosition;
 
-/** A shader's code comes before the properties it declares, in whatever order they are written. */
-const codeFirst = (props: Record<string, unknown>) => Object.entries(props).sort(([a], [b]) => Number(b === 'code') - Number(a === 'code'));
+/** One property before the others, in whatever order they are written. */
+const startingWith = (key: string, props: Record<string, unknown>) => Object.entries(props).sort(([a], [b]) => Number(b === key) - Number(a === key));
+/** The code of a shader says which properties there are. */
+const codeFirst = (params: Record<string, unknown>) => startingWith('code', params);
+/** Objects adapt to their texture, unless they are given a color and a size. */
+const textureFirst = (props: Record<string, unknown>) => startingWith('map', props);
+
+/** What a script calls a file, a composition or a font: a name, an id, or what scene.asset() and scene.compositions() tell about it. */
+const nameOf = (v: unknown): unknown => (v && typeof v === 'object' && 'id' in v ? v.id : v);
 
 /** [time, value, easing?] */
 type KeyFrame = [number, unknown, unknown?];
@@ -437,16 +447,13 @@ export class ObjectHandle {
     return this.object.id;
   }
   set(props: Record<string, unknown>): this {
-    for (const [k, v] of Object.entries(props)) {
+    const before = String(this.object.props.map?.value ?? '');
+    for (const [k, v] of textureFirst(props)) {
       if (k === 'name') this.object.name = String(v);
       else if (k === 'visible') this.object.visible = !!v;
       else if (k === 'parent') this.object.parentId = v === null ? null : this.parentFrom(v).id;
-      else if (k === 'asset') {
-        const { id } = this.b.resolveAsset(v, ['model', 'image']);
-        if (this.object.props.asset) this.object.props.asset = { value: id };
-        else this.object.assetId = id;
-      }
       else this.b.setStatic(this.owner, this.b.objectTarget(this, k), v);
+      if (k === 'map') adaptToTexture(this.b.ctx.project, this.object, before);
     }
     return this;
   }
@@ -809,14 +816,20 @@ export class SceneBuilder {
         return hasOwnTime(layer) ? { path: 'timeRemap', type: 'number' } : null;
     }
     if (key.startsWith('transform.') || key.startsWith('props.')) {
-      return { path: key, type: getPropType(layer, key), options: layerPropDescriptors(layer).find((p) => `props.${p.key}` === key)?.options };
+      return this.described(key, layerPropDescriptors(layer).find((p) => `props.${p.key}` === key), getPropType(layer, key));
     }
     if (TRANSFORM_KEYS.has(key)) {
       if (key === 'position' && sep) return { path: 'transform.position', type: 'vec2' };
       return { path: `transform.${key}`, type: TRANSFORM_PROPS.find((p) => p.key === key)!.type };
     }
     const d = layerPropDescriptors(layer).find((p) => p.key === key);
-    return d ? { path: `props.${key}`, type: d.type, options: d.options } : null;
+    return d ? this.described(`props.${key}`, d) : null;
+  }
+
+  /** The target for a property as it is described. Files, compositions and fonts can be given by name. */
+  private described(path: string, d: PropertyDescriptor | undefined, type: ValueType = d?.type ?? 'number'): Target {
+    const map = type === 'asset' ? (v: unknown) => this.pictureId(v, d?.assetKinds ?? ['image']) : type === 'font' ? (v: unknown) => this.fontId(v) : undefined;
+    return { path, type, options: d?.options, ...(map && { map }) };
   }
 
   private vecSize(layer: Layer): boolean {
@@ -827,14 +840,14 @@ export class SceneBuilder {
     const d = getEffectDescriptor(e.effect.type);
     const pd = d?.params.find((p) => p.key === param) ?? (d?.dynamicParams?.(e.effect) ?? []).find((p) => p.key === param);
     if (!pd && !(param in e.effect.params)) throw new ScriptError(`Effect "${e.effect.type}" has no parameter "${param}". ${instead(param, (d?.params ?? []).map((p) => p.key), 'Parameters:')}`);
-    return { path: `effects.${e.effect.id}.${param}`, type: pd?.type ?? 'number', options: pd?.options };
+    return this.described(`effects.${e.effect.id}.${param}`, pd);
   }
 
   objectTarget(o: ObjectHandle, prop: string): Target {
     const props = object3DDescriptors(o.object.kind);
     const pd = props.find((p) => p.key === prop);
     if (!pd) throw new ScriptError(`3D ${o.object.kind} has no property "${prop}". ${instead(prop, props.map((p) => p.key), 'Properties:', ['parent', 'name', 'visible'])}`);
-    return { path: `objects.${o.object.id}.${prop}`, type: pd.type, options: pd.options };
+    return this.described(`objects.${o.object.id}.${prop}`, pd);
   }
 
   /** @internal */
@@ -1116,7 +1129,7 @@ export class SceneBuilder {
         layer.notes = String(v);
         break;
       case 'asset': {
-        const kinds = layer.type === 'audio' ? ['audio', 'video'] : layer.type === 'video' ? ['video'] : layer.type === 'image' ? ['image'] : ['image', 'video', 'audio', 'model'];
+        const kinds: SourceKind[] = layer.type === 'audio' ? ['audio', 'video'] : layer.type === 'video' ? ['video'] : layer.type === 'image' ? ['image'] : ['image', 'video', 'audio', 'model'];
         const a = this.resolveAsset(v, kinds);
         layer.source = { ...(layer.source ?? {}), assetId: a.id };
         // footage stops where the media ends unless the script set the timing itself
@@ -1129,10 +1142,7 @@ export class SceneBuilder {
           this.warn(`"${k}" only applies to precomp layers`);
           break;
         }
-        const c = this.ctx.project.compositions.find((x) => x.id === v || x.name === v);
-        if (!c) throw new ScriptError(`Composition ${describe(v)} not found. ${instead(String(v), this.ctx.project.compositions.map((x) => x.name), 'Compositions:')}`);
-        if (c.id === this.comp.id) throw new ScriptError('A composition cannot contain itself');
-        layer.source = { compositionId: c.id };
+        layer.source = { compositionId: this.resolveComposition(v).id };
         break;
       }
       case 'matte': {
@@ -1216,12 +1226,54 @@ export class SceneBuilder {
     throw new ScriptError(`${what}: ${describe(v)} is not a layer of this composition`);
   }
 
-  resolveAsset(v: unknown, kinds: string[]) {
-    const assets = this.ctx.project.assets;
-    const a = assets.find((x) => x.id === v || x.name === v) ?? assets.find((x) => typeof v === 'string' && x.name.replace(/\.[^.]+$/, '') === v);
+  /** A file of the project, preferably of one of these kinds. Its name may be without the ending. */
+  private findAsset(v: unknown, kinds: readonly SourceKind[]): Asset | undefined {
+    const { assets } = this.ctx.project;
+    const name = nameOf(v);
+    const wanted = assets.filter((x) => kinds.includes(x.kind));
+    for (const list of [wanted, assets]) {
+      const found = list.find((x) => x.id === name || x.name === name) ?? list.find((x) => x.name.replace(/\.[^.]+$/, '') === name);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  resolveAsset(v: unknown, kinds: readonly SourceKind[]): Asset {
+    const { assets } = this.ctx.project;
+    const a = this.findAsset(v, kinds);
     if (!a) throw new ScriptError(`Asset ${describe(v)} not found. Import it in the Project panel first. ${instead(String(v), assets.map((x) => x.name), 'Assets:')}`);
     if (!kinds.includes(a.kind)) throw new ScriptError(`Asset "${a.name}" is ${a.kind}; expected ${kinds.join(' or ')}`);
     return a;
+  }
+
+  /** A composition that can be shown in this one. */
+  private resolveComposition(v: unknown): Composition {
+    const { project } = this.ctx;
+    const name = nameOf(v);
+    const c = project.compositions.find((x) => x.id === name || x.name === name);
+    if (!c) throw new ScriptError(`Composition ${describe(v)} not found. ${instead(String(v), project.compositions.map((x) => x.name), 'Compositions:')}`);
+    if (c.id === this.comp.id) throw new ScriptError('A composition cannot contain itself');
+    if (wouldCreateCycle(project, this.comp.id, c.id)) throw new ScriptError(`"${c.name}" cannot be in "${this.comp.name}", because "${this.comp.name}" is in "${c.name}"`);
+    return c;
+  }
+
+  /** What a texture or a map shows: a file or a composition. Nothing with null. */
+  private pictureId(v: unknown, kinds: readonly SourceKind[]): string {
+    if (v === null || v === undefined || v === '' || v === false) return '';
+    const name = nameOf(v);
+    const a = this.findAsset(v, kinds);
+    if (a && kinds.includes(a.kind)) return a.id;
+    const nested = kinds.includes('composition') ? this.ctx.project.compositions : [];
+    if (nested.some((c) => c.id === name || c.name === name)) return this.resolveComposition(v).id;
+    if (a || !nested.length) return this.resolveAsset(v, kinds).id;
+    const names = [...this.ctx.project.assets.filter((x) => kinds.includes(x.kind)), ...nested.filter((c) => c.id !== this.comp.id)].map((x) => x.name);
+    throw new ScriptError(`There is no file or composition ${describe(v)}. Import files in the Project panel first. ${instead(String(name), names, 'There are:')}`);
+  }
+
+  /** An imported font by the name of its file. Every other name is that of a family. */
+  private fontId(v: unknown): unknown {
+    const a = this.findAsset(v, ['font']);
+    return a?.kind === 'font' ? a.id : v;
   }
 
   /** audio(): the sound of a layer in seconds of the composition, or of a file. */
@@ -1296,7 +1348,7 @@ export class SceneBuilder {
     const obj = createObject3D(kind as Object3DKind);
     h.layer.objects = [...(h.layer.objects ?? []), obj];
     const oh = Object.seal(new ObjectHandle(this, h, obj));
-    for (const [k, v] of Object.entries(props ?? {})) {
+    for (const [k, v] of textureFirst(props ?? {})) {
       try {
         oh.set({ [k]: v });
       } catch (e) {

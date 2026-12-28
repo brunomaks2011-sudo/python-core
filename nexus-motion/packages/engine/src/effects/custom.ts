@@ -4,9 +4,10 @@
  * animatable properties; the code is validated before it reaches the renderer so a
  * typo never breaks the composition.
  */
-import { detectShaderStyle, parseShaderParams, type PropValue, type ShaderParam } from '@nexus/core';
+import { Texture } from 'pixi.js';
+import { detectShaderStyle, parseShaderParams, type PropValue, type ShaderParam, type ShaderPurpose } from '@nexus/core';
 import { countLines, rewriteBoolUniforms, ShaderFilter, validateFragment, type GlslDiagnostic, type UniformSpec } from '../gl/filters';
-import { FILTER_HEADER, NOISE_GLSL } from '../gl/glsl';
+import { FILTER_HEADER, NOISE_GLSL, PICTURE_GLSL } from '../gl/glsl';
 import type { EffectFrame, EffectImpl, EffectInstance } from './builtin';
 
 const BUILTIN_UNIFORMS = /* glsl */ `uniform float uTime;
@@ -16,40 +17,103 @@ uniform float uPixelScale;
 uniform float iTime;
 uniform vec3 iResolution;
 uniform int iFrame;
+uniform float iFrameRate;
 uniform vec4 iMouse;
 `;
 
-const RESERVED_DECL = /^[ \t]*uniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+(uTexture|uTime|uResolution|uProgress|uPixelScale|uInputSize|uOutputFrame|uOutputTexture|uInputClamp|uInputPixel|iTime|iResolution|iFrame|iMouse)\s*;[^\n]*$/gm;
+const RESERVED_DECL = /^[ \t]*uniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+(uTexture|uTime|uResolution|uProgress|uPixelScale|uInputSize|uOutputFrame|uOutputTexture|uInputClamp|uInputPixel|iTime|iTimeDelta|iResolution|iFrame|iFrameRate|iMouse|iDate)\s*;[^\n]*$/gm;
+const SAMPLER_DECL = /^[ \t]*uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler2D\s+\w+\s*;[^\n]*$/gm;
 const IO_DECL = /^[ \t]*(in\s+vec2\s+vTextureCoord|out\s+vec4\s+finalColor|precision\s+\w+\s+float)\s*;[^\n]*$/gm;
 
 export interface CompiledShader {
   fragment: string;
   params: ShaderParam[];
+  /** Uniforms that are pictures. */
+  pictures: string[];
   diagnostics: GlslDiagnostic[];
   spec: UniformSpec;
 }
 
+/** Goes with every picture: its own size, whatever the size of the texture. */
+const sizeOf = (uniform: string) => `${uniform}_nxSize`;
+
+/**
+ * What Shadertoy code finds there. Its pictures have their first line at the bottom, repeat,
+ * and are read through their number, so that code can hand them to its functions as well. In
+ * an effect channel 0 is the layer. Shaders that fill a layer read and give colors that are
+ * not multiplied with their alpha.
+ */
+function shadertoyPrelude(pictures: ShaderParam[], purpose: ShaderPurpose): string {
+  const channel = (n: number) => `iChannel${n}`;
+  const others = pictures.map((p) => p.uniform).filter((u) => !/^iChannel[0-3]$/.test(u));
+  const number = (uniform: string) => (others.includes(uniform) ? 4 + others.indexOf(uniform) : Number(uniform.slice(-1)));
+  const each = (line: (uniform: string, n: number) => string) => pictures.map((p) => line(p.uniform, number(p.uniform))).join('\n');
+  const four = (item: (n: number) => string) => [0, 1, 2, 3].map(item).join(', ');
+  return /* glsl */ `
+${each((u) => `uniform sampler2D ${u};\nuniform vec2 ${sizeOf(u)};`)}
+vec4 nxRead(int n, vec2 uv, vec2 dx, vec2 dy) {
+  uv.y = 1.0 - uv.y;
+  ${purpose === 'effect' ? 'if (n == 0) return nxSampleLocal(uv);' : ''}
+  vec4 c = vec4(0.0);
+  ${each((u, n) => `if (n == ${n}) c = nxTileGrad(${u}, uv, dx, dy);`)}
+  ${purpose === 'effect' ? 'return c;' : 'return vec4(nxUnpremul(c), c.a);'}
+}
+vec2 nxSizeOf(int n) {
+  ${each((u, n) => `if (n == ${n}) return ${sizeOf(u)};`)}
+  return iResolution.xy;
+}
+vec4 nxTexture(int n, vec2 uv) { return nxRead(n, uv, dFdx(uv), dFdy(uv)); }
+vec4 nxTexture(int n, vec2 uv, float bias) { return nxRead(n, uv, dFdx(uv) * exp2(bias), dFdy(uv) * exp2(bias)); }
+vec4 nxTextureLod(int n, vec2 uv, float lod) {
+  vec2 d = exp2(lod) / nxSizeOf(n);
+  return nxRead(n, uv, vec2(d.x, 0.0), vec2(0.0, d.y));
+}
+vec4 nxTexelFetch(int n, ivec2 p, int lod) { return nxTextureLod(n, (vec2(p) + 0.5) / nxSizeOf(n), 0.0); }
+ivec2 nxTextureSize(int n, int lod) { return ivec2(nxSizeOf(n)); }
+#define iChannelResolution (vec3[4](${four((n) => `vec3(nxSizeOf(${n}), 1.0)`)}))
+#define iChannelTime (float[4](${four(() => 'iTime')}))
+#define iTimeDelta (1.0 / iFrameRate)
+#define iDate vec4(2025.0, 0.0, 1.0, iTime)
+${[0, 1, 2, 3].map((n) => `#define ${channel(n)} ${n}`).join('\n')}
+${others.map((u) => `#define ${u} ${number(u)}`).join('\n')}
+#define sampler2D int
+#define texture nxTexture
+#define texture2D nxTexture
+#define textureLod nxTextureLod
+#define texture2DLodEXT nxTextureLod
+#define textureGrad nxRead
+#define texelFetch nxTexelFetch
+#define textureSize nxTextureSize
+`;
+}
+
 const cache = new Map<string, CompiledShader>();
 
-export function compileUserShader(code: string, purpose: 'effect' | 'layer'): CompiledShader {
+export function compileUserShader(code: string, purpose: ShaderPurpose): CompiledShader {
   const key = `${purpose}\u0000${code}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const style = detectShaderStyle(code);
-  const params = parseShaderParams(code);
+  const params = parseShaderParams(code, purpose);
+  const pictures = params.filter((p) => p.glslType === 'sampler2D');
   let fragment: string;
   let lineOffset = 0;
   if (style === 'raw') {
     fragment = /precision\s+\w+\s+float/.test(code) ? rewriteBoolUniforms(code) : `precision highp float;\n${rewriteBoolUniforms(code)}`;
     lineOffset = fragment.length - rewriteBoolUniforms(code).length > 0 ? 1 : 0;
   } else {
-    const user = rewriteBoolUniforms(code.replace(RESERVED_DECL, '').replace(IO_DECL, ''));
-    const prelude = `${FILTER_HEADER}${NOISE_GLSL}${BUILTIN_UNIFORMS}
+    const own = code.replace(RESERVED_DECL, '').replace(IO_DECL, '');
+    const user = rewriteBoolUniforms(style === 'shadertoy' ? own.replace(SAMPLER_DECL, '') : own);
+    const prelude = `${FILTER_HEADER}${NOISE_GLSL}${PICTURE_GLSL}${BUILTIN_UNIFORMS}
 vec4 sampleTexture(vec2 uv) { return nxSampleLocal(uv); }
 // a distance in pixels of the layer as a step in uv
 vec2 nxPx(vec2 d) { return d / uResolution; }
-#define iChannel0 uTexture
-`;
+// where to read a picture so that it fills the layer without being stretched
+vec2 nxCover(sampler2D s, vec2 uv) {
+  vec2 k = uResolution / vec2(textureSize(s, 0));
+  return (uv - 0.5) * k / max(k.x, k.y) + 0.5;
+}
+${style === 'shadertoy' ? shadertoyPrelude(pictures, purpose) : ''}`;
     const run = style === 'effect' ? 'vec4 c = effect(nxLocal());' : 'vec4 c = vec4(0.0); mainImage(c, vec2(nxLocal().x, 1.0 - nxLocal().y) * iResolution.xy);';
     const main =
       purpose === 'effect'
@@ -70,17 +134,19 @@ vec2 nxPx(vec2 d) { return d / uResolution; }
     iTime: { type: 'f32', value: 0 },
     iResolution: { type: 'vec3<f32>', value: [1, 1, 1] },
     iFrame: { type: 'i32', value: 0 },
+    iFrameRate: { type: 'f32', value: 30 },
     iMouse: { type: 'vec4<f32>', value: [0, 0, 0, 0] },
   };
   for (const p of params) {
-    if (p.glslType === 'float') spec[p.uniform] = { type: 'f32', value: Number(p.default) || 0 };
+    if (p.glslType === 'sampler2D') spec[sizeOf(p.uniform)] = { type: 'vec2<f32>', value: [1, 1] };
+    else if (p.glslType === 'float') spec[p.uniform] = { type: 'f32', value: Number(p.default) || 0 };
     else if (p.glslType === 'int') spec[p.uniform] = { type: 'i32', value: Number(p.default) || 0 };
     else if (p.glslType === 'bool') spec[`${p.uniform}_nxb`] = { type: 'f32', value: p.default ? 1 : 0 };
     else if (p.glslType === 'vec2') spec[p.uniform] = { type: 'vec2<f32>', value: [0, 0] };
     else if (p.glslType === 'vec3') spec[p.uniform] = { type: 'vec3<f32>', value: [0, 0, 0] };
     else spec[p.uniform] = { type: 'vec4<f32>', value: [0, 0, 0, 1] };
   }
-  const result: CompiledShader = { fragment, params, diagnostics, spec };
+  const result: CompiledShader = { fragment, params, pictures: pictures.map((p) => p.uniform), diagnostics, spec };
   cache.set(key, result);
   if (cache.size > 200) cache.delete(cache.keys().next().value!);
   return result;
@@ -101,6 +167,12 @@ export interface UserShaderInstance extends EffectInstance {
   params: ShaderParam[];
 }
 
+/** The filter of a shader. What is there instead of one with errors is given as `otherwise`. */
+function shaderFilter({ fragment, spec, pictures, diagnostics }: CompiledShader, otherwise: string, name: string): ShaderFilter {
+  if (diagnostics.length) return new ShaderFilter(otherwise, {}, { name });
+  return new ShaderFilter(fragment, spec, { name, textures: Object.fromEntries(pictures.map((u) => [u, Texture.EMPTY.source])) });
+}
+
 /** Apply evaluated params + frame uniforms to a compiled user shader filter. */
 function bindUniforms(filter: ShaderFilter, compiled: CompiledShader, p: Record<string, PropValue>, f: EffectFrame, localTime: number, progress: number) {
   filter.set('uTime', localTime);
@@ -110,9 +182,14 @@ function bindUniforms(filter: ShaderFilter, compiled: CompiledShader, p: Record<
   filter.set('uResolution', [f.width, f.height]);
   filter.set('iResolution', [f.width, f.height, 1]);
   filter.set('iFrame', Math.floor(localTime * f.fps));
+  filter.set('iFrameRate', f.fps);
   for (const prm of compiled.params) {
     const v = p[prm.key] ?? prm.default;
-    if (prm.glslType === 'bool') filter.set(`${prm.uniform}_nxb`, v === true || v === 1);
+    if (prm.glslType === 'sampler2D') {
+      const picture = f.picture(String(v ?? ''));
+      filter.setTexture(prm.uniform, picture?.source ?? Texture.EMPTY.source);
+      filter.set(sizeOf(prm.uniform), picture?.size ?? [1, 1]);
+    } else if (prm.glslType === 'bool') filter.set(`${prm.uniform}_nxb`, v === true || v === 1);
     else if (prm.options) filter.set(prm.uniform, Math.max(0, prm.options.findIndex((o) => o.value === v)));
     else if (typeof v === 'string') filter.set(prm.uniform, v);
     else if (Array.isArray(v)) filter.set(prm.uniform, v as number[]);
@@ -123,7 +200,7 @@ function bindUniforms(filter: ShaderFilter, compiled: CompiledShader, p: Record<
 export function createCustomEffect(code: string): UserShaderInstance {
   const compiled = compileUserShader(code, 'effect');
   const ok = compiled.diagnostics.length === 0;
-  const filter = new ShaderFilter(ok ? compiled.fragment : PASSTHROUGH, ok ? compiled.spec : {}, { name: 'nexus-custom-effect', padding: 0 });
+  const filter = shaderFilter(compiled, PASSTHROUGH, 'nexus-custom-effect');
   return {
     filters: [filter],
     whole: true, // nobody knows where it looks
@@ -167,7 +244,7 @@ export function shaderEffect(spec: ShaderEffectSpec): EffectImpl {
 export function createLayerShader(code: string): { filter: ShaderFilter; compiled: CompiledShader; ok: boolean; update(p: Record<string, PropValue>, f: EffectFrame, localTime: number, progress: number): void } {
   const compiled = compileUserShader(code, 'layer');
   const ok = compiled.diagnostics.length === 0;
-  const filter = new ShaderFilter(ok ? compiled.fragment : ERROR_PATTERN, ok ? compiled.spec : {}, { name: 'nexus-shader-layer' });
+  const filter = shaderFilter(compiled, ERROR_PATTERN, 'nexus-shader-layer');
   return {
     filter,
     compiled,

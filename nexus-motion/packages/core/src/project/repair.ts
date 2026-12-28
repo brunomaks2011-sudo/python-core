@@ -165,8 +165,11 @@ function repairObjects(v: unknown): Object3D[] {
   for (const o of objects) {
     need(o, 'name', isText, OBJECT3D_LABELS[o.kind]);
     need(o, 'visible', isBool, true);
-    may(o, 'assetId', isId);
+    // this is where the file of a model used to be
+    const { assetId } = o as { assetId?: unknown };
+    delete (o as { assetId?: unknown }).assetId;
     o.props = repairProps(o.props, object3DDescriptors(o.kind));
+    if (o.kind === 'model' && isText(assetId) && !o.props.asset.value) o.props.asset.value = assetId;
   }
   endChains(objects);
   return objects;
@@ -291,7 +294,7 @@ function repairAssets(v: unknown): Asset[] {
     need(a, 'kind', oneOf('image', 'video', 'audio', 'model', 'font', 'other'), 'other');
     for (const k of ['bytes', 'width', 'height', 'duration', 'fps']) may(a, k, isNumber);
     for (const k of ['mime', 'origin']) may(a, k, isText);
-    may(a, 'hasAudio', isBool);
+    for (const k of ['hasAudio', 'transparent']) may(a, k, isBool);
     may(a, 'folder', isId);
     may(a, 'tags', (t) => Array.isArray(t) && t.every(isText));
     may(a, 'ai', (x) => x === null || (isObj(x) && isText(x.provider) && isText(x.model) && isText(x.prompt)));

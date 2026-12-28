@@ -98,7 +98,6 @@ function objectLit(o: Object3D, ind: string): string {
   const opts: string[] = [`id: ${JSON.stringify(o.id)}`, `name: ${JSON.stringify(o.name)}`];
   if (!o.visible) opts.push('visible: false');
   if (o.parentId) opts.push(`parent: ${JSON.stringify(o.parentId)}`);
-  if (o.assetId) opts.push(`assetId: ${JSON.stringify(o.assetId)}`);
   if (props) opts.push(`props: ${props}`);
   return `object3d(${JSON.stringify(o.kind)}, { ${opts.join(', ')} })`;
 }
@@ -248,12 +247,11 @@ export function marker(time: number, label = '', opts: { id?: string; color?: st
   return { id: opts.id ?? uid('mk'), time, label, color: opts.color, duration: opts.duration };
 }
 
-export function object3d(kind: Object3DKind, spec: { id?: string; name?: string; visible?: boolean; parent?: string; assetId?: string; props?: Record<string, unknown> } = {}): Object3D {
+export function object3d(kind: Object3DKind, spec: { id?: string; name?: string; visible?: boolean; parent?: string; props?: Record<string, unknown> } = {}): Object3D {
   const o = createObject3D(kind, {}, spec.name);
   if (spec.id) o.id = spec.id;
   if (spec.visible === false) o.visible = false;
   if (spec.parent) o.parentId = spec.parent;
-  if (spec.assetId) o.assetId = spec.assetId;
   applyProps(o.props, spec.props);
   return o;
 }

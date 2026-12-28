@@ -78,7 +78,7 @@ const moves = (v: Record<string, unknown>) => v.revealStyle !== undefined && v.r
 
 const TEXT_PROPS: PropertyDescriptor[] = [
   P.text('text', 'Text', 'NEXUS', { group: 'Text' }),
-  { key: 'font', label: 'Font', type: 'font', default: 'Inter', group: 'Text', description: 'Family name, or the id of an imported font asset.' },
+  { key: 'font', label: 'Font', type: 'font', default: 'Inter', group: 'Text', description: 'A bundled or installed family, or an imported font file.' },
   P.num('fontSize', 'Font Size', 96, { unit: 'px', min: 1, softMax: 400, group: 'Text' }),
   P.enum('fontWeight', 'Weight', '700', [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], { group: 'Text' }),
   P.enum('fontStyle', 'Style', 'normal', ['normal', 'italic'], { group: 'Text' }),
@@ -178,7 +178,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 const shaderDynamicProps = (layer: Layer): PropertyDescriptor[] => {
   const code = String(layer.props.code?.value ?? '');
-  return parseShaderParams(code).map((p) => ({ ...p, group: p.group ?? 'Uniforms' }));
+  return parseShaderParams(code, 'layer').map((p) => ({ ...p, group: p.group ?? 'Uniforms' }));
 };
 
 export const BUILTIN_LAYER_TYPES: LayerTypeDescriptor[] = [

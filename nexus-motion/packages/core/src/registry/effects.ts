@@ -217,7 +217,12 @@ export const BUILTIN_EFFECTS: EffectDescriptor[] = [
   },
   {
     type: 'displacementMap', name: 'Displacement Map', category: 'Distort', keywords: ['displace', 'map', 'refraction'],
-    params: [P.asset('map', 'Map Image', ['image']), P.vec2('scale', 'Max Displacement', [30, 30], { unit: 'px' }), P.vec2('offset', 'Map Offset', [0, 0], { step: 0.01 }), edges()],
+    params: [
+      P.asset('map', 'Map', ['image', 'video', 'composition'], { description: 'Red moves the layer to the side, green up and down; medium gray and transparent parts leave it where it is' }),
+      P.vec2('scale', 'Max Displacement', [30, 30], { unit: 'px' }),
+      P.vec2('offset', 'Map Offset', [0, 0], { step: 0.01 }),
+      edges(),
+    ],
   },
   {
     type: 'waveWarp', name: 'Wave Warp', category: 'Distort', keywords: ['wave', 'flag', 'wobble', 'ripple'],

@@ -2,7 +2,8 @@
  * The items of a project (compositions, scripts, files), the folders they are sorted into,
  * and what refers to them. The functions change what they get, like those in ops.ts.
  */
-import type { Folder, ID, Project } from '../model/types';
+import { textValues } from '../model/query';
+import type { Folder, ID, Layer, Project } from '../model/types';
 
 /** Everything in a project that can be put into a folder, folders aside. */
 export const projectItems = (p: Project): Array<{ id: ID; name: string; folder?: ID | null }> => [...p.compositions, ...p.scripts, ...p.assets];
@@ -66,9 +67,18 @@ export function usedAssetIds(p: Project): Set<ID> {
   return used;
 }
 
-/** How many layers show or play one of these files or compositions. */
-export function layersUsing(p: Project, ids: Iterable<ID>): number {
+/** Whether a layer shows or plays one of these files or compositions, and is nothing without it. */
+export const isMadeOf = (layer: Layer, ids: ReadonlySet<ID>): boolean => [layer.source?.assetId, layer.source?.compositionId].some((id) => !!id && ids.has(id));
+
+/** How many layers are made of these files or compositions, and how many others use them for a part: a 3D object, an effect, a font. */
+export function usesOf(p: Project, ids: Iterable<ID>): { whole: number; part: number } {
   const set = new Set(ids);
-  const uses = (v: ID | null | undefined) => !!v && set.has(v);
-  return p.compositions.flatMap((c) => c.layers).filter((l) => uses(l.source?.assetId) || uses(l.source?.compositionId) || l.objects?.some((o) => uses(o.assetId))).length;
+  const layers = p.compositions.flatMap((c) => c.layers);
+  const inPart = (l: Layer) => textValues(l).some(([, x]) => set.has(x.value));
+  return { whole: layers.filter((l) => isMadeOf(l, set)).length, part: layers.filter((l) => !isMadeOf(l, set) && inPart(l)).length };
+}
+
+/** Files or compositions are going: a layer lets go of those that it uses for a part. */
+export function letGo(layer: Layer, ids: ReadonlySet<ID>): void {
+  for (const [key, x] of textValues(layer)) if (ids.has(x.value)) x.value = key === 'font' ? 'Inter' : '';
 }

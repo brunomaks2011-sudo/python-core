@@ -279,24 +279,36 @@ export function matteSourceIds(comp: Composition): Set<string> {
   return s;
 }
 
-/** Composition ids referenced (recursively) by a composition — used to prevent cycles. */
-export function compDependencies(project: Project, compId: string, acc = new Set<string>()): Set<string> {
-  const comp = findComposition(project, compId);
-  if (!comp) return acc;
-  for (const l of comp.layers) {
-    const src = l.source?.compositionId;
-    if (l.type === 'precomp' && src && !acc.has(src)) {
-      acc.add(src);
-      compDependencies(project, src, acc);
-    }
-  }
-  return acc;
+/**
+ * The texts among the values of a layer, with the keys of their properties. Some of them name
+ * a file or a composition: the texture of a 3D object, the map of an effect, a font.
+ */
+export function textValues(layer: Layer): Array<[key: string, holder: { value: string }]> {
+  const records = [layer.props, ...layer.effects.map((e) => e.params), ...(layer.objects ?? []).map((o) => o.props)];
+  const values = records.flatMap(Object.entries).flatMap(([key, p]) => [p, ...(p.keyframes ?? [])].map((x) => [key, x] as [string, { value: PropValue }]));
+  return values.filter((v): v is [string, { value: string }] => typeof v[1].value === 'string');
 }
 
-export function wouldCreateCycle(project: Project, hostCompId: string, nestedCompId: string): boolean {
-  if (hostCompId === nestedCompId) return true;
-  return compDependencies(project, nestedCompId).has(hostCompId);
+/** What a layer may show of the project: the ids of compositions are among these. */
+export const namesIn = (layer: Layer): string[] => [...(layer.source?.compositionId ? [layer.source.compositionId] : []), ...textValues(layer).map(([, x]) => x.value)];
+
+/** A composition and all those that it is in: nested, on 3D objects or in effects, however deep. None of them can be put into it. */
+export function compositionsAround(project: Project, compId: string, names = namesIn): Set<string> {
+  const around = new Set([compId]);
+  let left = project.compositions.filter((c) => c.id !== compId);
+  for (let before = 0; before < around.size; ) {
+    before = around.size;
+    left = left.filter((c) => {
+      if (!c.layers.some((l) => names(l).some((id) => around.has(id)))) return true;
+      around.add(c.id);
+      return false;
+    });
+  }
+  return around;
 }
+
+/** Whether a composition would be inside of itself with another one in it. */
+export const wouldCreateCycle = (project: Project, hostCompId: string, nestedCompId: string): boolean => compositionsAround(project, hostCompId).has(nestedCompId);
 
 /** Group membership helpers (members are contiguous directly below their group layer). */
 export function groupMembers(comp: Composition, groupId: string): Layer[] {

@@ -6,6 +6,9 @@
  */
 import type { AssetKind, Effect, Layer, PropValue, ValueType } from '../model/types';
 
+/** Something of the project that a property can show: a file, or a composition. */
+export type SourceKind = AssetKind | 'composition';
+
 export interface PropertyDescriptor {
   key: string;
   label: string;
@@ -29,7 +32,8 @@ export interface PropertyDescriptor {
   /** Visible only when the predicate over current static values returns true. */
   showIf?: (values: Record<string, PropValue>) => boolean;
   description?: string;
-  assetKinds?: AssetKind[];
+  /** What can be chosen for an "asset" property. */
+  assetKinds?: SourceKind[];
   /** Font property that needs outline files (3D text). */
   outlineFont?: boolean;
   multiline?: boolean;
@@ -169,6 +173,6 @@ export const P = {
     options: options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : { value: o, label: o.charAt(0).toUpperCase() + o.slice(1) })),
     ...extra,
   }),
-  asset: (key: string, label: string, kinds: AssetKind[], extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'asset', default: '', assetKinds: kinds, ...extra }),
+  asset: (key: string, label: string, kinds: SourceKind[], extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'asset', default: '', assetKinds: kinds, ...extra }),
   code: (key: string, label: string, def: string, extra: Partial<PropertyDescriptor> = {}): PropertyDescriptor => ({ key, label, type: 'code', default: def, animatable: false, ...extra }),
 };

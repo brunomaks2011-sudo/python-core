@@ -80,8 +80,9 @@ export function collectAudioClips(project: Project, compId: string, opts: Collec
   const root = findComposition(project, compId);
   if (!root) return out;
 
-  const walk = (comp: Composition, place: Place, path: string, depth: number) => {
-    if (depth > MAX_DEPTH || place.to <= place.from) return;
+  /** `within`: this composition and those around it. */
+  const walk = (comp: Composition, place: Place, path: string, within: string[]) => {
+    if (within.length > MAX_DEPTH || place.to <= place.from) return;
     const { a, b, bent } = place;
     const ev = new CompositionEvaluator(project, comp, { expressions: opts.expressions });
     const toComp = bent ?? ((t: number) => (t - a) / b);
@@ -114,7 +115,7 @@ export function collectAudioClips(project: Project, compId: string, opts: Collec
       };
       if (layer.type === 'precomp') {
         const nested = layer.source?.compositionId ? findComposition(project, layer.source.compositionId) : undefined;
-        if (!nested) continue;
+        if (!nested || within.includes(nested.id)) continue;
         const { duration } = nested;
         const next: Place = { a: origin, b: scale, bent: null, basis: [...basis, duration], live, from, to };
         if (bent || remap) {
@@ -126,7 +127,7 @@ export function collectAudioClips(project: Project, compId: string, opts: Collec
           next.from = Math.max(from, origin);
           next.to = Math.min(to, origin + scale * duration);
         }
-        walk(nested, next, `${path}/${layer.id}`, depth + 1);
+        walk(nested, next, `${path}/${layer.id}`, [...within, nested.id]);
         continue;
       }
       if (layer.type !== 'audio' && layer.type !== 'video') continue;
@@ -165,6 +166,6 @@ export function collectAudioClips(project: Project, compId: string, opts: Collec
       });
     }
   };
-  walk(root, { a: 0, b: 1, bent: null, basis: [], live: false, from: 0, to: root.duration }, '', 0);
+  walk(root, { a: 0, b: 1, bent: null, basis: [], live: false, from: 0, to: root.duration }, '', [root.id]);
   return out;
 }

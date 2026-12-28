@@ -204,7 +204,7 @@ export function readManifest(def: unknown): PluginManifest {
 /** Parameters of all passes. A uniform that several declare is one parameter. */
 export function effectParams(passes: string[]): ShaderParam[] {
   const params = new Map<string, ShaderParam>();
-  for (const p of passes.flatMap(parseShaderParams)) if (!params.has(p.key)) params.set(p.key, p);
+  for (const p of passes.flatMap((x) => parseShaderParams(x))) if (!params.has(p.key)) params.set(p.key, p);
   return [...params.values()];
 }
 

@@ -16,7 +16,8 @@ import { SHADERS } from '../effects/shaders';
 import { ShaderFilter } from '../gl/filters';
 import { affordable, MAX_WHOLE, targetOfSize } from '../gl/target';
 import { EmptyContent, GroupContent, ImageContent, SolidContent } from '../layers/basic';
-import { ParticlesContent, PrecompContent, ShaderContent, type NestedComp } from '../layers/generated';
+import { ParticlesContent, PrecompContent, ShaderContent } from '../layers/generated';
+import { Pictures, type NestedComp, type NestedCompFactory } from '../layers/pictures';
 import { ShapeContent } from '../layers/shape';
 import { TextContent } from '../layers/text';
 import type { ContentFrame, EngineServices, LayerContent, Rect } from '../layers/types';
@@ -41,6 +42,7 @@ export interface CompFrame {
 interface Ctx extends CompFrame {
   comp: Composition;
   ev: CompositionEvaluator;
+  within: readonly string[];
 }
 
 const toPixi = (m: Mat2D) => new Matrix(m.a, m.b, m.c, m.d, m.tx, m.ty);
@@ -62,6 +64,8 @@ class LayerNode {
   readonly content: LayerContent;
   private stack: StackFilter | null = null;
   private effects = new Map<string, { impl: EffectImpl; key: string; inst: EffectInstance }>();
+  /** Maps of the effects. */
+  private readonly pictures: Pictures;
   private maskRaster: MaskRaster | null = null;
   private matteRT: RenderTexture | null = null;
   private matteSprite: Sprite | null = null;
@@ -83,9 +87,10 @@ class LayerNode {
   constructor(
     readonly type: LayerType,
     private readonly services: EngineServices,
-    nested: (compId: string, depth: number) => NestedComp,
+    nested: NestedCompFactory,
   ) {
     this.content = createContent(type, nested);
+    this.pictures = new Pictures(nested);
     this.root.addChild(this.outer);
     this.outer.addChild(this.masked);
     this.masked.addChild(this.content.view);
@@ -108,12 +113,12 @@ class LayerNode {
       worldScale: Math.max(0.01, Mat.maxScale(world)),
       playing: ctx.playing,
       rootTime: ctx.rootTime ?? ctx.time,
-      depth: 0,
+      within: ctx.within,
       motionBlur: ctx.motionBlur,
     };
   }
 
-  private effectFrame(ctx: Ctx, world: Mat2D, bounds: Rect): EffectFrame {
+  private effectFrame(ctx: Ctx, world: Mat2D, bounds: Rect, frame: ContentFrame): EffectFrame {
     const ps = ctx.viewScale * Math.max(0.01, Mat.scaleFactor(world));
     return {
       time: ctx.time,
@@ -121,7 +126,7 @@ class LayerNode {
       pixelScale: ps,
       width: Math.max(1, bounds.width),
       height: Math.max(1, bounds.height),
-      textureFor: (id) => this.services.assets.textureSource(id),
+      picture: (id) => this.pictures.source(id, frame.localTime, frame),
     };
   }
 
@@ -170,18 +175,18 @@ class LayerNode {
         this.services.diagnose(`effect:${layer.id}:${id}`, null);
       }
     }
+    this.pictures.sweep();
     return { filters, whole };
   }
 
   /** `fixed`: nothing moves the layer after it is drawn, as the effects of a group can do. */
-  update(layer: Layer, ctx: Ctx, parentInv: Mat2D | null, depth: number, renderMatte: (id: string) => LayerNode | null, fixed = false): void {
+  update(layer: Layer, ctx: Ctx, parentInv: Mat2D | null, renderMatte: (id: string) => LayerNode | null, fixed = false): void {
     const ev = ctx.ev;
     const t = ctx.time;
     const tr = ev.transform(layer, t);
     const world = ev.renderMatrix(layer, t, tr);
     const rel = parentInv ? Mat.multiply(parentInv, world) : world;
     const frame = this.frameFor(layer, ctx, world);
-    frame.depth = depth;
     const opacity = Math.max(0, Math.min(1, tr.opacity));
     const blurred = ctx.motionBlur && ctx.comp.motionBlur.enabled && !!layer.motionBlur && !NO_VISUAL.has(layer.type) && layer.type !== 'group' && layer.type !== 'adjustment';
     if (this.content.resize) {
@@ -220,7 +225,7 @@ class LayerNode {
     } else this.clearMask();
 
     // effects + compositing
-    const ef = this.effectFrame(ctx, world, bounds);
+    const ef = this.effectFrame(ctx, world, bounds, frame);
     const { filters, whole } = this.updateEffects(layer, ctx, ef);
     const multiPart = layer.type === 'group' || layer.type === 'shape' || layer.type === 'text' || layer.type === 'precomp';
 
@@ -327,7 +332,7 @@ class LayerNode {
     const bounds: Rect = { x: -ctx.comp.width / 2, y: -ctx.comp.height / 2, width: ctx.comp.width, height: ctx.comp.height };
     void size;
     this.geometry = { quad: quadOf(world, bounds), anchor: Mat.apply(world, tr.anchor), matrix: world, bounds };
-    const ef = this.effectFrame(ctx, Mat.identity(), { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height });
+    const ef = this.effectFrame(ctx, Mat.identity(), { x: 0, y: 0, width: ctx.comp.width, height: ctx.comp.height }, this.frameFor(layer, ctx, world));
     ef.pixelScale = ctx.viewScale;
     const { filters } = this.updateEffects(layer, ctx, ef);
     const opacity = Math.max(0, Math.min(1, tr.opacity));
@@ -378,6 +383,7 @@ class LayerNode {
     this.root.mask = null;
     this.masked.mask = null;
     this.content.destroy();
+    this.pictures.destroy();
     this.maskRaster?.destroy();
     this.matteRT?.destroy(true);
     this.mbRT?.destroy(true);
@@ -462,7 +468,7 @@ function sampleShutter(ev: CompositionEvaluator, layer: Layer, ctx: Ctx): Mat2D[
   return out;
 }
 
-function createContent(type: LayerType, nested: (compId: string, depth: number) => NestedComp): LayerContent {
+function createContent(type: LayerType, nested: NestedCompFactory): LayerContent {
   switch (type) {
     case 'shape':
       return new ShapeContent();
@@ -477,11 +483,11 @@ function createContent(type: LayerType, nested: (compId: string, depth: number) 
     case 'precomp':
       return new PrecompContent(nested);
     case 'shader':
-      return new ShaderContent();
+      return new ShaderContent(nested);
     case 'particles':
       return new ParticlesContent();
     case 'scene3d':
-      return new Scene3DContent();
+      return new Scene3DContent(nested);
     case 'group':
       return new GroupContent();
     default:
@@ -499,12 +505,13 @@ export class CompRenderer implements NestedComp {
   constructor(
     private readonly services: EngineServices,
     readonly compId: string,
-    readonly depth = 0,
+    /** The compositions around it. */
+    private readonly around: readonly string[] = [],
   ) {
     this.stage.addChild(this.bg, this.root);
   }
 
-  private nested = (compId: string, depth: number): NestedComp => new CompRenderer(this.services, compId, depth);
+  private nested: NestedCompFactory = (compId, within) => new CompRenderer(this.services, compId, within);
 
   update(frame: CompFrame): void {
     const comp = findComposition(frame.project, this.compId);
@@ -524,7 +531,7 @@ export class CompRenderer implements NestedComp {
       }
     }
     const ev = new CompositionEvaluator(frame.project, comp, { expressions: frame.expressions, still: this.services.still });
-    const ctx: Ctx = { ...frame, comp, ev };
+    const ctx: Ctx = { ...frame, comp, ev, within: [...this.around, comp.id] };
     const mattes = matteSourceIds(comp);
     const renderable = ev.renderableLayers(frame.time, mattes);
     const renderSet = new Set(renderable.map((l) => l.id));
@@ -562,7 +569,7 @@ export class CompRenderer implements NestedComp {
       if (!layer || !node || matteGuard.has(id)) return null;
       matteGuard.add(id);
       if (layer.type === 'group') fillGroup(layer, node);
-      node.update(layer, ctx, null, this.depth, renderMatte, true);
+      node.update(layer, ctx, null, renderMatte, true);
       matteGuard.delete(id);
       return node;
     };
@@ -584,11 +591,11 @@ export class CompRenderer implements NestedComp {
         }
         if (NO_VISUAL.has(layer.type)) {
           // still track geometry for selection overlays
-          node.update(layer, ctx, parentInv, this.depth, renderMatte);
+          node.update(layer, ctx, parentInv, renderMatte);
           continue;
         }
         if (layer.type === 'group') fillGroup(layer, node);
-        node.update(layer, ctx, parentInv, this.depth, renderMatte, fixed);
+        node.update(layer, ctx, parentInv, renderMatte, fixed);
         children.push(node.root);
       }
       container.removeChildren();

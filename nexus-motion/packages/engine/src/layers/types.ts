@@ -1,4 +1,4 @@
-import type { Container, Renderer } from 'pixi.js';
+import type { Container, Renderer, Texture } from 'pixi.js';
 import type { Composition, CompositionEvaluator, ExpressionResolver, Layer, Project, PropValue, StillValues, Vec2 } from '@nexus/core';
 import type { AssetCache } from '../assets/AssetCache';
 import type { EffectImpl } from '../effects/builtin';
@@ -25,6 +25,11 @@ export interface EngineServices {
   diagnose(key: string, message: string | null): void;
   /** Async work the next exported frame must wait for. */
   waitFor(p: Promise<unknown>): void;
+  /**
+   * Copy a texture onto a canvas, which takes its size: Three.js cannot use the textures of
+   * Pixi. What has been drawn for the current frame is not lost, because layers only prepare it.
+   */
+  copy(texture: Texture, canvas: HTMLCanvasElement): void;
   /** Rendering an exact frame right now. */
   readonly exporting: boolean;
   /** Frames go to files, never to a viewer (EngineOptions.offline). */
@@ -54,7 +59,8 @@ export interface ContentFrame {
   playing: boolean;
   /** Time of the composition that is shown or played, which this one may be nested in. */
   rootTime: number;
-  depth: number;
+  /** The compositions that this layer is in, from the outside in. The last one is its own. */
+  within: readonly string[];
   motionBlur: boolean;
 }
 

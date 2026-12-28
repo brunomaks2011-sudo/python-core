@@ -27,6 +27,14 @@ describe('project format', () => {
     expect(repaired.activeCompositionId).toBe('c1');
   });
 
+  it('finds the file of a 3D model where it used to be', () => {
+    const model = { id: 'o1', kind: 'model', name: 'Chair', visible: true, assetId: 'chair', props: {} };
+    const { compositions } = migrateProject({ format: 'nexus-motion', version: 1, compositions: [{ id: 'c1', layers: [{ id: 'l1', type: 'scene3d', objects: [model] }] }] });
+    const [o] = compositions[0].layers[0].objects!;
+    expect(o.props.asset.value).toBe('chair');
+    expect(o).not.toHaveProperty('assetId');
+  });
+
   it('rejects files that are not projects', () => {
     expect(() => parseProject('{"hello": 1}')).toThrow(ProjectFormatError);
     expect(() => parseProject('not json')).toThrow(ProjectFormatError);

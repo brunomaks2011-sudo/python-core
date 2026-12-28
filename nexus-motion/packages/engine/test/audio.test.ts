@@ -39,6 +39,16 @@ describe('collectAudioClips', () => {
     expect(clip.end).toBeCloseTo(5);
   });
 
+  it('plays a composition that is inside of itself only once', () => {
+    const { project, main, tone } = setup();
+    const inner = createComposition({ name: 'Inner' });
+    project.compositions.push(inner);
+    const own = createLayer('audio', inner, { source: { assetId: tone.id } });
+    inner.layers.push(own, createLayer('precomp', inner, { source: { compositionId: main.id } }));
+    main.layers.push(createLayer('precomp', main, { source: { compositionId: inner.id } }), createLayer('precomp', main, { source: { compositionId: main.id } }));
+    expect(collectAudioClips(project, main.id).map((c) => c.layerId)).toEqual([own.id]);
+  });
+
   it('honors mute and solo', () => {
     const { project, main, tone } = setup();
     const a = createLayer('audio', main, { source: { assetId: tone.id } });

@@ -60,7 +60,6 @@ export interface EvaluatedObject3D {
   name: string;
   visible: boolean;
   parentId: string | null;
-  assetId: string | null;
   props: Readonly<Record<string, PropValue>>;
 }
 
@@ -266,7 +265,6 @@ export class CompositionEvaluator {
       name: o.name,
       visible: o.visible,
       parentId: o.parentId ?? null,
-      assetId: o.assetId ?? null,
       props: this.evalAll(layer, `objects.${o.id}`, o.props, object3DDescriptors(o.kind), compTime),
     }));
   }
