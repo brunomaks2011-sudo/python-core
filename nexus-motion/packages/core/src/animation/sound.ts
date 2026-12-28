@@ -43,6 +43,17 @@ export interface SoundPlace {
   from: number;
   to: number;
   loop: boolean;
+  /** Second of the sound at a second of the composition, where it does not run evenly (time remapping). */
+  at?(time: number): number;
+}
+
+/** Above this speed a sound cannot be recognized, or it is a jump. */
+export const RUSH = 16;
+
+/** How much of a sound is left at a speed: nothing when it stands still, and nothing when it rushes by. */
+export function heardAtSpeed(speed: number): number {
+  const s = Math.abs(speed);
+  return s > RUSH ? 0 : Math.max(0, Math.min(1, (s - 0.02) / 0.06));
 }
 
 interface Decoded {
@@ -82,17 +93,81 @@ function decode(facts: SoundFacts): Decoded {
 
 /** Where a layer has its sound. */
 export function soundPlace(layer: Layer): SoundPlace {
+  const remap = layer.timeRemap?.enabled ? layer.timeRemap : null;
+  const stretch = layer.stretch || 1;
   return {
     start: layer.startTime,
-    stretch: layer.stretch || 1,
+    stretch,
     from: layer.inPoint,
     to: layer.outPoint,
     loop: !!layer.props.loop && !!evaluateProp(layer.props.loop, 0, 'boolean', false),
+    ...(remap && { at: (time: number) => evaluateProp(remap, (time - layer.startTime) / stretch, 'number') }),
   };
+}
+
+/** Index of the first value that is not below `v`. */
+function firstFrom(sorted: number[], v: number): number {
+  let [lo, hi] = [0, sorted.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Second of the file at a time of the composition. */
+export const secondAt = (p: SoundPlace, time: number): number => (p.at ? p.at(time) : (time - p.start) / p.stretch);
+
+/** When the times of a file come by where it runs unevenly, or backwards. */
+function passed(list: number[], duration: number, p: SoundPlace & Required<Pick<SoundPlace, 'at'>>): number[] {
+  const out: number[] = [];
+  /** What comes by while the file goes from `a` to `b`. The end belongs to the next step. */
+  const collect = (from: number, span: number, a: number, b: number) => {
+    const [lo, hi] = b > a ? [a, b] : [b, a];
+    const [first, last] = p.loop && duration > 0 ? [Math.floor(lo / duration), Math.floor(hi / duration)] : [0, 0];
+    for (let round = first; round <= last; round++) {
+      const base = round * duration;
+      for (let k = firstFrom(list, lo - base); k < list.length && list[k] + base <= hi; k++) {
+        const t = list[k] + base;
+        if (t !== b) out.push(from + ((t - a) / (b - a)) * span);
+      }
+    }
+  };
+  const step = (from: number, span: number, a: number, b: number) => {
+    if (heardAtSpeed((b - a) / span)) return collect(from, span, a, b);
+    // a jump: what is right before it and right after it is heard all the same
+    for (let i = 0; i < 16; i++) {
+      const half = span / 2;
+      const mid = p.at(from + half);
+      const [early, late] = [(mid - a) / half, (b - mid) / half];
+      if (Math.abs(late) <= RUSH) {
+        if (heardAtSpeed(late)) collect(from + half, half, mid, b);
+        b = mid;
+      } else if (Math.abs(early) <= RUSH) {
+        if (heardAtSpeed(early)) collect(from, half, a, mid);
+        [from, a] = [from + half, mid];
+      } else break;
+      span = half;
+    }
+    // and what it lands on, as if the rest ran at the speed after the jump
+    const speed = (p.at(from + span + 1e-5) - b) / 1e-5;
+    if (heardAtSpeed(speed)) collect(from, span, b - speed * span, b);
+  };
+  const steps = Math.max(1, Math.min(200_000, Math.ceil((p.to - p.from) * 120)));
+  const span = (p.to - p.from) / steps;
+  let here = p.at(p.from);
+  for (let i = 0; i < steps && out.length < 100_000; i++) {
+    const start = here;
+    here = p.at(p.from + (i + 1) * span);
+    if (here !== start) step(p.from + i * span, span, start, here);
+  }
+  return out;
 }
 
 /** Times of the file as times of the composition. */
 function placed(list: number[], duration: number, p: SoundPlace): number[] {
+  if (p.at) return passed(list, duration, { ...p, at: p.at });
   const out: number[] = [];
   const length = duration * p.stretch;
   const first = p.loop && length > 0 ? Math.floor((p.from - p.start) / length) : 0;
@@ -130,24 +205,44 @@ export function readSound(file: Pick<Asset, 'name' | 'duration' | 'sound'>, plac
   let hits: readonly number[] | undefined;
   const list = (times: number[]) => Object.freeze(places ? places.flatMap((p) => placed(times, duration, p)).sort((a, b) => a - b) : [...times]);
 
-  /** How loud it is `t` seconds into the file. `since`: when it began to be heard. */
-  const levelIn = (t: number, at: number, fall: number, stretch: number, since: number, loop: boolean): number => {
+  /** How loud a part of the spectrum is at every moment of the file. */
+  const partOf = (at: number, loop: boolean) => {
     const round = loop ? Math.max(1, Math.round(duration * facts.rate)) : 0;
     const i = Math.floor(at);
     const f = at - i;
-    const one = (moment: number): number => {
+    return (moment: number): number => {
       const m = round ? ((moment % round) + round) % round : moment;
       if (m < 0 || m >= moments) return 0;
       const v = levels[m * SOUND_VALUES + i] / 255;
       return f ? v * (1 - f) + (levels[m * SOUND_VALUES + i + 1] / 255) * f : v;
     };
+  };
+  const between = (one: (moment: number) => number, now: number) => {
+    const m = Math.floor(now);
+    return one(m) * (1 - (now - m)) + one(m + 1) * (now - m);
+  };
+
+  /** How loud it is `t` seconds into the file. `since`: when it began to be heard. */
+  const levelIn = (t: number, at: number, fall: number, stretch: number, since: number, loop: boolean): number => {
+    const one = partOf(at, loop);
     const now = t * facts.rate;
     const m = Math.floor(now);
-    let top = one(m) * (1 - (now - m)) + one(m + 1) * (now - m);
+    let top = between(one, now);
     // what was louder before may still be falling
     const moment = stretch / facts.rate;
     const long = Math.min(5, fall, since);
     for (let k = m; (now - k) * moment < long; k--) top = Math.max(top, one(k) * (1 - ((now - k) * moment) / fall));
+    return top;
+  };
+  /** How loud it is at a time of the composition where the sound runs unevenly. */
+  const levelAt = (time: number, at: number, fall: number, p: SoundPlace & Required<Pick<SoundPlace, 'at'>>): number => {
+    const one = partOf(at, p.loop);
+    const heard = (t: number) => between(one, p.at(t) * facts.rate) * heardAtSpeed((p.at(t + 1 / 240) - p.at(t - 1 / 240)) * 120);
+    let top = heard(time);
+    const long = Math.min(5, fall, time - p.from);
+    // small steps, because the moments of the file come by at any time
+    const step = 0.25 / facts.rate;
+    for (let ago = step; ago < long; ago += step) top = Math.max(top, heard(time - ago) * (1 - ago / fall));
     return top;
   };
   /** How many beats there have been at a time. */
@@ -166,7 +261,13 @@ export function readSound(file: Pick<Asset, 'name' | 'duration' | 'sound'>, plac
   const sound: Sound = {
     name: file.name,
     duration,
-    tempo: facts.tempo / (places?.[0]?.stretch ?? 1),
+    get tempo() {
+      const even = facts.tempo / (places?.[0]?.stretch ?? 1);
+      const all = sound.beats;
+      if (!places?.some((p) => p.at) || all.length < 2) return even;
+      const gaps = all.slice(1).map((t, i) => t - all[i]);
+      return 60 / gaps.sort((a, b) => a - b)[gaps.length >> 1];
+    },
     get beats() {
       return (beats ??= list(beatTimes));
     },
@@ -179,7 +280,10 @@ export function readSound(file: Pick<Asset, 'name' | 'duration' | 'sound'>, plac
       if (!Number.isFinite(now)) return 0;
       if (!places) return levelIn(now, at, fall, 1, Infinity, false);
       let top = 0;
-      for (const p of places) if (now >= p.from && now < p.to) top = Math.max(top, levelIn((now - p.start) / p.stretch, at, fall, p.stretch, now - p.from, p.loop));
+      for (const p of places) {
+        if (now < p.from || now >= p.to) continue;
+        top = Math.max(top, p.at ? levelAt(now, at, fall, { ...p, at: p.at }) : levelIn((now - p.start) / p.stretch, at, fall, p.stretch, now - p.from, p.loop));
+      }
       return top;
     },
     pulse(fade, time) {

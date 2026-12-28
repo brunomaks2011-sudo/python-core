@@ -67,6 +67,32 @@ describe('a sound', () => {
     expect([s.name, s.tempo, s.beats, s.level('all', 1, 1), s.pulse(1, 1), s.beat(1)]).toEqual(['new.mp3', 0, [], 0, 0, 0]);
   });
 
+  it('follows a layer whose time is bent', () => {
+    const bent = (keys: Array<[number, number]>, loop = false) => {
+      const l = Object.assign(createLayer('audio', createComposition({ duration: 20 })), { startTime: 1, inPoint: 1, outPoint: 9 });
+      l.props.loop.value = loop;
+      l.timeRemap = { enabled: true, value: 0, keyframes: keys.map(([time, value], i) => ({ id: `k${i}`, time, value })) };
+      return readSound(file, [soundPlace(l)]);
+    };
+    const near = (list: readonly number[]) => list.map((t) => Math.round(t * 1000) / 1000);
+    // twice as fast, then still
+    const fast = bent([[0, 0], [2, 4]]);
+    expect(near(fast.beats)).toEqual([1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75]);
+    expect(fast.tempo).toBeCloseTo(240);
+    expect(near(fast.hits)).toEqual([1.125, 2.875]);
+    expect([1.5, 1.75, 2, 5].map((t) => Math.round(fast.level('bass', t) * 100) / 100)).toEqual([1, 0, 1, 0]);
+    // backwards
+    const back = bent([[0, 4], [4, 0]]);
+    expect(near(back.beats)).toEqual([1.5, 2, 2.5, 3, 3.5, 4, 4.5]); // the one at 0 is where it stops
+    expect(back.level('bass', 2)).toBeCloseTo(1);
+    expect(back.level('bass', 2.25, 0.5)).toBeCloseTo(0.5, 1);
+    // a jump does not sound like everything that is skipped
+    const jump = bent([[0, 0], [1, 1], [1.0001, 3], [2, 4]]);
+    expect(near(jump.beats)).toEqual([1, 1.5, 2, 2.5].map((t) => (t < 2 ? t : expect.closeTo(t, 1))));
+    // twice through the file
+    expect(bent([[0, 0], [8, 8]], true).beats).toHaveLength(16);
+  });
+
   it('goes round and round in a loop', () => {
     const s = readSound(file, [layer({ startTime: 1, inPoint: 0, outPoint: 11 }, true)]);
     expect(s.beats).toHaveLength(22);

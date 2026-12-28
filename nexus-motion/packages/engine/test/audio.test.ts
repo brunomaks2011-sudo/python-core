@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createAsset, createComposition, createLayer, createProject, setKeyframe } from '@nexus/core';
-import { collectAudioClips } from '../src/audio/AudioEngine';
+import { collectAudioClips } from '../src/audio/clips';
 
 function setup() {
   const project = createProject({ duration: 10 });

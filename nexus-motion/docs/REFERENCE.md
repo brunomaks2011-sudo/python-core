@@ -1140,6 +1140,8 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Toggle Solo |  |
 | Toggle Lock | `Ctrl+L` |
 | Enable / Disable Time Remapping | `Ctrl+Alt+T` |
+| Freeze Frame at Playhead |  |
+| Reverse | `Ctrl+Alt+R` |
 | Separate Position Dimensions |  |
 | Orient to Path | `Ctrl+Alt+O` |
 | New Mask (Rectangle) | `Ctrl+Shift+N` |
@@ -1164,6 +1166,7 @@ On a Mac, Ctrl is ⌘ and Alt is ⌥. The command palette (Ctrl+K) finds all of 
 | Easy Ease Out | `Ctrl+Shift+F9` |
 | Linear Interpolation |  |
 | Toggle Hold Keyframe | `Ctrl+Alt+H` |
+| Reverse Keyframes |  |
 | Smooth Motion Path |  |
 | Straighten Motion Path |  |
 | Even Out Speed Along Path |  |

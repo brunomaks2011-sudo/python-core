@@ -29,6 +29,8 @@ import { StackFilter } from './StackFilter';
 export interface CompFrame {
   project: Project;
   time: number;
+  /** Time of the composition that this one is nested in, at the very top. */
+  rootTime?: number;
   viewScale: number;
   playing: boolean;
   motionBlur: boolean;
@@ -105,6 +107,7 @@ class LayerNode {
       viewScale: ctx.viewScale,
       worldScale: Math.max(0.01, Mat.maxScale(world)),
       playing: ctx.playing,
+      rootTime: ctx.rootTime ?? ctx.time,
       depth: 0,
       motionBlur: ctx.motionBlur,
     };

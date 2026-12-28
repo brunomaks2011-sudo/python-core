@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAsset, createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
+import { CompositionEvaluator, createAsset, createLayer, createProject, createScript, DEFAULT_SCENE_SCRIPT, evaluateProp, mergeScriptLayers, setLayerProp, type Layer } from '@nexus/core';
 import { runScript } from '../src/sandbox/compile';
 import { checkExpression } from '../src/sandbox/expressions';
 import { createSceneApi } from '../src/sandbox/sceneApi';
@@ -148,6 +148,81 @@ describe('scene API', () => {
     expect(at(d('d0'), 'transform.rotation', 4)).toBe(90);
     expect(at(d('d1'), 'transform.positionY', 1.99)).toBe(200);
     expect(at(d('d1'), 'transform.positionY', 2)).toBe(400);
+  });
+
+  it('goes on with a movement until a jump', async () => {
+    const { out } = await run(`
+      const dot = scene.create("circle", { x: 0, y: 0, opacity: 0 });
+      animate(dot, { opacity: 1, duration: 1, easing: "linear" });
+      animate(dot, { opacity: 0, delay: 1, duration: 0 });
+      animate(dot, { rotation: 100, duration: 4, easing: "linear" });
+      animate(dot, { rotation: 500, delay: 2, duration: 0 });
+    `);
+    const [dot] = out.layers;
+    expect([0.5, 0.99, 1, 3].map((t) => Math.round((at(dot, 'transform.opacity', t) as number) * 100))).toEqual([50, 99, 0, 0]);
+    expect([1, 1.6, 2, 3, 4].map((t) => Math.round(at(dot, 'transform.rotation', t) as number))).toEqual([25, 40, 500, 500, 100]);
+  });
+
+  it('remaps the time of what runs in a layer', async () => {
+    const project = createProject({ duration: 10 });
+    project.assets.push(createAsset({ kind: 'video', name: 'skate.mp4', uri: 'idb://1', duration: 8 }));
+    const { out, logs } = await run(
+      `
+      const clip = (name, props = {}) => scene.create("video", { asset: "skate.mp4", name, ...props });
+      const slow = clip("slow");
+      console.log(slow.get("timeRemap", 3));
+      animate(slow, { timeRemap: 2.5, delay: 2, duration: 2, easing: "linear" });
+      animate(slow, { timeRemap: 6.5, delay: 4, duration: 4, easing: "linear" });
+      console.log(slow.get("timeRemap", 3));
+      clip("frozen", { timeRemap: 1.5 });
+      clip("free", { timeRemap: 1.5 }).set({ timeRemap: null });
+      animate(clip("backwards"), { from: { timeRemap: 8 }, timeRemap: 0, duration: 8, easing: "linear" });
+      clip("late", { start: 1, startTime: 1, speed: 2 }).animate({ timeRemap: 0, delay: 3, duration: 0 });
+      clip("keys").keys("timeRemap", [[0, 4], [1, 5, "hold"], [2, 1]]);
+      clip("loop").expression("timeRemap", "value % 2");
+      const sparks = scene.create("particles", { name: "sparks" });
+      sparks.expression("timeRemap", "value * 0.5");
+      scene.setDuration(20);
+      scene.create("text", { name: "title", timeRemap: 3 });
+      scene.create("solid", { name: "back", timeremap: 3 });
+    `,
+      project,
+    );
+    const l = (name: string) => out.layers.find((x) => x.name === name)!;
+    const shown = (name: string, times: number[]) => times.map((t) => Math.round(new CompositionEvaluator(project, project.compositions[0]).sourceTime(l(name), t) * 100) / 100);
+    expect(shown('slow', [0, 1, 2, 3, 4, 5, 8, 9])).toEqual([0, 1, 2, 2.25, 2.5, 3.5, 6.5, 6.5]);
+    expect(logs.slice(0, 2)).toEqual(['3', '2.25']);
+    expect(shown('frozen', [0, 5])).toEqual([1.5, 1.5]);
+    expect(l('free').timeRemap).toBeNull();
+    expect(shown('backwards', [0, 2, 8, 9])).toEqual([8, 6, 0, 0]);
+    // twice as fast, until it jumps back to the beginning
+    expect(shown('late', [1, 2, 2.9, 3, 4])).toEqual([0, 2, 3.8, 0, 0]);
+    expect(shown('keys', [0, 0.5, 1.9, 2])).toEqual([4, 4.5, 5, 1]);
+    // in expressions, value is the time without them, for as long as the layer is there in the end
+    expect(l('loop').timeRemap).toMatchObject({ enabled: true, expression: 'value % 2', keyframes: [{ time: 0, value: 0 }, { time: 8, value: 8 }] });
+    expect(l('sparks').timeRemap).toMatchObject({ enabled: true, expression: 'value * 0.5', keyframes: [{ time: 0, value: 0 }, { time: 20, value: 20 }] });
+    expect(out.warnings).toHaveLength(2);
+    expect(out.warnings[0]).toMatch(/^"title": nothing runs by itself in a text layer/);
+    expect(out.warnings[1]).toMatch(/^"timeremap" is not a property/);
+  });
+
+  it('lets layers run backwards', async () => {
+    const { out } = await run(`
+      const dots = [0, 1].map((i) => scene.create("circle", { name: "dot" + i, x: 0, y: 0, start: i }));
+      animate(dots, { x: 100, duration: 1, stagger: 1, easing: "easeIn" });
+      const all = scene.group("all", dots).reverse();
+      scene.create("rect", { name: "still" }).reverse();
+      const clip = scene.create("particles", { name: "sparks", end: 4 }).reverse();
+      scene.setDuration(20);
+    `, createProject({ duration: 5 }));
+    const l = (name: string) => out.layers.find((x) => x.name === name)!;
+    const x = (name: string, t: number) => Math.round(at(l(name), 'transform.positionX', t) as number);
+    expect([3.5, 4, 4.5, 5].map((t) => x('dot0', t))).toEqual([100, 100, 13, 0]);
+    expect([2, 3, 3.5, 4].map((t) => x('dot1', t))).toEqual([100, 100, 13, 0]);
+    // a group is mirrored as a whole, and the ends that come out of that stay
+    expect(['dot0', 'dot1', 'all', 'still'].map((n) => [l(n).inPoint, l(n).outPoint])).toEqual([[0, 20], [0, 4], [0, 20], [0, 20]]);
+    expect(l('sparks').timeRemap!.keyframes!.map((k) => [k.time, k.value])).toEqual([[0, 4], [4, 0]]);
+    expect(out.warnings).toEqual(['still: there is nothing to reverse, because nothing moves in it so far']);
   });
 
   it('moves layers along paths', async () => {

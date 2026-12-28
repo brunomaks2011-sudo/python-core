@@ -52,6 +52,8 @@ export interface ContentFrame {
   /** Scale of this layer's content on screen relative to its own pixels, along the axis that shows most detail. */
   worldScale: number;
   playing: boolean;
+  /** Time of the composition that is shown or played, which this one may be nested in. */
+  rootTime: number;
   depth: number;
   motionBlur: boolean;
 }

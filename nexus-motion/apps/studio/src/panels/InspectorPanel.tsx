@@ -264,8 +264,12 @@ function TimingEditor({ comp, layer, ids }: { comp: Composition; layer: Layer; i
       <NumberField value={layer.outPoint} unit="s" step={1 / fps} decimals={3} onEdit={(v, phase) => phase === 'set' && A.setLayerTiming(ids, 'out', q(v), true)} />
       <label>Stretch</label>
       <NumberField value={layer.stretch} percent step={0.01} min={0.01} onEdit={(v, phase) => phase === 'set' && A.setStretch(layer.id, v)} />
-      <label>Time remap</label>
-      <Toggle value={!!layer.timeRemap?.enabled} onChange={() => A.toggleTimeRemap(layer.id)} title="Map composition time to source time with keyframes" />
+      {A.withOwnTime([layer.id]).length ? (
+        <>
+          <label>Time remap</label>
+          <Toggle value={!!layer.timeRemap?.enabled} onChange={() => A.toggleTimeRemap(ids)} title="Say with keyframes which moment is shown when: slower, faster, still or backwards" />
+        </>
+      ) : null}
       {layer.timeRemap?.enabled ? (
         <div style={{ gridColumn: '1 / -1' }}>
           <PropRow layer={layer} path="timeRemap" prop={layer.timeRemap} d={{ key: 'timeRemap', label: 'Time Remap', type: 'number', default: 0, unit: 's', min: 0 }} />

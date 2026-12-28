@@ -44,11 +44,16 @@ import {
   projectItems,
   rectPath,
   removeFolder,
+  freezeTime,
+  hasOwnTime,
+  remapTime,
   removeKeyframe,
   reorderLayers,
   reparentLayers,
   replaceShaderCode,
   resetValue,
+  reverseKeyframes,
+  reverseLayers as coreReverseLayers,
   selectionRoots,
   setKeyframe,
   setKeyframeEasing,
@@ -565,18 +570,45 @@ export function setStretch(id: string, stretch: number): void {
   );
 }
 
-export function toggleTimeRemap(id: string): void {
-  doc.apply('Time remap', (p) =>
-    eachLayer(p, [id], (l) => {
-      if (l.timeRemap?.enabled) {
-        l.timeRemap = null;
-      } else {
-        const dur = (l.outPoint - l.startTime) / (l.stretch || 1);
-        l.timeRemap = { enabled: true, value: 0, keyframes: [{ id: uid('kf'), time: 0, value: 0 }, { id: uid('kf'), time: dur, value: dur }] };
-      }
+/** Layers among these with something in them that runs: a video, a sound, a composition, particles. */
+export const withOwnTime = (ids: string[]): Layer[] => (activeComp()?.layers ?? []).filter((l) => ids.includes(l.id) && (hasOwnTime(l) || !!l.timeRemap?.enabled));
+
+/** Give the content of layers keyframes for its time, or take them away when all of them have some. */
+export function toggleTimeRemap(ids: string[]): void {
+  const layers = withOwnTime(ids);
+  if (!layers.length) return;
+  const on = layers.some((l) => !l.timeRemap?.enabled);
+  doc.apply(on ? 'Time remapping' : 'Remove time remapping', (p) =>
+    eachLayer(p, layers.map((l) => l.id), (l) => {
+      if (!on) l.timeRemap = null;
+      else if (!l.timeRemap?.enabled) remapTime(p, l);
       markScriptOverride(l, 'layer.timeRemap');
     }),
   );
+  if (on) for (const l of layers) editor.toggleExpanded(l.id, true);
+}
+
+/** Let the content of layers stand still at what it shows at a time. */
+export function freezeLayers(ids: string[], time = editor.time()): void {
+  doc.apply('Freeze frame', (p) =>
+    eachLayer(p, withOwnTime(ids).map((l) => l.id), (l) => {
+      freezeTime(p, l, time);
+      markScriptOverride(l, 'layer.timeRemap');
+    }),
+  );
+}
+
+/** Let layers run backwards. Returns how many have something in them that could be turned around. */
+export function reverseLayers(ids: string[]): number {
+  let changed = 0;
+  doc.apply('Reverse', (p) => {
+    const comp = compOf(p);
+    if (!comp) return;
+    const all = coreReverseLayers(p, comp, ids);
+    for (const [l, paths] of all) for (const path of paths) markScriptOverride(l, path);
+    changed = all.size;
+  });
+  return changed;
 }
 
 export function toggleSeparatePosition(id: string): void {
@@ -773,6 +805,31 @@ export function setKeysEasing(keys: string[], easing: Easing | string): void {
           const prop = getPropForEdit(l, path);
           if (!prop) continue;
           setKeyframeEasing(prop, ids, easing);
+          markScriptOverride(l, path);
+        }
+      });
+    }
+  });
+}
+
+/** Let what happens between the selected keyframes run backwards, as one block. */
+export function reverseKeys(keys: string[]): void {
+  const comp = activeComp();
+  const times = keys.flatMap((key) => {
+    const { layerId, path, kfId } = parseKeyId(key);
+    const layer = comp && findLayer(comp, layerId);
+    const kf = layer && getProp(layer, path)?.keyframes?.find((k) => k.id === kfId);
+    return kf ? [layer.startTime + kf.time * (layer.stretch || 1)] : [];
+  });
+  if (times.length < 2) return;
+  const ends = Math.min(...times) + Math.max(...times);
+  doc.apply('Reverse keyframes', (p) => {
+    for (const [layerId, paths] of groupKeys(keys)) {
+      eachLayer(p, [layerId], (l) => {
+        for (const [path, ids] of paths) {
+          const prop = getPropForEdit(l, path);
+          if (!prop) continue;
+          reverseKeyframes(prop, ids, (ends - 2 * l.startTime) / (l.stretch || 1));
           markScriptOverride(l, path);
         }
       });

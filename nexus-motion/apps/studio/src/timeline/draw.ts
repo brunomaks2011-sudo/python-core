@@ -1,5 +1,5 @@
 /** Canvas rendering of the timeline ruler and tracks. */
-import { hasExpression, isContinuous, layerKeyframeTimes, type Composition, type Layer, type ValueType } from '@nexus/core';
+import { hasExpression, heardAtSpeed, isContinuous, layerKeyframeTimes, secondAt, soundPlace, type Composition, type Layer, type ValueType } from '@nexus/core';
 import type { WaveformPeaks } from '@nexus/engine';
 import { ROW_H, rowKeyTimes, rulerStep, timeToX, type Row, type TimeScale } from './model';
 
@@ -259,14 +259,24 @@ function drawWave(ctx: CanvasRenderingContext2D, pk: WaveformPeaks, L: Layer, sc
   const mid = y + h / 2;
   const from = Math.max(0, Math.floor(x0));
   const to = Math.min(width, Math.ceil(x1));
-  const rate = pk.rate;
+  const place = soundPlace(L);
+  const all = pk.max.length;
+  const second = (x: number) => secondAt(place, (x + scale.scrollX - scale.pad) / scale.pxPerSec);
+  let here = second(from);
   for (let x = from; x < to; x++) {
-    const compT = (x + scale.scrollX - scale.pad) / scale.pxPerSec;
-    const srcT = (compT - L.startTime) / (L.stretch || 1);
-    const i = Math.floor(srcT * rate);
-    if (i < 0 || i >= pk.max.length) continue;
-    const a = Math.max(Math.abs(pk.min[i]), Math.abs(pk.max[i]));
-    const bh = Math.max(1, a * h * 0.95);
+    const start = here;
+    here = second(x + 1);
+    const loud = place.at ? heardAtSpeed((here - start) * scale.pxPerSec) : 1;
+    if (!loud) continue;
+    const [first, last] = [Math.floor(Math.min(start, here) * pk.rate), Math.ceil(Math.max(start, here) * pk.rate)];
+    const step = Math.max(1, Math.floor((last - first) / 32));
+    let top = -1;
+    for (let i = first; i < Math.max(last, first + 1); i += step) {
+      const k = place.loop ? ((i % all) + all) % all : i;
+      if (k >= 0 && k < all) top = Math.max(top, -pk.min[k], pk.max[k]);
+    }
+    if (top < 0) continue;
+    const bh = Math.max(1, top * loud * h * 0.95);
     ctx.fillRect(x, mid - bh / 2, 1, bh);
   }
   ctx.restore();

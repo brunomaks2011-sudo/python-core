@@ -246,6 +246,13 @@ interface Gradient {
   start?: Vec2Like;
   end?: Vec2Like;
 }
+interface WithTime {
+  /**
+   * The second of the content that is shown: 0 is where it starts. A number lets it stand still there, null takes that back.
+   * Animate it to change how fast it runs: \`animate(clip, { timeRemap: 6, delay: 2, duration: 2, easing: "linear" })\`.
+   */
+  timeRemap?: number | null;
+}
 type MatteMode = "alpha" | "alphaInverted" | "luma" | "lumaInverted" | (string & {});
 
 interface PaintProps {
@@ -288,18 +295,18 @@ interface CreatePropsMap extends Generated {
   text: With<LayerProps_text, CommonCreateProps & PaintProps>;
   solid: With<LayerProps_solid, CommonCreateProps>;
   image: With<LayerProps_image, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
-  video: With<LayerProps_video, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
-  audio: With<LayerProps_audio, CommonCreateProps & { /** Asset name or id */ asset?: string }>;
+  video: With<LayerProps_video, CommonCreateProps & WithTime & { /** Asset name or id */ asset?: string }>;
+  audio: With<LayerProps_audio, CommonCreateProps & WithTime & { /** Asset name or id */ asset?: string }>;
   null: With<LayerProps_null, CommonCreateProps>;
   nullObject: CreatePropsMap["null"];
   group: With<LayerProps_group, CommonCreateProps>;
-  composition: With<LayerProps_precomp, CommonCreateProps & { /** Composition name or id */ composition?: string }>;
+  composition: With<LayerProps_precomp, CommonCreateProps & WithTime & { /** Composition name or id */ composition?: string }>;
   comp: CreatePropsMap["composition"];
   precomp: CreatePropsMap["composition"];
   adjustment: With<LayerProps_adjustment, CommonCreateProps>;
-  shader: CommonCreateProps & LayerProps_shader & { [uniform: string]: unknown };
-  particles: With<LayerProps_particles, CommonCreateProps>;
-  scene3d: With<LayerProps_scene3d, CommonCreateProps & { objects?: ReadonlyArray<{ kind: Object3DKind | (string & {}) } & Record<string, unknown>> }>;
+  shader: CommonCreateProps & WithTime & LayerProps_shader & { [uniform: string]: unknown };
+  particles: With<LayerProps_particles, CommonCreateProps & WithTime>;
+  scene3d: With<LayerProps_scene3d, CommonCreateProps & WithTime & { objects?: ReadonlyArray<{ kind: Object3DKind | (string & {}) } & Record<string, unknown>> }>;
   "3d": CreatePropsMap["scene3d"];
   camera: With<LayerProps_camera, CommonCreateProps>;
 }
@@ -344,6 +351,8 @@ interface AnimateOptions {
   repeat?: number;
   /** Alternate direction on repeats. */
   yoyo?: boolean;
+  /** Videos, sounds, compositions, particles, shaders and 3D scenes: the second of their content that they get to. Before that they run as usual, after it they stand still. */
+  timeRemap?: number;
   /** Target values: x, y, scale, rotation, opacity, color, any layer or effect property. */
   [prop: string]: unknown;
 }
@@ -402,6 +411,8 @@ declare class LayerHandle {
   /** Add a 3D object (3D scene layers only). */
   object<K extends Object3DKind>(kind: K, props?: ObjectPropsMap[K]): ObjectHandle;
   trim(start: number, end: number): this;
+  /** Let it run backwards: the animation it has so far and what it shows. A group takes its members along. */
+  reverse(): this;
   /** The outline of a shape in composition coordinates, at a time (default: the layer start). */
   outline(time?: number): PathValue;
   /**

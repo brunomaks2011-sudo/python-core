@@ -84,6 +84,7 @@ const hasKeys = () => sel().keys.length > 0;
 /** Items of the project stay selected while people work elsewhere, so the panel has to be in use too. */
 const hasItems = () => sel().items.length > 0 && layout.isActive('project');
 const oneLayer = () => sel().layers.length === 1;
+const hasOwnTime = () => A.withOwnTime(sel().layers).length > 0;
 const selectedLayer = () => {
   const comp = editor.comp();
   return comp && oneLayer() ? findLayer(comp, sel().layers[0]) : undefined;
@@ -228,7 +229,9 @@ register([
   { id: 'layer.mute', label: 'Toggle Mute', category: 'Layer', run: () => A.setLayerFields(sel().layers, { muted: !selectedLayer()?.muted }, 'Toggle mute'), enabled: () => oneLayer() && layerCanSound(selectedLayer()!) },
   { id: 'layer.solo', label: 'Toggle Solo', category: 'Layer', run: () => A.setLayerFields(sel().layers, { solo: !selectedLayer()?.solo }), enabled: oneLayer },
   { id: 'layer.lock', label: 'Toggle Lock', category: 'Layer', shortcut: 'Mod+L', run: () => A.setLayerFields(sel().layers, { locked: !selectedLayer()?.locked }), enabled: oneLayer },
-  { id: 'layer.timeRemap', label: 'Enable / Disable Time Remapping', category: 'Layer', shortcut: 'Mod+Alt+T', run: () => A.toggleTimeRemap(sel().layers[0]), enabled: oneLayer },
+  { id: 'layer.timeRemap', label: 'Enable / Disable Time Remapping', category: 'Layer', shortcut: 'Mod+Alt+T', run: () => A.toggleTimeRemap(sel().layers), enabled: hasOwnTime },
+  { id: 'layer.freeze', label: 'Freeze Frame at Playhead', category: 'Layer', run: () => A.freezeLayers(sel().layers), enabled: hasOwnTime },
+  { id: 'layer.reverse', label: 'Reverse', category: 'Layer', shortcut: 'Mod+Alt+R', run: reverse, enabled: hasLayers },
   { id: 'layer.separate', label: 'Separate Position Dimensions', category: 'Layer', run: () => A.toggleSeparatePosition(sel().layers[0]), enabled: oneLayer },
   { id: 'layer.orient', label: 'Orient to Path', category: 'Layer', shortcut: 'Mod+Alt+O', run: () => A.toggleOrient(sel().layers), enabled: hasLayers, checked: () => A.isOriented(sel().layers) },
   { id: 'layer.mask', label: 'New Mask (Rectangle)', category: 'Layer', shortcut: 'Mod+Shift+N', run: () => void A.addMask(sel().layers[0], 'rect'), enabled: () => !!getLayerType(selectedLayer()?.type ?? '')?.masks },
@@ -241,6 +244,7 @@ register([
   { id: 'key.easyEaseOut', label: 'Easy Ease Out', category: 'Animation', shortcut: 'Mod+Shift+F9', run: () => A.easyEaseKeys(sel().keys, 'out'), enabled: hasKeys },
   { id: 'key.linear', label: 'Linear Interpolation', category: 'Animation', run: () => A.setKeysEasing(sel().keys, { type: 'linear' }), enabled: hasKeys },
   { id: 'key.hold', label: 'Toggle Hold Keyframe', category: 'Animation', shortcut: 'Mod+Alt+H', run: () => A.toggleHold(sel().keys), enabled: hasKeys },
+  { id: 'key.reverse', label: 'Reverse Keyframes', category: 'Animation', run: () => A.reverseKeys(sel().keys), enabled: () => sel().keys.length > 1 },
   { id: 'key.smoothPath', label: 'Smooth Motion Path', category: 'Animation', run: () => A.editMotionPaths('Smooth motion path', smoothMotionPath), enabled: hasMotionPath },
   { id: 'key.straightPath', label: 'Straighten Motion Path', category: 'Animation', run: () => A.editMotionPaths('Straighten motion path', straightenMotionPath), enabled: hasMotionPath },
   { id: 'key.evenSpeed', label: 'Even Out Speed Along Path', category: 'Animation', run: () => A.editMotionPaths('Even out speed', evenMotionSpeed), enabled: hasMotionPath },
@@ -325,6 +329,10 @@ register([
 
 function announce(what: string, label: string | null) {
   if (label) ui.status(`${what}: ${label}`);
+}
+
+function reverse() {
+  if (!A.reverseLayers(sel().layers)) ui.toast('There is nothing to reverse: nothing moves in this layer.', 'info');
 }
 
 /** Dissolve the selected groups and say what did not survive. */

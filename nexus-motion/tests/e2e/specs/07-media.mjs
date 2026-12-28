@@ -111,7 +111,7 @@ export default {
       assert.equal(await color(2.5), 'blue');
       // time remapping: jump into the blue half at 0.2 s (adds a keyframe at the playhead)
       await app.studio((s, l) => s.actions.setLayerTiming([l], 'in', 0, false), id);
-      await app.studio((s, l) => s.actions.toggleTimeRemap(l), id);
+      await app.studio((s, l) => s.actions.toggleTimeRemap([l]), id);
       await app.time(0.2);
       await app.studio((s, l) => s.actions.setProp([l], 'timeRemap', 1.6), id);
       assert.equal(await color(0.2), 'blue', 'remapped');
@@ -130,7 +130,7 @@ export default {
         const [a, b] = [s.actions.addAssetLayer(id), s.actions.addAssetLayer(id)];
         s.actions.setProp([a], 'transform.position', [160, 90]);
         s.actions.setProp([b], 'transform.position', [160, 270]);
-        s.actions.toggleTimeRemap(b);
+        s.actions.toggleTimeRemap([b]);
         s.doc.apply('Backwards', (p) => {
           const remap = p.compositions[0].layers.find((l) => l.id === b).timeRemap;
           remap.keyframes = [{ ...remap.keyframes[0], time: 0, value: 29 / 30 }, { ...remap.keyframes[1], time: 29 / 30, value: 0 }];

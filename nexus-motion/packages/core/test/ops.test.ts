@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createComposition, createLayer, createProject, deleteLayers, easyEase, evaluateProp, layerKeyframeTimes, listLayerProps, moveKeyframes,
-  normalizeGroups, precompose, replaceShaderCode, setLayerProp, setPropValue, setSeparatePosition, splitLayer, toggleAnimated, type AnimProp,
+  normalizeGroups, precompose, replaceShaderCode, reverseKeyframes, setLayerProp, setPropValue, setSeparatePosition, splitLayer, toggleAnimated, type AnimProp,
 } from '../src';
 
 describe('document operations', () => {
@@ -23,6 +23,39 @@ describe('document operations', () => {
     const p: AnimProp = { value: 0, keyframes: [{ id: 'a', time: 0, value: 0 }, { id: 'b', time: 1, value: 1 }, { id: 'c', time: 2, value: 2 }] };
     moveKeyframes(p, new Set(['b']), 1);
     expect(p.keyframes!.map((k) => k.time)).toEqual([0, 2]);
+  });
+
+  it('turns keyframes around', () => {
+    const make = (): AnimProp => ({
+      value: 0,
+      keyframes: [
+        { id: 'a', time: 1, value: 0, easing: { type: 'named', name: 'easeInCubic' } },
+        { id: 'b', time: 2, value: 50, easing: { type: 'bezier', x1: 0.1, y1: 0.9, x2: 0.4, y2: 1.3 } },
+        { id: 'c', time: 5, value: 20, easing: { type: 'hold' } },
+      ],
+    });
+    const [p, old] = [make(), make()];
+    reverseKeyframes(p);
+    expect(p.keyframes!.map((k) => [k.id, k.time])).toEqual([['c', 1], ['b', 4], ['a', 5]]);
+    for (const t of [1, 1.4, 2.7, 3.9, 4, 4.5, 5]) expect(evaluateProp(p, t, 'number'), `at ${t}`).toBeCloseTo(evaluateProp(old, 6 - t, 'number') as number, 4);
+    expect(p.keyframes![2].easing).toEqual({ type: 'hold' }); // of the last one: for what comes after it
+    reverseKeyframes(p);
+    for (const t of [1, 1.4, 2.7, 4.9]) expect(evaluateProp(p, t, 'number')).toBeCloseTo(evaluateProp(old, t, 'number') as number, 4);
+
+    // only some of them; one that lands on another takes its place
+    const q = make();
+    q.keyframes!.push({ id: 'd', time: 9, value: 7 });
+    reverseKeyframes(q, new Set(['a', 'b']));
+    expect(q.keyframes!.map((k) => [k.id, k.time])).toEqual([['b', 1], ['a', 2], ['c', 5], ['d', 9]]);
+    reverseKeyframes(q, new Set(['a', 'd']), 11); // around another middle
+    expect(q.keyframes!.map((k) => [k.id, k.time])).toEqual([['b', 1], ['d', 2], ['c', 5], ['a', 9]]);
+
+    // a curved way stays the same way
+    const way = (): AnimProp => ({ value: [0, 0], keyframes: [{ id: 'a', time: 0, value: [0, 0], outTangent: [80, 0] }, { id: 'b', time: 2, value: [100, 100], inTangent: [0, -60] }] });
+    const [w, before] = [way(), way()];
+    reverseKeyframes(w);
+    const at = (prop: AnimProp, t: number) => (evaluateProp(prop, t, 'vec2') as number[]).map((v) => Math.round(v * 100) / 100);
+    for (const t of [0, 0.5, 1.3]) expect(at(w, t)).toEqual(at(before, 2 - t));
   });
 
   it('applies easy ease', () => {

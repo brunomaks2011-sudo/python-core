@@ -41,6 +41,7 @@ export * from './animation/sound';
 export * from './physics';
 
 export * from './project/ops';
+export * from './project/time';
 export * from './project/hierarchy';
 export * from './project/items';
 export * from './project/scriptMerge';

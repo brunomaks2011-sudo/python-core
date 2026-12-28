@@ -28,6 +28,7 @@ import {
   gradientColor,
   getPropForEdit,
   getPropType,
+  hasOwnTime,
   headingFrames,
   insertKeyframe,
   isBlendMode,
@@ -45,8 +46,10 @@ import {
   pathKeyframes,
   projectPath,
   rectPath,
+  remapTime,
   reparentLayers,
   replaceKeyframes,
+  reverseLayers,
   roundTo,
   setGroupPivot,
   setKeyframe,
@@ -165,7 +168,7 @@ export const TYPE_ALIASES: Record<string, LayerType> = {
 const ANIM_KEYS = new Set(['duration', 'delay', 'at', 'easing', 'ease', 'from', 'stagger', 'yoyo', 'repeat', 'hold', 'along', 'orient']);
 const TRANSFORM_KEYS = new Set(TRANSFORM_PROPS.map((p) => p.key));
 /** Other names for properties; which of them a layer has depends on its type (see find()). */
-const SHORT_NAMES = ['z', 'anchorX', 'anchorY', 'scaleX', 'scaleY', 'color', 'strokeColor', 'radius', 'width', 'height', 'size', 'sides'];
+const SHORT_NAMES = ['z', 'anchorX', 'anchorY', 'scaleX', 'scaleY', 'color', 'strokeColor', 'radius', 'width', 'height', 'size', 'sides', 'timeRemap'];
 /** What create() and set() also take, besides the properties. */
 const OPTION_NAMES = [...LAYER_OPTIONS, 'gradient', 'stroke', 'points', 'd', 'svg', 'objects'];
 
@@ -297,6 +300,7 @@ export class LayerHandle {
   get(prop: string, time = this.layer.inPoint): unknown {
     if (isApart(this, prop)) return [this.get('x', time), this.get('y', time)];
     const t = this.b.target(this, prop);
+    if (t.path === 'timeRemap' && !this.layer.timeRemap?.enabled) return this.b.localTime(this.layer, time);
     const p = getPropForEdit(this.layer, t.path);
     if (!p) return undefined;
     const v = evaluateProp(p, this.b.localTime(this.layer, time), t.type);
@@ -373,6 +377,12 @@ export class LayerHandle {
     this.layer.inPoint = Number(start);
     this.layer.outPoint = Number(end);
     this.b.hasEnd(this.layer);
+    return this;
+  }
+
+  /** Let it run backwards: all animation it has so far, and what it shows. */
+  reverse(): this {
+    this.b.reverse(this);
     return this;
   }
 
@@ -486,6 +496,8 @@ export class SceneBuilder {
   private keyframeCount = 0;
   /** Layers without an end of their own: they last as long as the composition. */
   private readonly untilEnd = new Set<Layer>();
+  /** Time remapping that was only added for an expression, with the keyframes that give it the usual time. */
+  private readonly usualTime = new Map<Layer, Keyframe[]>();
   private readonly limits: SceneLimits;
   /** The composition with the settings this script has made so far. */
   readonly comp: Composition;
@@ -740,6 +752,7 @@ export class SceneBuilder {
     const found = this.find(h, key);
     if (found) return found;
     const layer = h.layer;
+    if (key === 'timeRemap') throw new ScriptError(`"${layer.name}": nothing runs by itself in a ${layer.type} layer, so it has no timeRemap. Videos, sounds, compositions, particles, shaders and 3D scenes have it`);
     const generator = this.generated.get(layer);
     if (generator?.params.some((p) => p.key === key)) throw new ScriptError(`${generator.name}: "${key}" is given when it is made and cannot change after that. Set or animate x, y, scale, rotation and opacity instead`);
     const known = ['x', 'y', 'scale', 'rotation', 'opacity', 'anchor', ...layerPropDescriptors(layer).map((p) => p.key)];
@@ -792,6 +805,8 @@ export class SceneBuilder {
         break;
       case 'sides':
         return { path: 'props.points', type: 'number' };
+      case 'timeRemap':
+        return hasOwnTime(layer) ? { path: 'timeRemap', type: 'number' } : null;
     }
     if (key.startsWith('transform.') || key.startsWith('props.')) {
       return { path: key, type: getPropType(layer, key), options: layerPropDescriptors(layer).find((p) => `props.${p.key}` === key)?.options };
@@ -822,7 +837,10 @@ export class SceneBuilder {
     return { path: `objects.${o.object.id}.${prop}`, type: pd.type, options: pd.options };
   }
 
-  private prop(layer: Layer, path: string): AnimProp {
+  /** @internal */
+  prop(layer: Layer, path: string): AnimProp {
+    // switched off is as good as not there
+    if (path === 'timeRemap' && !layer.timeRemap?.enabled) layer.timeRemap = null;
     const p = getPropForEdit(layer, path, () => ({ value: 0 }));
     if (!p) throw new ScriptError(`Cannot address property "${path}"`);
     return p;
@@ -870,9 +888,24 @@ export class SceneBuilder {
   expressionTarget(h: LayerHandle, t: Target, code: string): void {
     if (typeof code !== 'string') throw new ScriptError('expression(prop, code): code must be a string');
     if (t.component !== undefined) throw new ScriptError(`Expressions apply to whole properties; use "${t.path.split('.').pop()}" instead of a single dimension`);
+    if (t.path === 'timeRemap' && !h.layer.timeRemap?.enabled) this.remapForExpression(h.layer);
     const p = this.prop(h.layer, t.path);
     p.expression = code;
     p.expressionEnabled = true;
+  }
+
+  /** `value` is the usual time in expressions of timeRemap. */
+  private remapForExpression(layer: Layer): void {
+    remapTime(this.ctx.project, layer);
+    this.usualTime.set(layer, layer.timeRemap!.keyframes!);
+  }
+
+  /** @internal */
+  reverse(h: LayerHandle): void {
+    const changed = reverseLayers(this.ctx.project, this.withAll(h.layer), [h.id]);
+    if (!changed.size) this.warn(`${h.name}: there is nothing to reverse, because nothing moves in it so far`);
+    // these have an end of their own now
+    for (const [layer, paths] of changed) if (paths.includes('layer.timing')) this.untilEnd.delete(layer);
   }
 
   expression(h: LayerHandle, prop: string, code: string): void {
@@ -993,6 +1026,12 @@ export class SceneBuilder {
           break;
         case 'closed':
           continue;
+        case 'timeRemap':
+          if (v === null || v === false) {
+            layer.timeRemap = null;
+            continue;
+          }
+          break;
         case 'd':
         case 'svg':
           if (layer.type === 'shape') {
@@ -1466,17 +1505,26 @@ export class SceneBuilder {
 
   private tween(h: LayerHandle, t: Target, fromV: unknown, toV: unknown, t0: number, t1: number, easing: ReturnType<typeof parseEasing>, repeat: number, yoyo: boolean): number {
     const layer = h.layer;
+    const usual = t.path === 'timeRemap' && !layer.timeRemap?.enabled;
     const p = this.prop(layer, t.path);
     const lt0 = this.localTime(layer, t0);
     const lt1 = this.localTime(layer, t1);
+    if (usual) {
+      // until then it runs as it would without this
+      const first = Math.max(0, this.localTime(layer, layer.inPoint));
+      p.value = Math.max(0, lt0);
+      if (lt0 - first > 1e-6) p.keyframes = [first, lt0].map((time) => ({ id: uid('kf'), time, value: time }));
+    }
     const what = `${layer.name}.${t.path}`;
     const startBase = evaluateProp(p, lt0, t.type);
     const a = fromV !== undefined ? this.fullValue(layer, t, fromV, startBase, what) : startBase;
     // vector components merge into the value the property has at each end, so animating
     // scaleX and scaleY in one call (or x and y) composes instead of overwriting
-    const endBase = evaluateProp(p, lt1, t.type);
+    const endBase = usual ? Math.max(0, lt1) : evaluateProp(p, lt1, t.type);
     const b = toV !== undefined ? this.fullValue(layer, t, toV, endBase, what) : endBase;
     if (lt1 - lt0 > 1e-6) this.keepPace(p, t.type, lt0, lt1, a);
+    // before a jump it goes on moving until then
+    else if (p.keyframes?.some((k) => k.time < lt0 - 1e-3) && p.keyframes.some((k) => k.time > lt0 - 1e-6)) insertKeyframe(p, lt0 - 1e-3, t.type);
     // a tween overrides keyframes inside its span
     if (p.keyframes?.length) p.keyframes = p.keyframes.filter((k) => k.time < lt0 - 1e-6 || k.time > lt1 + 1e-6);
     this.keyframeCount += 2 + repeat * 2;
@@ -1553,6 +1601,13 @@ export class SceneBuilder {
       if (l.groupId && !known.has(l.groupId)) l.groupId = null;
       if (l.parentId && !known.has(l.parentId)) l.parentId = null;
       if (l.matte && !known.has(l.matte.layerId)) l.matte = null;
+    }
+    // the ends of these may have changed since
+    for (const [l, keyframes] of this.usualTime) {
+      const { timeRemap } = l;
+      if (timeRemap?.keyframes !== keyframes) continue;
+      remapTime(this.ctx.project, l);
+      l.timeRemap = { ...timeRemap, ...l.timeRemap };
     }
     const comp: CompPatch = { ...this.patch };
     if (this.markers.length) comp.markers = this.markers;

@@ -1,107 +1,21 @@
 /**
- * Audio for previews and exports. Audio layers and the soundtracks of video layers are
- * collected recursively through precompositions, mapped to root-composition time, and
- * scheduled on WebAudio (live playback) or an OfflineAudioContext (export mixdown).
+ * Audio for previews and exports. The sounds of a composition (see clips.ts) are scheduled on
+ * WebAudio (live playback) or an OfflineAudioContext (export mixdown). What does not run
+ * evenly is worked out here (see bent.ts), piece by piece, shortly before it is heard.
  */
-import { CompositionEvaluator, findComposition, hasExpression, isAnimated, type AnimProp, type Composition, type ExpressionResolver, type Layer, type Project } from '@nexus/core';
+import type { ExpressionResolver, Project } from '@nexus/core';
 import type { AssetCache } from '../assets/AssetCache';
+import { nextTask } from '../gl/wait';
+import { addPiece, planPiece, type BentMix } from './bent';
+import { collectAudioClips, isBent, type AudioClip, type BentClip } from './clips';
 
-export interface AudioClip {
-  /** Unique path of layer ids from the root composition. */
-  key: string;
-  layerId: string;
-  compId: string;
-  assetId: string;
-  /** Root time at which source time 0 would play. */
-  origin: number;
-  /** Source seconds per root second. */
-  rate: number;
-  /** Audible window in root time. */
-  start: number;
-  end: number;
-  loop: boolean;
-  /** True when volume or pan are animated (needs automation). */
-  animated: boolean;
-  gain(rootTime: number): number;
-  pan(rootTime: number): number;
-}
-
-interface CollectOptions {
-  expressions?: ExpressionResolver;
-}
-
-const MAX_DEPTH = 12;
-
-function isDynamic(p: AnimProp | undefined): boolean {
-  return isAnimated(p) || hasExpression(p);
-}
-
-/** Collect every audible clip of a composition (pure: no WebAudio needed). */
-export function collectAudioClips(project: Project, compId: string, opts: CollectOptions = {}): AudioClip[] {
-  const out: AudioClip[] = [];
-  const root = findComposition(project, compId);
-  if (!root) return out;
-  const walk = (comp: Composition, a: number, b: number, w0: number, w1: number, path: string, depth: number) => {
-    if (depth > MAX_DEPTH || w1 <= w0) return;
-    const ev = new CompositionEvaluator(project, comp, { expressions: opts.expressions });
-    const soloActive = comp.layers.some((l) => l.solo);
-    const groupMuted = (l: Layer): boolean => {
-      let g = l.groupId ? ev.layer(l.groupId) : undefined;
-      for (let i = 0; g && i < 64; i++) {
-        if (g.muted) return true;
-        g = g.groupId ? ev.layer(g.groupId) : undefined;
-      }
-      return false;
-    };
-    for (const layer of comp.layers) {
-      if (layer.muted || (soloActive && !layer.solo) || groupMuted(layer)) continue;
-      const stretch = layer.stretch || 1;
-      const l0 = Math.max(w0, a + b * layer.inPoint);
-      const l1 = Math.min(w1, a + b * layer.outPoint);
-      if (l1 <= l0) continue;
-      // root = a + b * compTime ; compTime = startTime + layerTime * stretch
-      const origin = a + b * layer.startTime;
-      const scale = b * stretch; // root seconds per layer second
-      if (layer.type === 'precomp') {
-        const nested = layer.source?.compositionId ? findComposition(project, layer.source.compositionId) : undefined;
-        if (!nested) continue;
-        const n0 = Math.max(l0, origin);
-        const n1 = Math.min(l1, origin + scale * nested.duration);
-        walk(nested, origin, scale, n0, n1, `${path}/${layer.id}`, depth + 1);
-        continue;
-      }
-      if (layer.type !== 'audio' && layer.type !== 'video') continue;
-      const assetId = layer.source?.assetId;
-      const asset = assetId ? project.assets.find((x) => x.id === assetId) : undefined;
-      if (!asset || (asset.kind !== 'audio' && asset.kind !== 'video')) continue;
-      if (asset.kind === 'video' && asset.hasAudio === false) continue;
-      const volumeProp = layer.props.volume;
-      const panProp = layer.props.pan;
-      const animated = isDynamic(volumeProp) || isDynamic(panProp);
-      const loop = !!ev.value(layer, 'props.loop', layer.inPoint, false);
-      // footage is silent before its first sample unless it loops
-      const start = loop ? l0 : Math.max(l0, origin);
-      if (l1 <= start) continue;
-      const toComp = (t: number) => (t - a) / b;
-      out.push({
-        key: `${path}/${layer.id}`,
-        layerId: layer.id,
-        compId: comp.id,
-        assetId: asset.id,
-        origin,
-        rate: 1 / scale,
-        start,
-        end: l1,
-        loop,
-        animated,
-        gain: (t) => Math.max(0, Number(ev.value(layer, 'props.volume', toComp(t), 1))),
-        pan: (t) => Math.max(-1, Math.min(1, Number(ev.value(layer, 'props.pan', toComp(t), 0)))),
-      });
-    }
-  };
-  walk(root, 0, 1, 0, root.duration, '', 0);
-  return out;
-}
+/** Expressions that are evaluated elsewhere, so that their values can take a moment. */
+export type AwaitedExpressions = ExpressionResolver & {
+  /** Whether the values of a frame are there. */
+  ready?(compId: string, time: number): boolean;
+  /** Resolves when all that was asked for has been evaluated. */
+  flush?(): Promise<void>;
+};
 
 /** Min/max peaks for waveform drawing. */
 export interface WaveformPeaks {
@@ -149,7 +63,7 @@ interface Scheduled {
   nodes: AudioNode[];
 }
 
-/** Schedule clips on any BaseAudioContext. `from` = root time at context time `ctxStart`. */
+/** Schedule clips that run evenly on any BaseAudioContext. `from` = root time at context time `ctxStart`. */
 function scheduleClips(
   ctx: BaseAudioContext,
   dest: AudioNode,
@@ -162,6 +76,7 @@ function scheduleClips(
 ): Scheduled[] {
   const out: Scheduled[] = [];
   for (const clip of clips) {
+    if (isBent(clip)) continue;
     const s = scheduleClip(ctx, dest, clip, buffers(clip.assetId), from, ctxStart, until, fade);
     if (s) out.push(s);
   }
@@ -230,7 +145,51 @@ function scheduleClip(
 }
 
 export interface PlayOptions {
-  expressions?: ExpressionResolver;
+  expressions?: AwaitedExpressions;
+}
+
+/** Seconds of sound that are worked out at once, and how far ahead of what is heard. */
+const PIECE = 0.5;
+const AHEAD = 1.5;
+/** What follows each other fades into one another for this long. */
+const SEAM = 0.004;
+/** So long before it is heard, a sound is started. */
+const LEAD = 0.03;
+
+const stereo = (b: AudioBuffer) => [b.getChannelData(0), b.getChannelData(1)] as [Float32Array, Float32Array];
+
+/** Fade a sound in and out within so many samples. */
+function ramp(channels: readonly Float32Array[], into: number, out: number): void {
+  for (const data of channels) {
+    for (let i = 0; i < into; i++) data[i] *= i / into;
+    for (let i = 0; i < out; i++) data[data.length - 1 - i] *= (i + 1) / (out + 1);
+  }
+}
+
+/** Asks expressions, and knows whether an answer is still on its way. */
+class Asking {
+  private missing = false;
+  readonly resolver: ExpressionResolver | undefined;
+
+  constructor(private readonly expressions: AwaitedExpressions | undefined) {
+    this.resolver =
+      expressions &&
+      ((compId, layerId, path, time) => {
+        if (expressions.ready && !expressions.ready(compId, time)) this.missing = true;
+        // in passing: the picture shows another moment
+        return expressions(compId, layerId, path, time, true);
+      });
+  }
+
+  /** Ask until every answer is there. A value can depend on another one, so it can take several rounds. */
+  async all<T>(ask: () => T): Promise<T> {
+    for (let round = 0; ; round++) {
+      this.missing = false;
+      const answer = ask();
+      if (!this.missing || !this.expressions?.flush || round > 16) return answer;
+      await this.expressions.flush();
+    }
+  }
 }
 
 export class AudioEngine {
@@ -241,7 +200,12 @@ export class AudioEngine {
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;
   private playing: Scheduled[] = [];
+  /** Everything that plays goes through here, so that it can fade. */
+  private bus: GainNode | null = null;
+  /** What was found when it was started or changed last. */
+  private heard: AudioClip[] = [];
   private session = 0;
+  private snippets = 0;
   private from = 0;
   private ctxStart = 0;
   private failed = new Set<string>();
@@ -335,51 +299,154 @@ export class AudioEngine {
     if (!this.available) return;
     const ctx = this.context();
     void ctx.resume();
-    const session = ++this.session;
     this.active = true;
     this.from = from;
-    this.ctxStart = ctx.currentTime + 0.03;
+    this.ctxStart = ctx.currentTime + LEAD;
+    this.begin(project, compId, from, opts);
+  }
+
+  /** The project was changed while it plays. What is heard changes with it, and the clock runs on. */
+  update(project: Project, compId: string, opts: PlayOptions = {}): void {
+    if (!this.active || !this.ctx) return;
+    const same = (a: AudioClip, b: AudioClip | undefined) => a.key === b?.key && a.assetId === b.assetId && a.basis.length === b.basis.length && a.basis.every((v, i) => v === b.basis[i]);
     const clips = collectAudioClips(project, compId, opts);
+    if (clips.length === this.heard.length && clips.every((c, i) => same(c, this.heard[i]))) return;
+    const from = this.time + LEAD;
+    this.fadeOut(this.rootToCtx(from));
+    this.begin(project, compId, from, opts, SEAM);
+  }
+
+  private rootToCtx(time: number): number {
+    return this.ctxStart + (time - this.from);
+  }
+
+  private begin(project: Project, compId: string, from: number, opts: PlayOptions, fade = SEAM / 2): void {
+    const ctx = this.ctx!;
+    const session = ++this.session;
+    const when = this.rootToCtx(from);
+    const bus = ctx.createGain();
+    // what goes on in the middle of a sound would click
+    bus.gain.setValueAtTime(0, when);
+    bus.gain.linearRampToValueAtTime(1, when + fade);
+    bus.connect(this.master!);
+    this.bus = bus;
+    const asking = new Asking(opts.expressions);
+    const clips = collectAudioClips(project, compId, { expressions: asking.resolver });
+    this.heard = clips;
+    const even = (clip: AudioClip, buf: AudioBuffer, at: number) => {
+      const s = scheduleClip(ctx, bus, clip, buf, at, this.rootToCtx(at));
+      if (s) this.playing.push(s);
+    };
+    const bent: BentClip[] = [];
     for (const clip of clips) {
       const buf = this.buffer(clip.assetId);
-      if (buf) {
-        const s = scheduleClip(ctx, this.master!, clip, buf, from, this.ctxStart);
-        if (s) this.playing.push(s);
+      if (buf && isBent(clip)) bent.push(clip);
+      else if (buf) even(clip, buf, from);
+      else {
+        this.assets.audioBuffer(clip.assetId, this.decoder())?.then(
+          (b) => {
+            if (session !== this.session) return;
+            const at = Math.max(from, this.time + LEAD);
+            if (isBent(clip)) void this.follow([clip], () => b, asking, session, at);
+            else even(clip, b, at);
+          },
+          () => this.failed.add(clip.assetId),
+        );
+      }
+    }
+    if (bent.length) void this.follow(bent, (id) => this.buffer(id), asking, session, from);
+  }
+
+  /** Work out sound that does not run evenly while it is heard, a little ahead of it. */
+  private async follow(clips: BentClip[], sound: BentMix['sound'], asking: Asking, session: number, from: number): Promise<void> {
+    const ctx = this.context();
+    const mix: BentMix = { clips, sound, rate: ctx.sampleRate, origin: from };
+    const [piece, seam] = [PIECE, SEAM].map((s) => Math.round(s * mix.rate));
+    const end = Math.max(...clips.map((c) => c.end));
+    let first = 0;
+    let fresh = true;
+    while (from + first / mix.rate < end) {
+      const plan = await asking.all(() => planPiece(mix, first, piece + seam));
+      while (session === this.session && from + first / mix.rate - this.time > AHEAD) await new Promise((r) => setTimeout(r, 100));
+      if (session !== this.session) return;
+      const when = this.rootToCtx(from + first / mix.rate);
+      if (when < ctx.currentTime) {
+        // the computer was busy: go on from where the sound is by now
+        first += Math.ceil((ctx.currentTime + LEAD - when) * mix.rate);
+        fresh = true;
         continue;
       }
-      this.assets.audioBuffer(clip.assetId, this.decoder())?.then((b) => {
-        if (session !== this.session) return;
-        const s = scheduleClip(ctx, this.master!, clip, b, Math.max(from, this.time + 0.05), this.ctxStart + Math.max(0, this.time + 0.05 - from));
-        if (s) this.playing.push(s);
-      }, () => this.failed.add(clip.assetId));
+      if (plan.length) {
+        const buffer = ctx.createBuffer(2, piece + seam, mix.rate);
+        const out = stereo(buffer);
+        addPiece(out, plan, first);
+        ramp(out, fresh ? 0 : seam, seam);
+        const s: Scheduled = { src: ctx.createBufferSource(), nodes: [] };
+        s.src.buffer = buffer;
+        s.src.connect(this.bus!);
+        s.src.start(when);
+        s.src.onended = () => {
+          s.src.disconnect();
+          this.playing = this.playing.filter((x) => x !== s);
+        };
+        this.playing.push(s);
+      }
+      first += piece;
+      fresh = false;
     }
   }
 
   /** Play a short snippet at `time` (timeline scrubbing). */
-  scrub(project: Project, compId: string, time: number, length = 0.09): void {
+  scrub(project: Project, compId: string, time: number, opts: PlayOptions = {}, length = 0.09): void {
     if (!this.available || this.active) return;
     const ctx = this.context();
     void ctx.resume();
-    const clips = collectAudioClips(project, compId);
+    const asking = new Asking(opts.expressions);
+    const clips = collectAudioClips(project, compId, { expressions: asking.resolver });
     const start = ctx.currentTime + 0.01;
     for (const s of scheduleClips(ctx, this.master!, clips, (id) => this.buffer(id), time, start, time + length, 0.01)) {
       s.src.onended = () => s.nodes.forEach((n) => n.disconnect());
     }
+    const bent = clips.filter(isBent);
+    if (bent.length) void this.snippet(bent, asking, time, length, ++this.snippets);
+  }
+
+  private async snippet(clips: BentClip[], asking: Asking, time: number, length: number, turn: number): Promise<void> {
+    const ctx = this.context();
+    const mix: BentMix = { clips, sound: (id) => this.buffer(id), rate: ctx.sampleRate, origin: time };
+    const [size, fade] = [length, 0.01].map((s) => Math.round(s * mix.rate));
+    const plan = await asking.all(() => planPiece(mix, 0, size));
+    if (!plan.length || this.active || turn !== this.snippets) return;
+    const buffer = ctx.createBuffer(2, size, mix.rate);
+    const out = stereo(buffer);
+    addPiece(out, plan, 0);
+    ramp(out, fade, fade);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.master!);
+    src.onended = () => src.disconnect();
+    src.start(ctx.currentTime + 0.01);
   }
 
   stop(): void {
     this.session++;
-    for (const s of this.playing) {
-      try {
-        s.src.stop();
-      } catch {
-        /* not started */
-      }
-      s.src.disconnect();
-      s.nodes.forEach((n) => n.disconnect());
-    }
-    this.playing = [];
+    if (this.ctx) this.fadeOut(this.ctx.currentTime);
+    this.heard = [];
     this.active = false;
+  }
+
+  /** Let what plays end at a time of the audio clock, without a click. */
+  private fadeOut(when: number): void {
+    const { bus, playing } = this;
+    this.playing = [];
+    this.bus = null;
+    if (!bus) return;
+    const end = when + SEAM;
+    bus.gain.cancelScheduledValues(when);
+    bus.gain.setValueAtTime(1, when);
+    bus.gain.linearRampToValueAtTime(0, end);
+    for (const s of playing) s.src.stop(end);
+    setTimeout(() => bus.disconnect(), (end - this.ctx!.currentTime) * 1000 + 100);
   }
 
   /** RMS levels of the master bus per channel (0..1) for meters. */
@@ -401,9 +468,10 @@ export class AudioEngine {
     compId: string,
     start: number,
     end: number,
-    opts: { sampleRate?: number; channels?: number; expressions?: ExpressionResolver; signal?: AbortSignal } = {},
+    opts: { sampleRate?: number; channels?: number; expressions?: AwaitedExpressions; signal?: AbortSignal } = {},
   ): Promise<AudioBuffer | null> {
-    const clips = collectAudioClips(project, compId, { expressions: opts.expressions }).filter((c) => c.end > start && c.start < end);
+    const asking = new Asking(opts.expressions);
+    const clips = collectAudioClips(project, compId, { expressions: asking.resolver }).filter((c) => c.end > start && c.start < end);
     if (!clips.length || typeof OfflineAudioContext === 'undefined') return null;
     const buffers = new Map<string, AudioBuffer>();
     await Promise.all(
@@ -422,8 +490,30 @@ export class AudioEngine {
     const length = Math.max(1, Math.ceil((end - start) * sampleRate));
     const ctx = new OfflineAudioContext(opts.channels ?? 2, length, sampleRate);
     const scheduled = scheduleClips(ctx, ctx.destination, clips, (id) => buffers.get(id), start, 0, end);
-    if (!scheduled.length) return null;
+    const bent = clips.filter((c): c is BentClip => isBent(c) && buffers.has(c.assetId));
+    if (!scheduled.length && !bent.length) return null;
+    if (bent.length) {
+      const src = ctx.createBufferSource();
+      src.buffer = await this.bentSound(ctx, length, { clips: bent, sound: (id) => buffers.get(id), rate: sampleRate, origin: start }, asking, opts.signal);
+      src.connect(ctx.destination);
+      src.start(0);
+    }
     return ctx.startRendering();
+  }
+
+  /** All that does not run evenly, in one piece. The window stays responsive meanwhile. */
+  private async bentSound(ctx: BaseAudioContext, length: number, mix: BentMix, asking: Asking, signal?: AbortSignal): Promise<AudioBuffer> {
+    const buffer = ctx.createBuffer(2, length, mix.rate);
+    const [left, right] = [buffer.getChannelData(0), buffer.getChannelData(1)];
+    const piece = Math.round(PIECE * mix.rate);
+    for (let first = 0; first < length; first += piece) {
+      const size = Math.min(piece, length - first);
+      const plan = await asking.all(() => planPiece(mix, first, size));
+      addPiece([left.subarray(first, first + size), right.subarray(first, first + size)], plan, first);
+      await nextTask();
+      signal?.throwIfAborted();
+    }
+    return buffer;
   }
 
   destroy(): void {

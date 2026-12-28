@@ -146,6 +146,8 @@ const HANDLE = `A layer handle has:
 - bounds(time?) → {x, y, width, height, left, top, right, bottom}: the room it takes, in composition pixels, x and y are its middle
 - mask({rect: [w,h] | ellipse: [w,h] | circle: r | points | d, x, y, radius, feather, inverted, mode: "add"|"subtract"|"intersect", opacity}): x, y relative to the layer's center
 - matte(sourceLayer, "alpha"|"alphaInverted"|"luma"|"lumaInverted"), trim(start, end)
+- reverse(): its animation so far and what it shows run backwards, a group with its members
+- timeRemap, a property of video, audio, composition, particles, shader and scene3d layers: the second of the content that is shown. animate(clip, {timeRemap: 2.5, delay: 2, duration: 2, easing: "linear"}) runs as usual until 2 s, then at a quarter of the speed, and stands still at 2.5 after that; set({timeRemap: 1}) freezes it at second 1; from: {timeRemap: 4}, timeRemap: 0 plays backwards. In an expression value is the usual time: expression("timeRemap", "value % 2") loops. The sound follows
 - parent(layer): follow it from now on without moving. With parent: layer in create(), x and y are relative to the parent's center (default 0, 0). Position, rotation and scale are inherited, opacity is not.
 - object(kind, props) on scene3d layers → handle with animate, key, keys, set, expression`;
 

@@ -408,6 +408,27 @@ export function partOfEasing(easing: Easing | undefined, from: number, to: numbe
   return cubic;
 }
 
+/** The easing that shows the same movement running backwards. */
+export function reverseEasing(easing: Easing | undefined): Easing | undefined {
+  if (!easing || easing.type === 'linear') return easing;
+  // what jumps at the end jumps at the beginning then
+  if (easing.type === 'hold') return { type: 'steps', steps: 1, jump: 'start' };
+  if (easing.type === 'steps') {
+    if (easing.jump === 'start') return easing.steps === 1 ? { type: 'hold' } : { type: 'steps', steps: easing.steps };
+    return { ...easing, jump: 'start' };
+  }
+  if (easing.type === 'part') return { ...easing, from: easing.to, to: easing.from };
+  if (easing.type === 'named') {
+    const name = ALIASES[easing.name] ?? easing.name;
+    const other = name.replace(/^ease(InOut|In|Out)(?=[A-Z])/, (_, way: string) => `ease${way === 'In' ? 'Out' : way === 'Out' ? 'In' : way}`);
+    if (BASE[name] && BASE[other]) return { type: 'named', name: other };
+    const curve = BEZIER_PRESETS[name];
+    if (curve) return reverseEasing({ type: 'bezier', x1: curve[0], y1: curve[1], x2: curve[2], y2: curve[3] });
+  }
+  if (easing.type === 'bezier') return { type: 'bezier', x1: tidy(1 - easing.x2), y1: tidy(1 - easing.y2), x2: tidy(1 - easing.x1), y2: tidy(1 - easing.y1) };
+  return { type: 'part', of: JSON.parse(JSON.stringify(easing)) as Easing, from: 1, to: 0 };
+}
+
 /** How far an easing goes from where it is at a moment until another one, compared to the way it has made then. */
 function reach(fn: EasingFn, from: number, to: number): number {
   const start = fn(from);
@@ -516,7 +537,7 @@ export function easingLabel(e: Easing | undefined): string {
     case 'sampled':
       return 'custom';
     case 'part':
-      return `part of ${easingLabel(e.of)}`;
+      return e.from > e.to ? `${easingLabel(e.of)}, backwards` : `part of ${easingLabel(e.of)}`;
     default:
       return 'linear';
   }

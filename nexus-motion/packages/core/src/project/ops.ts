@@ -7,7 +7,7 @@
 import { cloneValue, valuesEqual } from '../animation/interpolate';
 import { fitKeyframes } from '../animation/fit';
 import { evaluateProp, findSegment } from '../animation/keyframes';
-import { calmEasing, divisionOf, easingFunction, parseEasing, partOfEasing } from '../animation/easing';
+import { calmEasing, divisionOf, easingFunction, parseEasing, partOfEasing, reverseEasing } from '../animation/easing';
 import { buildArcLengthTableN } from '../math/bezier';
 import { roundHandles, splitSpatial } from '../math/path';
 import { uid } from '../model/ids';
@@ -129,19 +129,47 @@ export function toggleAnimated(prop: AnimProp, time: number, typeOfValue: Parame
   }
 }
 
-export function moveKeyframes(prop: AnimProp, ids: Set<string>, delta: number): void {
-  if (!prop.keyframes) return;
-  for (const k of prop.keyframes) if (ids.has(k.id)) k.time = Math.max(-3600, k.time + delta);
+/** Put keyframes in order after some have moved. One that has moved onto another takes its place. */
+function settle(prop: AnimProp, moved: ReadonlySet<string>): void {
   sortKfs(prop);
-  // collapse duplicates at identical times (keep the moved one)
   const out: Keyframe[] = [];
-  for (const k of prop.keyframes) {
+  for (const k of prop.keyframes ?? []) {
     const dup = out.findIndex((o) => Math.abs(o.time - k.time) < EPS);
     if (dup >= 0) {
-      if (ids.has(k.id)) out[dup] = k;
+      if (moved.has(k.id)) out[dup] = k;
     } else out.push(k);
   }
   prop.keyframes = out;
+}
+
+export function moveKeyframes(prop: AnimProp, ids: Set<string>, delta: number): void {
+  if (!prop.keyframes) return;
+  for (const k of prop.keyframes) if (ids.has(k.id)) k.time = Math.max(-3600, k.time + delta);
+  settle(prop, ids);
+}
+
+/**
+ * Let what happens between keyframes run backwards: they change places, and so do their curves.
+ * `ends` is the sum of the two times between which they are turned around, usually the first and the last.
+ */
+export function reverseKeyframes(prop: AnimProp, ids?: ReadonlySet<string>, ends?: number): void {
+  const row = (prop.keyframes ?? []).filter((k) => !ids || ids.has(k.id));
+  if (!row.length || (row.length < 2 && ends === undefined)) return;
+  const sum = ends ?? row[0].time + row[row.length - 1].time;
+  const put = <K extends 'easing' | 'inTangent' | 'outTangent'>(k: Keyframe, key: K, v: Keyframe[K]) => {
+    if (v) k[key] = v;
+    else delete k[key];
+  };
+  const easings = row.map((k) => k.easing);
+  row.forEach((k, i) => {
+    k.time = sum - k.time;
+    // the way to the next one is now the way that led here
+    put(k, 'easing', i ? reverseEasing(easings[i - 1]) : easings[row.length - 1]);
+    const { inTangent, outTangent } = k;
+    put(k, 'inTangent', outTangent);
+    put(k, 'outTangent', inTangent);
+  });
+  settle(prop, new Set(row.map((k) => k.id)));
 }
 
 /** Apply an easing to the segment(s) starting at the given keyframes. */

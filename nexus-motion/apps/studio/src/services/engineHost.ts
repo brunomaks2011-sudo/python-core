@@ -32,6 +32,8 @@ class EngineHost {
   private playStart = { wall: 0, time: 0 };
   private lastFrame = -1;
   private fpsCounter = { frames: 0, since: performance.now() };
+  /** The project whose sound is played, and since when. */
+  private heard: { project: Project | null; at: number } = { project: null, at: 0 };
   private viewQuality = 1;
   private lastProject: Project | null = null;
   private patience: ReturnType<typeof setTimeout> | undefined;
@@ -185,9 +187,15 @@ class EngineHost {
     this.playStart = { wall: performance.now(), time: t };
     this.lastFrame = -1;
     useEditor.setState({ playing: true });
-    this.audio?.play(useDoc.getState().project, comp.id, t, { expressions: this.expressions.resolver });
+    this.playSound(comp, t);
     this.prefetch(comp, t);
     this.queue();
+  }
+
+  private playSound(comp: Composition, from: number): void {
+    const { project } = useDoc.getState();
+    this.heard = { project, at: performance.now() };
+    this.audio?.play(project, comp.id, from, { expressions: this.expressions.resolver });
   }
 
   pause(): void {
@@ -212,12 +220,18 @@ class EngineHost {
       if (useEditor.getState().loop) {
         t = wa0;
         this.playStart = { wall: performance.now(), time: wa0 };
-        this.audio?.play(useDoc.getState().project, comp.id, wa0, { expressions: this.expressions.resolver });
+        this.playSound(comp, wa0);
       } else {
         editor.setTime(Math.max(wa0, wa1 - 1 / comp.fps));
         this.pause();
         return;
       }
+    }
+    // what is changed meanwhile is heard at once, but a slider that is dragged must not make it stutter
+    const { project } = useDoc.getState();
+    if (project !== this.heard.project && performance.now() - this.heard.at > 100) {
+      this.heard = { project, at: performance.now() };
+      this.audio?.update(project, comp.id, { expressions: this.expressions.resolver });
     }
     const frame = Math.floor(t * comp.fps + 1e-6);
     if (frame !== this.lastFrame) {
@@ -241,7 +255,7 @@ class EngineHost {
 
   scrubAudio(time: number): void {
     const comp = editor.comp();
-    if (comp && this.audio && !useEditor.getState().playing) this.audio.scrub(useDoc.getState().project, comp.id, time);
+    if (comp && this.audio && !useEditor.getState().playing) this.audio.scrub(useDoc.getState().project, comp.id, time, { expressions: this.expressions.resolver });
   }
 
   /* ------------------------------------------------------------ queries */

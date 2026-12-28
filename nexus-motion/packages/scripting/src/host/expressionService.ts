@@ -22,6 +22,8 @@ export type AsyncExpressionResolver = ExpressionResolver & {
   flush(): Promise<void>;
   /** True while frames are queued or being evaluated. */
   pending(): boolean;
+  /** Whether the values of a frame are there. */
+  ready(compId: string, time: number): boolean;
 };
 
 export interface ExpressionServiceOptions {
@@ -104,6 +106,7 @@ export class ExpressionService {
     }) as AsyncExpressionResolver;
     resolver.flush = () => this.flush();
     resolver.pending = () => this.queue.size > 0 || this.inflight !== null;
+    resolver.ready = (compId, t) => this.isCached(compId, t);
     this.resolver = resolver;
   }
 

@@ -200,6 +200,7 @@ class MacroLayer extends LayerHandle {
         return (time) => [x(time), y(time)];
       }
       const { path, component } = this.mb.target(this, prop);
+      if (path === 'timeRemap' && !this.layer.timeRemap?.enabled) return (time) => this.mb.localTime(this.layer, time);
       return (time) => {
         const v = engine.evaluate(this.comp.id, this.layer.id, path, time);
         return component !== undefined && Array.isArray(v) ? v[component] : v;
@@ -233,9 +234,12 @@ class MacroLayer extends LayerHandle {
       (coerce('vec2', v, `${this.layer.name}.position`) as number[]).forEach((n, i) => this.setOne(i ? 'y' : 'x', n, time));
       return;
     }
+    if (key === 'timeRemap' && (v === null || v === false)) {
+      this.layer.timeRemap = null;
+      return;
+    }
     const t = this.mb.target(this, key);
-    const prop = getPropForEdit(this.layer, t.path, () => ({ value: 0 }));
-    if (!prop) throw new ScriptError(`Cannot set "${key}"`);
+    const prop = this.mb.prop(this.layer, t.path);
     const lt = (time - this.layer.startTime) / (this.layer.stretch || 1);
     const mapped = t.map ? t.map(v) : v;
     let value: PropValue;

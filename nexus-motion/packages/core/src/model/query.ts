@@ -127,6 +127,7 @@ export function getPropForEdit(layer: Layer, path: string, create?: () => AnimPr
       return o ? ensure(o.props) : undefined;
     }
     case 'timeRemap':
+      if (!layer.timeRemap && create) layer.timeRemap = { ...(create() as AnimProp<number>), enabled: true };
       return layer.timeRemap ?? undefined;
   }
 }

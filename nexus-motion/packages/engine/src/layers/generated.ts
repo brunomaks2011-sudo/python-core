@@ -11,7 +11,7 @@ const vec = (v: PropValue | undefined, d: Vec2): Vec2 => (Array.isArray(v) && ty
 /** Minimal surface of CompRenderer needed by precomp layers (avoids an import cycle). */
 export interface NestedComp {
   readonly stage: Container;
-  update(frame: { project: ContentFrame['project']; time: number; viewScale: number; playing: boolean; motionBlur: boolean; transparent: boolean; expressions?: ContentFrame['expressions'] }): void;
+  update(frame: { project: ContentFrame['project']; time: number; rootTime?: number; viewScale: number; playing: boolean; motionBlur: boolean; transparent: boolean; expressions?: ContentFrame['expressions'] }): void;
   destroy(): void;
 }
 export type NestedCompFactory = (compId: string, depth: number) => NestedComp;
@@ -54,7 +54,9 @@ export class PrecompContent implements LayerContent {
     const res = Math.min(2, Math.max(0.1, frame.viewScale * Math.min(2, frame.worldScale)));
     this.res = affordable(Math.round(res * 20) / 20, comp.width, comp.height);
     this.rt = targetOfSize(this.rt, comp.width * this.res, comp.height * this.res);
-    this.nested!.update({ project: frame.project, time: frame.sourceTime, viewScale: this.res, playing: frame.playing, motionBlur: frame.motionBlur, transparent: true, expressions: frame.expressions });
+    // where its time is bent, it stands still at its ends
+    const time = frame.layer.timeRemap?.enabled ? Math.max(0, Math.min(comp.duration - 1 / comp.fps, frame.sourceTime)) : frame.sourceTime;
+    this.nested!.update({ project: frame.project, time, rootTime: frame.rootTime, viewScale: this.res, playing: frame.playing, motionBlur: frame.motionBlur, transparent: true, expressions: frame.expressions });
     frame.services.renderer.render({ container: this.nested!.stage, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
     if (this.view.texture !== this.rt) this.view.texture = this.rt;
     this.view.scale.set(1 / this.res);

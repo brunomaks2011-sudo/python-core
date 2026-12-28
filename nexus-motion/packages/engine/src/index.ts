@@ -11,7 +11,8 @@ export { videoFacts, type VideoFacts } from './assets/videoFile';
 export { CompRenderer, pointInQuad, type CompFrame, type LayerGeometry } from './compose/CompRenderer';
 export { SceneView, type ObjectPlace, type SceneCamera, type SceneTools, type Sight } from './three/SceneView';
 export { encodeWav, listenTo } from './assets/sound';
-export { AudioEngine, collectAudioClips, computePeaks, type AudioClip, type WaveformPeaks } from './audio/AudioEngine';
+export { AudioEngine, computePeaks, type AwaitedExpressions, type PlayOptions, type WaveformPeaks } from './audio/AudioEngine';
+export { collectAudioClips, type AudioClip } from './audio/clips';
 export { Listener } from './audio/listen';
 export {
   Exporter,

@@ -27,7 +27,7 @@ import { nextTask } from '../gl/wait';
 import { Engine } from '../Engine';
 import { AssetCache, type AssetUrlResolver } from '../assets/AssetCache';
 import { encodeWav } from '../assets/sound';
-import { AudioEngine } from '../audio/AudioEngine';
+import { AudioEngine, type AwaitedExpressions } from '../audio/AudioEngine';
 import { GifWriter } from './gif';
 
 export type ExportQuality = 'low' | 'medium' | 'high' | 'very-high';
@@ -128,8 +128,8 @@ export interface FfmpegBridge {
 export interface ExportHooks {
   onProgress?(p: ExportProgress): void;
   signal?: AbortSignal;
-  /** Bake expressions for a batch of root times before they are rendered. */
-  prepareExpressions?(times: number[]): Promise<ExpressionResolver | undefined>;
+  /** Bake expressions for a batch of root times before they are rendered. The sound asks for more times by itself. */
+  prepareExpressions?(times: number[]): Promise<AwaitedExpressions | undefined>;
   ffmpeg?: FfmpegBridge | null;
   /** Write the video to a file as it is encoded (desktop). When absent it is built in memory. */
   openFile?(): Promise<ExportFile>;
@@ -296,7 +296,7 @@ export class Exporter {
     if (settings.format === 'wav') {
       progress('audio', 0);
       try {
-        const buffer = await audio.mixdown(project, settings.compId, plan.start, plan.end, { signal });
+        const buffer = await audio.mixdown(project, settings.compId, plan.start, plan.end, { signal, expressions: await hooks.prepareExpressions?.([]) });
         if (!buffer) throw new Error('The composition has no audible audio in this range');
         const data = encodeWav(buffer);
         progress('done', plan.total);
@@ -325,7 +325,7 @@ export class Exporter {
       let soundtrack: AudioBuffer | null = null;
       if (settings.audio !== false && FORMAT_INFO[settings.format].audio) {
         progress('audio', 0);
-        soundtrack = await audio.mixdown(project, settings.compId, plan.start, plan.end, { sampleRate: 48000, signal });
+        soundtrack = await audio.mixdown(project, settings.compId, plan.start, plan.end, { sampleRate: 48000, signal, expressions: await hooks.prepareExpressions?.([]) });
       }
       signal?.throwIfAborted();
       sink = await this.createSink(engine, settings, plan, soundtrack, hooks, warnings);

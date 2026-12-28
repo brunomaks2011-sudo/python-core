@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easingFunction, easingToBezier, easingToString, evaluateEasing, listEasingNames, parseEasing, registerEasing, sampleEasing, springEasing } from '../src';
+import { easingFunction, easingToBezier, easingToString, evaluateEasing, listEasingNames, parseEasing, registerEasing, reverseEasing, sampleEasing, springEasing, type Easing } from '../src';
 
 describe('easing', () => {
   it('every named easing starts at 0 and ends at 1', () => {
@@ -79,6 +79,32 @@ describe('easing', () => {
     expect(easingToBezier({ type: 'named', name: 'easeOutBounce' })).toBeNull();
     expect(easingToBezier({ type: 'named', name: 'springWobbly' })).toBeNull();
     expect(easingToBezier({ type: 'named', name: 'easeOut' })).toEqual(easingToBezier({ type: 'named', name: 'easeOutCubic' }));
+  });
+
+  it('runs backwards', () => {
+    const all: Easing[] = [
+      ...listEasingNames().filter((n) => n !== 'hold').map((name) => ({ type: 'named', name }) as const),
+      { type: 'linear' },
+      { type: 'bezier', x1: 0.1, y1: 0.8, x2: 0.3, y2: 1.4 },
+      { type: 'spring', stiffness: 170, damping: 9, mass: 1 },
+      { type: 'sampled', values: [0, 0.1, 0.7, 1] },
+      { type: 'part', of: { type: 'named', name: 'easeOutBounce' }, from: 0.2, to: 0.9 },
+    ];
+    for (const easing of all) {
+      const back = reverseEasing(easing)!;
+      const [fn, other] = [easingFunction(easing), easingFunction(back)];
+      for (const t of [0.05, 0.3, 0.5, 0.77, 0.98]) expect(other(t), `${easingToString(easing)} at ${t}`).toBeCloseTo(1 - fn(1 - t), 4);
+      const twice = easingFunction(reverseEasing(back));
+      for (const t of [0.2, 0.6]) expect(twice(t)).toBeCloseTo(fn(t), 4);
+    }
+    expect(reverseEasing({ type: 'named', name: 'easeIn' })).toEqual({ type: 'named', name: 'easeOutCubic' });
+    expect(reverseEasing({ type: 'named', name: 'easeInOutBack' })).toEqual({ type: 'named', name: 'easeInOutBack' });
+    // what holds until the end jumps right away
+    const jump = reverseEasing({ type: 'hold' })!;
+    expect([0, 0.01, 0.99, 1].map(easingFunction(jump))).toEqual([0, 1, 1, 1]);
+    expect(reverseEasing(jump)).toEqual({ type: 'hold' });
+    expect([0.2, 0.3, 0.9].map(easingFunction(reverseEasing({ type: 'steps', steps: 4 })))).toEqual([0.25, 0.5, 1]);
+    expect(reverseEasing(undefined)).toBeUndefined();
   });
 
   it('round-trips through the compact string form', () => {

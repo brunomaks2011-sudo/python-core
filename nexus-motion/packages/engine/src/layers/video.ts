@@ -30,6 +30,9 @@ function clampTime(time: number, duration: number, loop: boolean): number {
   return Math.max(0, Math.min(length - 1e-3, time));
 }
 
+/** What browsers can play. */
+const SLOWEST = 0.0625;
+const FASTEST = 16;
 /** Files store rounded times (WebM: whole milliseconds); aim just behind the start of a picture. */
 const ROUNDING = 1e-3;
 /** How long to wait for a picture that may be the same as the one before, in ms. */
@@ -70,6 +73,10 @@ class PlayedVideo implements Footage {
   /** Time last asked for, and the one whose picture the texture holds (NaN: some other). */
   private aim = NaN;
   private shown = NaN;
+  /** Pictures are looked for one by one. Otherwise it plays along. */
+  private seeks = true;
+  /** Where it was in the last frame, for its speed. */
+  private last = { time: NaN, root: NaN };
   private gone = false;
 
   constructor(url: string, invalidate: () => void) {
@@ -97,19 +104,43 @@ class PlayedVideo implements Footage {
     if (!this.source) return;
     const target = clampTime(time, v.duration, loop);
     if (frame.playing && !frame.services.exporting) {
-      v.playbackRate = Math.max(0.0625, Math.min(16, 1 / (frame.layer.stretch || 1)));
+      const speed = this.speed(time, frame);
       const inRange = time >= 0 && (loop || !(time >= v.duration));
-      if (inRange && v.paused) {
-        v.currentTime = target;
-        void v.play().catch(() => {});
-      } else if (inRange && Math.abs(v.currentTime - target) > 0.25) v.currentTime = target;
-      else if (!inRange && !v.paused) v.pause();
-      this.show(NaN);
-      return;
-    }
+      if (!inRange || (speed >= SLOWEST && speed <= FASTEST)) {
+        this.seeks = false;
+        if (inRange) this.playAlong(target, speed, loop);
+        else if (!v.paused) v.pause();
+        this.show(NaN);
+        return;
+      }
+      // a player cannot stand still, crawl or run backwards
+    } else this.last.time = NaN;
     if (!v.paused) v.pause();
+    this.seeks = true;
     this.aim = target;
     if (!this.busy && !this.isShown(frame.comp.fps)) this.busy = this.seek(frame);
+  }
+
+  /** Seconds of the file for every second that is played. */
+  private speed(time: number, { layer, rootTime }: ContentFrame): number {
+    const { last } = this;
+    const passed = rootTime - last.root;
+    const speed = passed > 0 && passed < 1 ? (time - last.time) / passed : NaN;
+    this.last = { time, root: rootTime };
+    return Number.isFinite(speed) ? speed : 1 / (layer.stretch || 1);
+  }
+
+  private playAlong(target: number, speed: number, loop: boolean): void {
+    const v = this.video;
+    let off = v.currentTime - target;
+    if (loop && v.duration > 0) off -= Math.round(off / v.duration) * v.duration;
+    if (v.paused) {
+      v.currentTime = target;
+      void v.play().catch(() => {});
+    } else if (Math.abs(off) > 0.25 * Math.max(1, speed)) v.currentTime = target;
+    // small differences go away unnoticed
+    const rate = Math.max(SLOWEST, Math.min(FASTEST, speed * (1 - Math.max(-0.2, Math.min(0.2, off / Math.max(1, speed))))));
+    if (Math.abs(v.playbackRate - rate) > 0.02 * rate) v.playbackRate = rate;
   }
 
   private isShown(fps: number): boolean {
@@ -120,7 +151,7 @@ class PlayedVideo implements Footage {
   private async seek(frame: ContentFrame): Promise<void> {
     const v = this.video;
     const { fps } = frame.comp;
-    while (!this.gone && !v.error && !this.isShown(fps)) {
+    while (!this.gone && !v.error && this.seeks && !this.isShown(fps)) {
       const { aim } = this;
       const before = pictureOf(v);
       const to = Math.min(aim + ROUNDING, v.duration || Infinity);

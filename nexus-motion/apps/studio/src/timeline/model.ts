@@ -3,7 +3,7 @@ import { isAnimated, hasExpression, readSound, shownLayerProps, soundPlace, with
 
 export const ROW_H = 24;
 
-const beatCache = new WeakMap<Layer, { sound: SoundFacts; beats: readonly number[] }>();
+const beatCache = new WeakMap<Layer, { sound: SoundFacts; beats: readonly number[]; tempo: number }>();
 
 /**
  * The beats of the music in a layer, in seconds of the composition. None when they would be
@@ -12,10 +12,13 @@ const beatCache = new WeakMap<Layer, { sound: SoundFacts; beats: readonly number
 export function layerBeats(layer: Layer, assets: readonly Asset[], apart: number): readonly number[] {
   if (layer.type !== 'audio' && layer.type !== 'video') return [];
   const file = assets.find((a) => a.id === layer.source?.assetId);
-  if (!file?.sound?.tempo || (60 / file.sound.tempo) * layer.stretch < apart) return [];
+  if (!file?.sound?.tempo) return [];
   let hit = beatCache.get(layer);
-  if (hit?.sound !== file.sound) beatCache.set(layer, (hit = { sound: file.sound, beats: readSound(file, [soundPlace(layer)]).beats }));
-  return hit.beats;
+  if (hit?.sound !== file.sound) {
+    const { beats, tempo } = readSound(file, [soundPlace(layer)]);
+    beatCache.set(layer, (hit = { sound: file.sound, beats, tempo }));
+  }
+  return 60 / hit.tempo < apart ? [] : hit.beats;
 }
 
 export type Row =
