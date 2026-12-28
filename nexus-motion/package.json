@@ -19,7 +19,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:desktop": "node tests/e2e/desktop.mjs",
-    "package": "npm run build && npm run package -w @nexus/desktop"
+    "package": "npm run build && npm run package -w @nexus/desktop --"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

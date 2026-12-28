@@ -22,7 +22,7 @@ import { Engine, Exporter } from '@nexus/engine';
 import { scriptingTests } from './scripting';
 
 type Result = Record<string, unknown>;
-const results: { scenes: Result; effects: Record<string, { diag: string[]; nonEmpty: boolean; ms: number }>; blends: Result; exports: Result; scripting: Result; errors: string[] } = {
+const results: { scenes: Result; effects: Record<string, { diag: string[]; nonEmpty: boolean; ms: number; consoleErrors: string[] }>; blends: Result; exports: Result; scripting: Result; errors: string[] } = {
   scenes: {},
   scripting: {},
   effects: {},

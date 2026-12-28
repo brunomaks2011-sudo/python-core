@@ -1,5 +1,5 @@
 // Runs the engine harness in headless Chromium and writes screenshots + a JSON report.
-// Usage: node tests/harness/run.mjs [outDir] [only]
+// Usage: node tests/harness/run.mjs [outDir] [only]. Fails when an effect, an export or a sandbox does.
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -45,6 +45,14 @@ try {
   console.log(JSON.stringify(summary, null, 2));
   const bad = Object.entries(results.effects).filter(([, v]) => v.diag.length || !v.nonEmpty || v.consoleErrors?.length);
   console.log('effects with problems:', JSON.stringify(bad, null, 1));
+  const failed = [
+    ...results.errors,
+    ...bad.map(([type]) => `effect ${type}`),
+    ...Object.entries(results.exports).filter(([, v]) => v?.error).map(([format]) => `export ${format}`),
+    ...Object.entries(results.scripting?.escapes ?? {}).filter(([, v]) => v === 'NOT BLOCKED').map(([name]) => `sandbox: ${name}`),
+  ];
+  for (const f of failed) console.error(`✗ ${f}`);
+  if (failed.length) process.exitCode = 1;
 } finally {
   await browser.close();
   await server.close();

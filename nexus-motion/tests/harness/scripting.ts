@@ -24,7 +24,7 @@ export async function scriptingTests(engine: Engine, out: HTMLElement): Promise<
   r.sceneMs = Math.round(performance.now() - t0);
   if (!scene.ok) r.scene = scene.error;
   else {
-    const m = mergeScriptLayers(comp, script.id, scene.value.layers);
+    const m = mergeScriptLayers(project, script, scene.value.layers);
     Object.assign(comp, { background: scene.value.comp.background ?? comp.background });
     r.scene = { layers: comp.layers.length, merge: m, warnings: scene.value.warnings };
   }
