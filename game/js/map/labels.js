@@ -82,18 +82,18 @@ export class Labels {
     for (const o of obst) this.place(o[0], o[1], o[2], o[3], true);
     const X = x => cam.sx(x), Y = y => cam.sy(y);
     const put = (key, sp, x, y, extra) => out.set(key, { sp, x, y, ...extra });
-    // крупные географические подписи — фон, места не занимают
-    if (this.on.regions) {
+    const regs = () => {
+      if (!this.on.regions || z > 9.4) return;
       for (const r of d.regions) {
         if (r.b[0] > v.x1 || r.b[2] < v.x0 || r.b[1] > v.y1 || r.b[3] < v.y0) continue;
         const big = r.lr * s > 190, sp = this.sprite(big ? 'regB' : 'reg', this.regName(r));
         const room = Math.min(r.lr * 2.5, (r.b[2] - r.b[0]) * .92) * s;
-        if (room < sp.tw || z > 9.4) continue;
-        const x = X(r.lx) - sp.w / 2, y = Y(r.ly) - sp.h / 2;
-        put('r' + r.id, sp, r.lx, r.ly, { dx: -sp.w / 2, dy: -sp.h / 2, bg: 1 });
-        if (z < 5.4) this.place(x, y + 4, x + sp.w, y + sp.h - 4, true);
+        if (room < sp.tw) continue;
+        const x = X(r.lx) - sp.tw / 2, y = Y(r.ly), key = 'r' + r.id, prev = this.vis.get(key), lim = Math.min(r.lr * s * .6, 120), at = [0, -24, 24, -48, 48, -76, 76].filter(q => Math.abs(q) <= lim);
+        if (prev && prev.k) at.unshift(prev.k);
+        for (const q of at) if (this.place(x - 6, y + q - 8, x + sp.tw + 6, y + q + 8)) { put(key, sp, r.lx, r.ly, { dx: -sp.w / 2, dy: -sp.h / 2 + q, k: q, bg: 1 }); break; }
       }
-    }
+    };
     const inV = o => o.x > v.x0 && o.x < v.x1 && o.y > v.y0 && o.y < v.y1;
     if (this.on.water) {
       for (const q of d.seas) if (inV(q) && z > (q.k === 1 ? 2 : q.k === 2 ? 4.4 : 5.6) && z < (q.k === 1 ? 8 : 9.5)) {
@@ -111,14 +111,12 @@ export class Labels {
     }
     // города
     if (this.on.cities) {
-      const minPop = z < 5 ? 0 : z < 6 ? 0 : 0;
       const gap = z < 4.6 ? 15 : z < 6 ? 11 : 6, limit = cam.w < 700 ? 70 : 170;
       let n = 0;
       const tier = z < 4.2 ? 60000 : z < 5 ? 22000 : z < 6 ? 7000 : z < 7 ? 2600 : z < 8 ? 900 : 0;
-      for (const c of this.order) {
-        if (c.x < v.x0 || c.x > v.x1 || c.y < v.y0 || c.y > v.y1) continue;
-        if (c.pop < tier && !c.cap) continue;
-        if (c.pop < minPop) continue;
+      const city = c => {
+        if (c.x < v.x0 || c.x > v.x1 || c.y < v.y0 || c.y > v.y1) return;
+        if (c.pop < tier && !c.cap) return;
         const hub = marks && marks.has(c.id);
         const st = c.cap ? (c.pop > 420000 || z > 6.4 ? 'cap' : 'capS') : c.pop > 95000 ? 'city' : c.pop > 9000 ? 'town' : 'vill';
         const sp = this.sprite(st, this.name(c)), x = X(c.x), y = Y(c.y);
@@ -136,13 +134,17 @@ export class Labels {
           put('t' + c.id, sp, c.x, c.y, { dx, dy, k, dot: hub ? 0 : c.cap ? 3 : c.pop > 95000 ? 2.6 : c.pop > 9000 ? 2.1 : 1.5, city: c });
           n++; break;
         }
-        if (n > limit) break;
-      }
+      };
+      // сначала столицы регионов, затем названия областей, затем остальные города
+      for (const c of this.order) if (c.cap) city(c);
+      regs();
+      for (const c of this.order) { if (n > limit) break; if (!c.cap) city(c); }
       for (const q of d.foreign) if (inV(q) && z > (q.k === 1 ? 3 : q.k === 2 ? 4.8 : 6)) {
         const sp = this.sprite(q.k === 1 ? 'frn1' : 'frn', q.ru), x = X(q.x) + 7, y = Y(q.y);
         if (this.place(x - 4, y - 7, x + sp.tw + 4, y + 7)) put('f' + q.ru, sp, q.x, q.y, { dx: 2, dy: -sp.h / 2, dot: 1.7, dim: 1 });
       }
     }
+    if (!this.on.cities) regs();
     if (this.on.water && z > 5.6) for (const q of d.riverLabels) {
       if (!inV(q) || z < (q.k === 0 ? 5.6 : q.k === 1 ? 6.4 : 7.1)) continue;
       const sp = this.sprite('riv', this.name(q)), a = q.a * Math.PI / 180, x = X(q.x), y = Y(q.y);
@@ -191,7 +193,7 @@ export class Labels {
     const st = steps.find(q => q * px > 150) || 20, v = cam.view();
     const lo0 = Math.ceil(lonRaw(v.x0) / st) * st, lo1 = lonRaw(v.x1), la0 = Math.ceil(latOf(v.y1) / st) * st, la1 = latOf(v.y0);
     g.strokeStyle = 'rgba(214,226,204,.30)'; g.fillStyle = 'rgba(206,218,196,.36)'; g.lineWidth = 1;
-    g.font = `600 10px ${FONT}`; g.textBaseline = 'middle';
+    g.font = `600 11px ${FONT}`; g.textBaseline = 'middle';
     g.beginPath();
     const T = [];
     for (let la = la0; la <= la1; la += st) for (let lo = lo0; lo <= lo1; lo += st) {

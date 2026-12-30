@@ -178,12 +178,17 @@ export function coverMesh(gl, fans) {
   if (!fans.length) return null;
   const V = [], I = [];
   for (const f of fans) {
-    const n = typeof f.r === 'number' ? 72 : f.r.length, base = V.length / 7, c = [0, 0, 0, 0];
+    const R = f.r, num = typeof R === 'number', m = num ? 0 : R.length, n = num ? 96 : m * 3, base = V.length / 7, c = [0, 0, 0, 0];
     c[f.ch] = 1;
     V.push(f.x, f.y, 1, ...c);
     for (let i = 0; i < n; i++) {
-      const a = i / n * Math.PI * 2, r = typeof f.r === 'number' ? f.r : f.r[i];
-      V.push(f.x + Math.sin(a) * r, f.y - Math.cos(a) * r, 0, ...c);
+      const a = i / n * Math.PI * 2; let r = R;
+      if (!num) {     // сглаживание контура сплайном Кэтмулла — Рома
+        const j = i / 3 | 0, t = i / 3 - j, p0 = R[(j + m - 1) % m], p1 = R[j], p2 = R[(j + 1) % m], p3 = R[(j + 2) % m];
+        r = t ? Math.max(0, .5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t)) : p1;
+      }
+      r *= 1.15;      // конус продолжен за край, чтобы линия получалась гладкой
+      V.push(f.x + Math.sin(a) * r, f.y - Math.cos(a) * r, -.15, ...c);
       I.push(base, base + 1 + i, base + 1 + (i + 1) % n);
     }
   }

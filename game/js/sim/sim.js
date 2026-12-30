@@ -1,7 +1,7 @@
 // Ядро игры: детерминированная симуляция. Один шаг — 5 секунд игрового времени.
 // Состояние this.s — обычный JSON; меняется только методами step() и cmd().
 import { kmU, dist, sin, cos, atan2, PI, clamp, next } from './math.js';
-import { SIDES, SITE, AIR, PKI, UNIT, WING, ARMS, ARM_KEYS, CAT, DIFF } from './catalog.js';
+import { SIDES, SITE, AIR, PKI, UNIT, WING, ARMS, ARM_KEYS, CAT, DIFF, low } from './catalog.js';
 import { Router } from './route.js';
 import { RAYS } from './env.js';
 import { addUnit, addWing, unitName, newStorm, placeIn, addSite } from './gen.js';
@@ -141,7 +141,7 @@ export class Sim {
       this.fx.push({ k: 'contact', s: side, x: a.x, y: a.y, vis: 1 << side });
     } else {
       t.q = Math.min(100, t.q + g);
-      if (t.st === 'x') { t.st = 'l'; t.u = 0; this.log(side, 'd', 0, `Контакт ${t.c} восстановлен · ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id); }
+      if (t.st === 'x') { t.st = 'l'; t.u = 0; if (t.ll) this.log(side, 'd', 0, `Контакт ${t.c} восстановлен · ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id); t.ll = 0; }
       if (src) t.src = src.id;
     }
     t.lt = s.t;
@@ -184,10 +184,13 @@ export class Sim {
         const nx = a.x + t.ex * k, ny = a.y + t.ey * k;
         t.vx = a.vx || 0; t.vy = a.vy || 0; t.x = nx; t.y = ny; t.h = a.h; t.sp = a.sp;
         if (s.t - t.lt > (a.k === 'ball' ? 9 : 30)) {
-          t.st = 'x'; t.u = 3; t.lx = t.x; t.ly = t.y;
-          if (t.cl > 0) this.log(side, 'd', 1, `Контакт ${t.c} потерян · ${this.regName(this.e.reg(t.x, t.y))}`, t.x, t.y, t.a);
+          t.st = 'x'; t.u = 3; t.lx = t.x; t.ly = t.y; t.ll = 0;
         }
       } else {
+        // в журнал попадают только потери дольше нескольких минут, а не каждое мерцание отметки
+        if (t.st === 'x' && !t.ll && s.t - t.lt >= (t.k === 'ball' ? 14 : 66)) {
+          t.ll = 1; if (t.cl > 0) this.log(side, 'd', 1, `Контакт ${t.c} потерян · ${this.regName(this.e.reg(t.x, t.y))}`, t.x, t.y, t.a);
+        }
         t.x += t.vx; t.y += t.vy; t.u = Math.min(95, t.u + t.sp * TH * .4);
         if (s.t - t.lt > 150 || (t.k === 'ball' && s.t - t.lt > 24)) this.close(side, t, 'l');
       }
@@ -444,11 +447,11 @@ export class Sim {
       const o = by && by.w ? this.obj.get(by.w) : by;
       if (o) { o.kl++; o.xp = (o.xp || 0) + 1; }
       if (t) {
-        const nm = t.cl === 2 ? (t.k === 'decoy' ? 'имитатор' : AIR[t.k].n.toLowerCase()) : t.cl ? CAT[A.cat].toLowerCase() : 'неизвестная цель';
+        const nm = t.cl === 2 ? (t.k === 'decoy' ? 'имитатор' : low(AIR[t.k].n)) : t.cl ? low(CAT[A.cat]) : 'неизвестная цель';
         this.log(foe, 'e', 0, how === 'n' ? `${t.c} (${nm}) потерял управление и упал · ${this.regName(rg)}` : `${by ? by.nm || WING[by.wk]?.n : 'ПВО'}: ${t.c} (${nm}) сбит · ${this.regName(rg)}`, x, y);
         t.x = x; t.y = y; this.close(foe, t, how === 'n' ? 'n' : 'k');
       }
-      if (rg) this.regEv(rg, how === 'n' ? `Цель подавлена РЭБ (${CAT[A.cat]})` : `Сбита цель: ${CAT[A.cat].toLowerCase()}`, 0);
+      if (rg) this.regEv(rg, how === 'n' ? `Цель подавлена РЭБ (${CAT[A.cat]})` : `Сбита цель: ${low(CAT[A.cat])}`, 0);
       const R = a.rd && s.raids.find(q => q.id === a.rd);
       if (R) { if (a.m !== 'str' && !a.w) R.ls++; }
       if (!a.w) s.sd[a.s].k.sentLost++;

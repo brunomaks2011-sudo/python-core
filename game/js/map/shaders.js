@@ -229,7 +229,7 @@ void main(){ v_v = a_v; v_c = a_c; gl_Position = proj(a_p); }
 export const COVER_FS = `
 precision highp float;
 in float v_v; in vec4 v_c; out vec4 o;
-void main(){ o = v_c * v_v; }
+void main(){ o = v_c * (v_v * .5 + .5); }   // край зоны = .5, за краем меньше, пустота = 0
 `;
 export const POST_VS = `
 precision highp float;
@@ -240,13 +240,17 @@ export const POST_FS = `
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv; out vec4 o;
-uniform sampler2D u_tex; uniform vec3 u_c0, u_c1, u_c2, u_c3; uniform float u_time, u_soft;
+uniform sampler2D u_tex; uniform vec3 u_c0, u_c1, u_c2, u_c3; uniform float u_cs, u_dpr;
 void main(){
-  vec4 v = texture(u_tex, v_uv);
-  vec4 w = fwidth(v) + 1e-6;
-  vec4 in_ = smoothstep(vec4(0.), w, v);
-  vec4 ln = in_ * (1. - smoothstep(w * 1.1, w * 2.3, v)) * u_soft;
-  vec4 gl = in_ * exp(-v / max(w * 22., vec4(1e-4)));
+  vec2 t = 1. / vec2(textureSize(u_tex, 0));
+  vec4 c0 = texture(u_tex, v_uv), xa = texture(u_tex, v_uv + vec2(t.x, 0.)), xb = texture(u_tex, v_uv - vec2(t.x, 0.)), ya = texture(u_tex, v_uv + vec2(0., t.y)), yb = texture(u_tex, v_uv - vec2(0., t.y));
+  vec4 v = c0 * 2. - 1.;
+  vec4 gx = min(abs(xa - c0), abs(c0 - xb)), gy = min(abs(ya - c0), abs(c0 - yb));
+  vec4 w = sqrt(gx * gx + gy * gy) * 2. * u_cs * u_dpr + 1e-5;       // прирост на экранный пиксель
+  vec4 d = v / w;                                                     // расстояние до края в пикселях
+  vec4 in_ = smoothstep(vec4(-.9), vec4(.4), d) * step(-.12, v);
+  vec4 ln = in_ * (1. - smoothstep(vec4(1.1), vec4(2.1), d));
+  vec4 gl = in_ * exp(-max(d, 0.) / 24.);
   vec4 a = in_ * vec4(.065, .050, .070, .045) + ln * vec4(.42, .55, .55, .30) + gl * vec4(.075, .085, .10, .05);
   float h = step(.5, fract((gl_FragCoord.x - gl_FragCoord.y) / 13.));
   a.z += in_.z * h * .035;

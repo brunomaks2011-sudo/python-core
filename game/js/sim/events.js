@@ -1,5 +1,5 @@
 // Игровые события и пакеты поддержки. Набор одинаков для обеих сторон, отличаются только формулировки.
-import { UNIT, WING, SITE, ARMS } from './catalog.js';
+import { UNIT, WING, SITE, ARMS, low } from './catalog.js';
 import { dist, kmU, sin, cos, PI } from './math.js';
 import { pick, newStorm, exposure } from './gen.js';
 
@@ -91,7 +91,7 @@ export function applyChoice(S, c, i) {
   if (o.c) { const e = S.pay(S.s.sd[c.s], o.c); if (e) return e; }
   S.s.ch = S.s.ch.filter(q => q.id !== c.id);
   o.f?.(S, c);
-  if (S.s.ctl[c.s] !== 'ai') S.log(c.s, 'v', 0, `${evName(c)}: ${o.n.toLowerCase()}`, c.x, c.y);
+  if (S.s.ctl[c.s] !== 'ai') S.log(c.s, 'v', 0, `${evName(c)}: ${low(o.n)}`, c.x, c.y);
   return null;
 }
 
@@ -106,7 +106,7 @@ export const PACKS = [
 export function packFor(S, s, i) {
   const P = PACKS[i]; if (!P) return { err: 'Нет такого пакета' };
   const e = S.pay(S.s.sd[s], { sp: P.c }); if (e) return e;
-  P.f(S, s); S.log(s, 'v', 1, `${s ? 'Стратегический резерв' : 'Пакет поддержки'}: ${P.n.toLowerCase()}`);
+  P.f(S, s); S.log(s, 'v', 1, `${s ? 'Стратегический резерв' : 'Пакет поддержки'}: ${low(P.n)}`);
   return null;
 }
 

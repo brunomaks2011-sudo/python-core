@@ -384,7 +384,7 @@ export class MapEngine {
     const u = this.use(this.P.pst);
     this.bind(0, this.fbo.t, u.u_tex);
     this.coverColors.forEach((c, i) => gl.uniform3f(u['u_c' + i], ...hex(c).slice(0, 3)));
-    gl.uniform1f(u.u_soft, this.hf ? 1 : .5);
+    gl.uniform1f(u.u_cs, k); gl.uniform1f(u.u_dpr, Math.max(1, this.dpr));
     gl.bindVertexArray(this.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
