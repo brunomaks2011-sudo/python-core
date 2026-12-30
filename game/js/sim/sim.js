@@ -1,7 +1,7 @@
 // Ядро игры: детерминированная симуляция. Один шаг — 5 секунд игрового времени.
 // Состояние this.s — обычный JSON; меняется только методами step() и cmd().
 import { kmU, dist, sin, cos, atan2, PI, clamp, next } from './math.js';
-import { SIDES, SITE, AIR, PKI, UNIT, WING, ARMS, ARM_KEYS, CAT, DIFF, low } from './catalog.js';
+import { SIDES, SITE, AIR, PKI, UNIT, WING, ARMS, ARM_KEYS, CAT, DIFF, AMMO_BUY, low } from './catalog.js';
 import { Router } from './route.js';
 import { RAYS } from './env.js';
 import { addUnit, addWing, unitName, newStorm, placeIn, addSite } from './gen.js';
@@ -1181,6 +1181,7 @@ export const CMD = {
   auto(S, D, c) { if (D.auto[c.key] === undefined) return NO('Неизвестная автоматика'); D.auto[c.key] = c.v ? 1 : 0; },
   pack(S, D, c, s) { return packFor(S, s, c.i | 0); },
   choice(S, D, c, s) { const q = S.s.ch.find(q => q.id === c.id && q.s === s); if (!q) return NO('Решение уже принято'); return applyChoice(S, q, c.i | 0); },
+  ammo(S, D, c, s) { const e = S.pay(D, AMMO_BUY.cost); if (e) return e; D.ammo = Math.min(3000, D.ammo + AMMO_BUY.n); S.log(s, 's', 0, `Закуплен боекомплект: +${AMMO_BUY.n}`); },
   crew(S, D) { if (D.crews >= 14) return NO('Больше бригад не требуется'); const e = S.pay(D, { budget: 90, cp: 2 }); if (e) return e; D.crews++; },
   giveup(S, D, c, s) { S.s.over = { win: 1 - s, why: 'Командование прекратило операцию' }; },
   // — песочница —

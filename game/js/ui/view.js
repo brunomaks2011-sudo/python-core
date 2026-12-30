@@ -58,7 +58,9 @@ export class MapView {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     const O = this.O;
     if (this.sim) { O.now = now; O.a = alpha; O.layout(now); }
-    if (this.L.on.cities || this.L.on.regions || this.L.on.water || this.L.on.grid) this.L.draw(g, c, now, dt, O.obstacles(), null);
+    const ob = O.obstacles();
+    if (this.L.on.cities || this.L.on.regions || this.L.on.water || this.L.on.grid) this.L.draw(g, c, now, dt, ob, null);
+    O.obst = ob.concat(this.L.boxes(c));
     O.draw(g, now, dt, alpha);
     this.quality(q1 - q0, performance.now() - q1, dt);
     if (now - this.t.mini > (moved ? 60 : 450)) { this.t.mini = now; this.drawMini(); }
@@ -115,7 +117,7 @@ export class MapView {
       if (M === 'sky') { const v = R.side === this.me || this.O.reveal ? S.sky(R.id) : -1; f = v < 0 ? [...(PAL[R.side].rgb.split(',').map(q => q / 255)), .10] : [...(v < 50 ? mixc(RED, YEL, v / 50) : mixc(YEL, GRN, (v - 50) / 50)), .42]; }
       else if (M === 'power' || M === 'infra') { const v = M === 'power' ? g.pw : g.inf; f = [...(v < 50 ? mixc(RED, YEL, v / 50) : mixc(YEL, GRN, (v - 50) / 50)), .40]; }
       else f = [...(R.side ? [.9, .36, .28] : BLU), .055];
-      if (g.al && (R.side === this.me || this.O.reveal) && M !== 'power' && M !== 'infra') { f = g.al === 3 ? [1, .16, .10, .36] : g.al === 2 ? [1, .34, .12, .27] : [1, .62, .16, .17]; h = 1; }
+      if (g.al && (R.side === this.me || this.O.reveal) && M !== 'power' && M !== 'infra') { f = g.al === 3 ? [1, .16, .10, .28] : g.al === 2 ? [1, .34, .12, .22] : [1, .62, .16, .15]; h = 1; }
       st.set(R.id, { fill: f, hatch: h });
     }
     const k = [...st.values()].map(q => q.fill.map(v => v.toFixed(2)).join() + q.hatch).join(';');

@@ -18,7 +18,7 @@ export class Camera {
   get minZ() {
     const b = this.box;
     // вся карта должна помещаться между панелями
-    const p = this.pad, w = Math.max(80, this.w - p.l - p.r), h = Math.max(80, this.h - p.t - p.b), s = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * .97;
+    const p = this.pad, w = Math.max(80, this.w - p.l - p.r), h = Math.max(80, this.h - p.t - p.b), s = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * .95;
     return Math.log2(s * W / 256);
   }
   resize(w, h) { this.w = w; this.h = h; this.clamp(true); }

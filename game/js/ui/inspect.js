@@ -2,7 +2,7 @@
 import { esc, num, dur, bar, hpCls, plural } from './dom.js';
 import { svg } from './icons.js';
 import { art } from './art.js';
-import { cost, can, siteState, unitState, trackName, H } from './hud.js';
+import { cost, can, siteState, unitState, trackName, ammoBtn, H } from './hud.js';
 import { SIDES, SITE, UNIT, ROLE, WING, ARMS, ARM_KEYS, AIR, CAT } from '../sim/catalog.js';
 import { REGION_ACTS, RADAR_SITE, UPS, hhmm, course, level } from '../sim/sim.js';
 import { goalState } from '../sim/goals.js';
@@ -35,6 +35,7 @@ function overview(A) {
   let h = head('Обстановка', s.name ? esc(s.name) : '', '', false);
   if (s.obj.length && s.me === me) h += `<section class="sec"><h3>Задачи операции</h3>${s.obj.map(g => { const q = goalState(S, g, me), ok = g.done || q.ok, p = q.less ? (q.k === 'lost' || g.k === 'lost' ? 100 - q.cur / Math.max(1, q.need + 1) * 100 : (100 - q.cur) / Math.max(1, 100 - q.need) * 100) : q.need ? q.cur / q.need * 100 : 100; return `<div class="goal"><span class="${g.fail ? 'bad' : ok ? 'ok' : g.main ? 'warn' : 'mut'}">${svg(g.fail ? 'close' : ok ? 'check' : g.main ? 'cp' : 'flag')}</span><span>${esc(g.m)}</span><b class="num">${q.cur}${q.pct ? '%' : ''}${g.done ? '' : ` / ${q.need}${q.pct ? '%' : ''}`}</b>${bar(p, ok ? 'ok' : g.main ? 'warn' : '')}</div>`; }).join('')}<p class="note" style="margin-top:9px;display:flex;align-items:center;gap:7px">${svg('cp', 'warn')}<span>Задачи со звездой обязательны для победы.</span></p></section>`;
   else if (!s.opt.sb && s.opt.lim) h += `<section class="sec"><h3>Условие победы</h3><p class="note">Опустите потенциал противника ниже ${s.opt.lim}% или удержите перевес к концу партии${s.opt.hours ? ` (${dur(s.opt.hours - S.hour)})` : ''}. Потенциал складывается из состояния всех объектов на карте.</p></section>`;
+  if (!s.opt.free && s.sd[me].ammo < 60) h += `<section class="sec"><h3>Боезапас на исходе</h3><p class="note">ЗРК перестанут перезаряжаться. Закупите боекомплект, запросите пакет поддержки или отправьте эшелон из региона с узлом снабжения.</p>${ammoBtn(s.sd[me])}</section>`;
   if (s.opt.sb) h += sandHtml(A);
   if (A.steps) h += A.steps;
   h += `<section class="sec"><h3>Воздушные цели <span>${tr.length ? `${tr.length} на сопровождении` : 'небо чистое'}</span></h3>${tr.slice(0, 9).map(t => `<button class="mini-it" data-k="t${t.a}" data-do="sel" data-t="track" data-id="${t.a}" data-go="1">${svg(t.cl ? (AIR[t.k] || AIR.uav).icon : 'a_unk', t.pr ? 'warn' : '')}<span><b>${t.c}</b> ${trackName(S, t, me)}<small>${S.regName(t.rg)}, ${course(t.h).split(' ')[1]} ${Math.round(t.sp / 10) * 10} км/ч</small></span><span class="r">${t.as ? '<span class="ok">в работе</span>' : ''}</span></button>`).join('') || `<p class="note">Радары не наблюдают целей. Используйте паузу между налётами: проверьте прикрытие, пополните боекомплект, разведайте объекты противника.</p>`}</section>`;

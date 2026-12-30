@@ -232,6 +232,10 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15px; } .cmp th, 
 .ups { display: grid; gap: 0; } .up { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; padding: 10px 16px; border-top: 1px solid var(--ln); align-items: center; } .up b { font: 650 15px/1.25 var(--hd); } .up small { font-size: 14px; line-height: 1.3; color: var(--dim); grid-column: 1; }
 .scn { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 11px; } .scn .box { padding: 14px 15px; display: flex; flex-direction: column; gap: 7px; } .scn b { font: 700 17px/1.25 var(--hd); } .scn p { font-size: 14.5px; line-height: 1.4; color: var(--dim); flex: 1; } .scn .row { gap: 7px; flex-wrap: wrap; }
 .wave { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)) 40px; gap: 8px; align-items: end; padding: 11px 0; border-top: 1px solid var(--ln); } .wave .fld { gap: 3px; } .wave .fld > span { font-size: 13.5px; }
+.wave.gl { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) 40px; }
+@media (max-width: 800px) { .wave:not(.gl) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .wave:not(.gl) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .wave.gl { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 40px; } .wave.gl .fld:first-child { grid-column: 1 / -1; } }
 .fine { margin-top: 26px; font-size: 13.5px; line-height: 1.5; color: var(--mut); max-width: 60em; } .fine button { text-decoration: underline; text-underline-offset: 3px; color: var(--dim); min-height: 28px; }
 #boot { position: absolute; inset: 0; z-index: 50; background: #0c1412; display: grid; place-items: center; padding: 24px; } #boot .logo { text-align: center; } #boot .load { width: min(420px, 100%); margin: 30px auto 0; } #boot .load .bar { height: 4px; } #boot .load p { margin-top: 12px; color: var(--dim); text-align: center; }
 #cover { position: absolute; inset: 0; z-index: 40; background: var(--p0); display: grid; place-items: center; padding: 24px; text-align: center; } #cover h2 { font: 800 clamp(28px, 5vw, 48px)/1.08 var(--hd); } #cover p { margin: 14px auto 24px; color: var(--dim); font-size: 17px; line-height: 1.45; max-width: 34em; }
@@ -289,10 +293,11 @@ table.hist td, table.hist th { padding-left: 8px; padding-right: 4px; } table.hi
 .card.min header { padding-bottom: 11px; }
 .swap { min-width: 0; } @media (max-width: 1620px) { .swap span { display: none; } .swap { width: 44px; padding: 0; } }
 #app:has(#menu:not([hidden])) #center { z-index: 32; left: 0; right: 0; }
+@media (min-width: 761px) { .mobonly { display: none !important; } }
 .stat .sm { display: none; } @media (max-width: 1320px) { .stat .lg { display: none; } .stat .sm { display: inline; } .stat:not(.duel) { flex: none; } } @media (min-width: 1131px) and (max-width: 1200px) { .stat.opt3 { display: none; } }
 @media (min-width: 761px) and (max-width: 1320px) { #dock .tabs button { padding-left: 9px; padding-right: 9px; } }
 @media (min-width: 761px) and (max-width: 1160px) { #dock .tabs button { padding-left: 7px; padding-right: 7px; font-size: 14px; } }
-@media (min-width: 761px) and (max-width: 860px) { #mini-w { width: 134px; } .tools .d { display: none; } .clock { padding: 3px 9px 0; } .speed { padding: 3px 6px 0; } .speed button { min-width: 26px; } .stat { padding: 0 8px; } }
+@media (min-width: 761px) and (max-width: 860px) { #mini-w { width: 134px; } .tools .d { display: none; } .clock { padding: 3px 9px 0; gap: 8px; } .clock b { font-size: 21px; min-width: 60px; } .speed { padding: 3px 6px 0; } .speed button { min-width: 26px; } .speed button.pz { min-width: 40px; } .stat { padding: 0 8px; } .brand { gap: 8px; padding: 3px 9px 0; } }
 .clock i { font-style: normal; }
 #app:has(#left.open) #lbtn { left: 312px; z-index: 13; }
 @media (hover: none) { .go1 small { display: none; } }

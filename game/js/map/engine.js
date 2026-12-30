@@ -32,7 +32,7 @@ export class MapEngine {
     this.onTile = () => {};
     this.have = new Set(data.tiles.have);
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.initGL(); this.loadBase(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.ovTex = this.depTex = this.nightTex = null; this.initGL(); this.loadBase(); });
     this.initGL();
   }
 

@@ -5,18 +5,18 @@ import { fireEvent } from './events.js';
 import { newStorm, placeIn } from './gen.js';
 
 const H = 720;
-/** Текущее значение цели миссии: {cur, need, ok, fail}. */
+/** Состояние задачи: {cur, need, ok, fail}. Проценты сравниваются округлёнными: засчитывается то, что видит игрок. */
 export function goalState(S, g, side) {
   const s = S.s, K = s.sd[side].k, E = s.sd[1 - side].k;
   const kills = Object.values(K.kill).reduce((a, b) => a + b, 0) - K.kill.decoy;
   switch (g.k) {
-    case 'pot': { const v = S.pot(side); return { cur: Math.round(v), need: g.v, ok: v >= g.v, pct: 1 }; }
-    case 'energy': { const v = S.energy(side); return { cur: Math.round(v), need: g.v, ok: v >= g.v, pct: 1 }; }
+    case 'pot': { const v = Math.round(S.pot(side)); return { cur: v, need: g.v, ok: v >= g.v, pct: 1 }; }
+    case 'energy': { const v = Math.round(S.energy(side)); return { cur: v, need: g.v, ok: v >= g.v, pct: 1 }; }
     case 'kill': { const v = g.cls ? K.kill[g.cls] : kills; return { cur: v, need: g.v, ok: v >= g.v, once: 1 }; }
-    case 'rate': { const n = kills + K.leak, v = n ? kills / n * 100 : 100; return { cur: Math.round(v), need: g.v, ok: v >= g.v, pct: 1 }; }
+    case 'rate': { const n = kills + K.leak, v = n ? Math.round(kills / n * 100) : 100; return { cur: v, need: g.v, ok: v >= g.v, pct: 1 }; }
     case 'det': return { cur: K.det, need: g.v, ok: K.det >= g.v, once: 1 };
     case 'hits': return { cur: K.hits, need: g.v, ok: K.hits >= g.v, once: 1 };
-    case 'foe': { const v = S.pot(1 - side); return { cur: Math.round(v), need: g.v, ok: v <= g.v, pct: 1, less: 1, once: 1 }; }
+    case 'foe': { const v = Math.round(S.pot(1 - side)); return { cur: v, need: g.v, ok: v <= g.v, pct: 1, less: 1, once: 1 }; }
     case 'crit': { const l = s.sites.filter(q => q.s !== side && (!g.t || q.t === g.t)), v = l.filter(q => q.hp < 35).length; return { cur: v, need: g.v, ok: v >= g.v, once: 1 }; }
     case 'keep': { const l = s.sites.filter(q => q.s === side && (!g.t || q.t === g.t) && (!g.reg || g.reg.includes(S.e.regions[q.reg - 1].code))), v = l.filter(q => q.hp >= 35).length; return { cur: v, need: Math.min(g.v, l.length), ok: v >= Math.min(g.v, l.length) }; }
     case 'lost': return { cur: K.lostU, need: g.v, ok: K.lostU <= g.v, less: 1, fail: K.lostU > g.v };
@@ -47,7 +47,7 @@ export function checkGoals(S) {
     if (late) return all ? end(me, 'Все главные задачи выполнены.') : end(1 - me, 'Время вышло, главные задачи не выполнены.');
   } else if (late) {
     const d = P[0] - P[1];
-    if (Math.abs(d) < 1.5) return end(-1, `Время вышло, потенциалы равны: ${P[0].toFixed(0)}% и ${P[1].toFixed(0)}%.`);
+    if (Math.abs(d) < 1.5) return end(-1, `Время вышло, разрыв потенциалов слишком мал: ${P[0].toFixed(0)}% и ${P[1].toFixed(0)}%.`);
     end(d > 0 ? 0 : 1, `Время вышло, перевес по оперативному потенциалу: ${Math.max(...P).toFixed(0)}% против ${Math.min(...P).toFixed(0)}%.`);
   }
 }

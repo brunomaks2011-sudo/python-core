@@ -1,7 +1,7 @@
 // ИИ командующего. Пользуется только той картиной, которую сторона видит сама (контакты и разведданные).
 // Эти же модули работают как «Автоматика» игрока.
 import { dist, clamp } from './math.js';
-import { UNIT, WING, SITE, AIR, ARM_KEYS, PKI, DIFF, ROLE } from './catalog.js';
+import { UNIT, WING, SITE, AIR, ARM_KEYS, PKI, DIFF, ROLE, AMMO_BUY, HELPER_KEEP } from './catalog.js';
 import { weakest, nearSite, protection, PACKS } from './events.js';
 import { pick, exposure } from './gen.js';
 
@@ -16,7 +16,8 @@ export function aiStep(S, side) {
   const K = DIFF[s.diff] || DIFF[1], skill = full ? K.skill : .85;
   if (A.air) airDefence(S, side, D, M, skill);
   if (A.pvo && t > (M.np || 0)) { M.np = t + Math.floor((full ? .8 : 1.2) * H); positions(S, side, D, skill); }
-  if (A.build && t > (M.nb || 0)) { M.nb = t + Math.floor(.5 * H); build(S, side, D, skill); }
+  // помощник игрока закупает технику только на бюджет сверх резерва, ИИ-противник — на весь
+  if ((A.build || (!full && A.pvo && D.budget > HELPER_KEEP)) && t > (M.nb || 0) && !(A.sup && D.ammo < 110)) { M.nb = t + Math.floor(.5 * H); build(S, side, D, skill); }
   if (A.rep && t > (M.nh || 0)) { M.nh = t + H; repairs(S, side, D, full); }
   if (A.sup && t > (M.ns || 0)) { M.ns = t + 2 * H; supply(S, side, D, M); }
   if (A.ci) counter(S, side, D);
@@ -107,6 +108,8 @@ function repairs(S, side, D, full) {
 
 function supply(S, side, D, M) {
   const s = S.s, low = s.sites.filter(q => q.s === side && q.hp < 50).length;
+  if (D.ammo < 170 && D.sp >= PACKS[0].c) S.cmd({ k: 'pack', s: side, i: 0 });
+  for (let i = 0; i < 3 && D.ammo < 140 && D.budget >= AMMO_BUY.cost.budget; i++) S.cmd({ k: 'ammo', s: side });
   if (D.sp > 75) {
     const i = D.ammo < 170 ? 0 : low > 9 ? 3 : D.budget < 90 ? 1 : pick([0, 1, 2, 3, 4], i => [.5, 1, 1.4, low * .2, 1.4][i], () => S.r());
     if (D.sp >= PACKS[i].c) S.cmd({ k: 'pack', s: side, i });

@@ -31,8 +31,12 @@ export const ACT = {
   // ── время ──
   pause(A) { if (A.ses.s.over) return; A.brief = null; A.ses.setPaused(!A.ses.paused); audio.play('click'); },
   go(A) { A.brief = null; A.ses.setPaused(false); A.ses.played ||= 1; },
-  speed(A, d) { if (A.ses.s.over) return; A.brief = null; A.ses.setSpeed(SPEEDS.includes(N(d.v)) ? N(d.v) : 1); },
-  ff(A) { if (A.ses.s.over || A.ses.net) return; A.brief = null; if (A.ses.skip) A.ses.stopSkip(''); else A.ses.fast(); },
+  speed(A, d) {
+    if (A.ses.s.over) return; A.brief = null; let i = Math.max(0, SPEEDS.indexOf(N(d.v)));
+    if (innerWidth <= 760 && !A.dlg && !A.ses.paused && SPEEDS[i] === A.ses.speed) i = (i + 1) % SPEEDS.length; // на телефоне видна одна кнопка: касание включает следующую скорость
+    A.ses.setSpeed(SPEEDS[i]); if (A.dlg?.n === 'menu') A.close();
+  },
+  ff(A) { if (A.ses.s.over || A.ses.net) return; A.brief = null; if (A.ses.skip) A.ses.stopSkip(''); else A.ses.fast(); if (A.dlg?.n === 'menu') A.close(); },
   // ── вид ──
   zoom(A, d) { const c = A.view.cam; A.view.drift = 0; c.zoomAt((c.pad.l + c.w - c.pad.r) / 2, (c.pad.t + c.h - c.pad.b) / 2, N(d.v) * .9); },
   whole(A) { A.view.whole(); }, front(A) { A.front(); },
@@ -164,7 +168,7 @@ export const ACT = {
   startScen(A, d) { const q = [...SCENARIOS, ...A.scens].find(q => q.id === d.id); if (!q) return; const side = N(d.s); A.start(q.snap ? { mode: 'scen', side, snap: q.snap, scen: { name: q.name, desc: q.desc } } : { mode: 'scen', side, scen: { ...cleanScenario(q) } }); },
   newScen(A) { A.ed = blankScenario(); A.edId = ''; A.m.scr = 'edit'; $('#menu').scrollTop = 0; },
   edScen(A, d) { const q = A.scens.find(q => q.id === d.id); if (!q) return; A.ed = JSON.parse(JSON.stringify(q)); A.edId = q.id; A.m.scr = 'edit'; $('#menu').scrollTop = 0; },
-  cpScen(A, d) { const q = SCENARIOS.find(q => q.id === d.id); A.ed = { ...JSON.parse(JSON.stringify(q)), name: `${q.name} (копия)` }; A.edId = ''; A.m.scr = 'edit'; $('#menu').scrollTop = 0; },
+  cpScen(A, d) { const q = SCENARIOS.find(q => q.id === d.id); A.ed = { ...cleanScenario(q), name: `${q.name} (копия)` }; A.edId = ''; A.m.scr = 'edit'; $('#menu').scrollTop = 0; },
   rmScen(A, d) { const q = A.scens.find(q => q.id === d.id); if (q) A.ask(`Удалить сценарий «${q.name}»?`, 'Удалить', () => { A.scens = A.scens.filter(z => z !== q); store.set('scens', A.scens); A.close(); }); },
   async shScen(A, d) { const q = A.scens.find(q => q.id === d.id); if (!q) return; A.copy(await pack({ ...cleanScenario(q), ...(q.snap ? { snap: q.snap } : {}) }, 'ADS1'), 'Код сценария скопирован'); },
   async imScen(A) {

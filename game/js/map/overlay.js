@@ -11,13 +11,14 @@ export const PAL = {
   0: { line: '#8fd0ff', main: '#3b9bff', deep: '#0c2142', seg: '#2f97ff', rgb: '86,176,255' },
   1: { line: '#ffa596', main: '#ff5a48', deep: '#3b110d', seg: '#ff5440', rgb: '255,104,84' },
 };
+const TAGN = { uav: 'БПЛА', decoy: 'имитатор', jet: 'реакт.', cruise: 'КР', ball: 'БР', recon: 'разведка' };
 const AMBER = '#ffc861', GREY = '#8b958c', UNK = '#ffe08a';
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class Overlay {
   constructor(cam) {
     this.cam = cam; this.S = null; this.me = 0; this.reveal = false; this.dpr = 1;
-    this.spr = new Map(); this.items = []; this.lay = {}; this.fx = []; this.sel = null; this.hover = null;
+    this.spr = new Map(); this.tw = new Map(); this.obst = []; this.items = []; this.lay = {}; this.fx = []; this.sel = null; this.hover = null;
     this.ghost = null; this.preview = null; this.show = { sites: true, units: true, foe: true, trails: true, trains: true, labels: true, routes: true };
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
@@ -243,7 +244,7 @@ export class Overlay {
   airKind(k, cl) { return !cl ? 'a_unk' : cl === 1 ? { uav: 'a_uav', cruise: 'a_cruise', ball: 'a_ball', air: 'a_fighter' }[AIR[k]?.cat] || 'a_unk' : (AIR[k] || AIR.uav).icon; }
   flying(g) {
     const S = this.S, c = this.cam, z = this.z, sz = z < 4.4 ? 9 : z < 6 ? 13 : z < 8 ? 17 : 22, foeS = 1 - this.me;
-    const lab = this.show.labels && z > 5.6 && []; this.hits = [];
+    const lab = this.show.labels && z > 5.6 && [], sel = this.sel; this.hits = [];
     // свои аппараты (в наблюдении — обе стороны)
     for (const a of S.s.air) {
       if (a.s !== this.me && !this.reveal) continue;
@@ -252,10 +253,10 @@ export class Overlay {
       if (this.show.trails && z > 4.2 && a.w) this.wake(g, x, y, a.h, w, P);
       this.turn(g, this.airSprite((AIR[a.k] || AIR.stray).icon, col, Math.round(w)), x, y, a.h);
       this.hits.push([x, y, 'air', a.id, a.w ? 2 : 0]);
-      if (lab && a.w && z > 6) this.tag(g, x + sz * .7, y - 5, `${WING[a.wk].n}${a.n > 1 ? ' ×' + a.n : ''}`, P.line);
+      if (lab && a.w && z > 6) lab.push({ id: a.id, x, y, r: w * .62, p: sel?.t === 'air' && sel.id === a.id ? 9 : 1.6, g: 0, l: [[`${WING[a.wk].n}${a.n > 1 ? ' ×' + a.n : ''}`, P.line, 12]] });
     }
-    if (this.reveal) return;
-    const P = PAL[foeS], rects = [];
+    if (this.reveal) { if (lab) this.airLabels(g, lab); return; }
+    const P = PAL[foeS];
     for (const t of S.s.tr[this.me]) {
       const [wx, wy] = this.lerp(t), x = c.sx(wx), y = c.sy(wy), lost = t.st === 'x'; if (this.out(x, y, 120)) continue;
       const col = !t.cl ? UNK : t.k === 'decoy' ? '#d8b48f' : lost ? '#b9a79c' : P.main;
@@ -271,8 +272,40 @@ export class Overlay {
       if (t.pr) { g.strokeStyle = '#ffd34d'; g.lineWidth = 1.6; const r = sz * .85; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x, y, r, i * Math.PI / 2 + .35, i * Math.PI / 2 + 1.2); g.stroke(); } }
       if (AIR[t.k]?.cat === 'ball' && !lost && !this.reduce) { const q = (this.now / 700) % 1; g.strokeStyle = `rgba(255,70,50,${1 - q})`; g.lineWidth = 2; g.beginPath(); g.arc(x, y, sz * (.6 + q * 1.4), 0, TAU); g.stroke(); }
       this.hits.push([x, y, 'track', t.a, 4]);
-      if (lab) { const lx = x + sz * .75, ly = y + 3, r = [lx, ly - 12, lx + 92, ly + 14]; if (!rects.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) { rects.push(r); this.tag(g, lx, ly - 5, t.c, col); if (z > 6.4) this.tag(g, lx, ly + 7, lost ? 'потерян' : `${t.cl ? { uav: 'БПЛА', decoy: 'имитатор', jet: 'реакт.', cruise: 'КР', ball: 'БР', recon: 'разведка' }[t.k] || 'самолёт' : 'неизв.'} ${Math.round(t.sp / 10) * 10}`, '#d9ded4', 10); } }
+      if (lab) {
+        const l = [[t.c, col, 12]]; if (z > 6.4) l.push([lost ? 'потерян' : `${t.cl ? TAGN[t.k] || 'самолёт' : 'неизв.'} ${Math.round(t.sp / 10) * 10}`, '#d9ded4', 10.5]);
+        lab.push({ id: t.a, x, y, r: sz * .68, p: sel?.t === 'track' && sel.id === t.a ? 9 : t.pr ? 6 : lost ? .6 : { ball: 5, cruise: 4, jet: 3, strike: 3.5, recon: 2.6, decoy: 1 }[t.k] ?? 2, g: 1, l });
+      }
     }
+    if (lab) this.airLabels(g, lab);
+  }
+  /**
+   * Подписи летящих объектов без наложений. Для каждой выбирается самое свободное из четырёх мест вокруг значка;
+   * если места нет, объект добавляется к счётчику «+N» у ближайшей подписи своей группы.
+   */
+  airLabels(g, L) {
+    const old = this.lbOld, now = this.lbOld = new Map(), put = [], hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const air = L.map(q => [q.x - q.r * .7, q.y - q.r * .7, q.x + q.r * .7, q.y + q.r * .7]);
+    L.sort((a, b) => b.p - a.p + (old?.has(b.id) ? .5 : 0) - (old?.has(a.id) ? .5 : 0) || a.id - b.id);
+    for (const q of L) {
+      const w = Math.max(...q.l.map(l => this.textW(g, l[0], l[2]))) + 2, h = q.l.length > 1 ? 25 : 14, was = old?.get(q.id), o = q.r + 2;
+      let best = null, bc = 1e9;
+      [[q.x + o, q.y - h / 2], [q.x - o - w, q.y - h / 2], [q.x - w / 2, q.y - o - h], [q.x - w / 2, q.y + o]].forEach(([x, y], i) => {
+        const b = [x - 1, y, x + w + 1, y + h]; if (put.some(p => hit(b, p.b))) return;
+        let c = i * .4 - (was === i ? 1.6 : 0); for (const k of this.obst) if (hit(b, k)) c++; for (const k of air) if (hit(b, k)) c += .25;
+        if (c < bc) { bc = c; best = { b, i }; }
+      });
+      let near = null, nd = 80; for (const p of put) if (p.q.g === q.g) { const d = Math.hypot(p.q.x - q.x, p.q.y - q.y); if (d < nd) { nd = d; near = p; } }
+      if (best && (bc < 2.5 || q.p >= 4 || !near)) { put.push({ ...best, q, n: 0 }); now.set(q.id, best.i); } else if (near) near.n++;
+    }
+    for (const { b, i, q, n } of put) q.l.forEach(([t, col, s], k) => {
+      const tw = this.textW(g, t, s), x = i === 1 ? b[2] - 1 - tw : i > 1 ? (b[0] + b[2] - tw) / 2 : b[0] + 1, y = b[1] + 7 + k * 12;
+      this.tag(g, x, y, k === 0 && n ? `${t} +${n}` : t, col, s);
+    });
+  }
+  textW(g, t, s) {
+    const k = s + t; let w = this.tw.get(k); if (w === undefined) { g.font = `650 ${s}px ${FONT}`; w = g.measureText(t).width; if (this.tw.size > 900) this.tw.clear(); this.tw.set(k, w); }
+    return w;
   }
   turn(g, s, x, y, h) { g.save(); g.translate(x, y); g.rotate(h || 0); g.drawImage(s.cv, -s.w / 2, -s.h / 2, s.w, s.h); g.restore(); }
   wake(g, x, y, h, w, P) { const l = w * 2.4, q = g.createLinearGradient(x, y, x - Math.sin(h) * l, y + Math.cos(h) * l); q.addColorStop(0, `rgba(${P.rgb},.55)`); q.addColorStop(1, `rgba(${P.rgb},0)`); g.strokeStyle = q; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(h) * l, y + Math.cos(h) * l); g.stroke(); }

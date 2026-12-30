@@ -186,6 +186,12 @@ export class Labels {
     return fade || key !== this.key;
   }
 
+  /** Места, занятые подписями городов: подписи целей стараются их обходить. */
+  boxes(cam) {
+    const out = [];
+    for (const o of this.vis.values()) if (!o.bg && o.on && o.rot == null) { const x = cam.sx(o.x) + o.dx, y = cam.sy(o.y) + o.dy; if (x < cam.w && y < cam.h && x + o.sp.w > 0 && y + o.sp.h > 0) out.push([x + 4, y + 3, x + o.sp.w - 4, y + o.sp.h - 3]); }
+    return out;
+  }
   dot(g, x, y, r, dim) {
     if (!dim) { g.fillStyle = 'rgba(245,250,235,.16)'; g.beginPath(); g.arc(x, y, r * 2.6, 0, 7); g.fill(); }
     g.fillStyle = 'rgba(14,20,16,.75)'; g.beginPath(); g.arc(x, y, r + 1.2, 0, 7); g.fill();

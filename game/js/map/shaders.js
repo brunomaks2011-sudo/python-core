@@ -170,7 +170,7 @@ in vec2 v_w;
 uniform vec4 u_col; uniform float u_hatch, u_scale;
 void main(){
   float a = u_col.a;
-  if (u_hatch > 0.) { float s = fract((gl_FragCoord.x + gl_FragCoord.y) / 11.); a *= mix(1., .25 + 1.3 * step(.5, s), u_hatch); }
+  if (u_hatch > 0.) { float s = fract((gl_FragCoord.x + gl_FragCoord.y) / 11.); a *= mix(1., .4 + 1.05 * smoothstep(.44, .56, s) * (1. - smoothstep(.94, 1., s)), u_hatch); }
   o = vec4(u_col.rgb, a);
 }
 `;

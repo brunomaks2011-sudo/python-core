@@ -6,6 +6,8 @@ import { newState } from '../game/js/sim/gen.js';
 import { Sim, HOUR, level } from '../game/js/sim/sim.js';
 import { UNIT, WING, SITE, SITE_COUNT, SITE_KEYS, START_UNITS, START_WINGS, AIR, ARMS } from '../game/js/sim/catalog.js';
 import * as M from '../game/js/sim/math.js';
+import { goalState } from '../game/js/sim/goals.js';
+import { create, missions, SCENARIOS } from '../game/js/game/modes.js';
 
 const env = await loadEnv();
 const run = (S, n) => { for (let i = 0; i < n && !S.s.over; i++) { S.step(); S.fx.length = 0; } };
@@ -93,9 +95,23 @@ test('команды игрока одинаково работают за об�
     assert.ok(c({ k: 'region', reg: foe[0].reg, act: 'wa' }).err);
     p.hp = 20; assert.deepEqual(c({ k: 'emer', id: p.id }), { ok: 1 });
     assert.deepEqual(c({ k: 'pack', i: 0 }), { ok: 1 });
+    const b0 = D.budget, a0 = D.ammo; assert.deepEqual(c({ k: 'ammo' }), { ok: 1 }); assert.ok(D.ammo > a0 && D.budget < b0, 'боекомплект не закуплен');
     run(S, 14 * HOUR);
     assert.ok(D.k.sent >= 6, 'удар не вылетел');
     assert.ok(s.units.filter(q => q.s === me).length > 46, 'техника не прибыла');
+  }
+});
+
+test('кампании и сценарии: задачи заданы для каждой стороны', () => {
+  for (const me of [0, 1]) {
+    const games = [...missions(me).map((_, i) => ({ mode: 'camp', side: me, idx: i })), ...SCENARIOS.map(scen => ({ mode: 'scen', side: me, scen }))];
+    assert.equal(games.length, 13);
+    for (const o of games) {
+      const s = create(env, { ...o, seed: 5 }), S = new Sim(env, s), name = o.scen?.id || o.idx + 1;
+      assert.equal(s.me, me); assert.ok(s.obj.some(g => g.main), `нет главной задачи: ${name}`);
+      for (const g of s.obj) { assert.equal(typeof g.v, 'number', `значение задачи ${name}`); assert.doesNotMatch(g.m, /[{}]|undefined|NaN/); assert.ok(Number.isFinite(goalState(S, g, me).cur)); }
+      run(S, 60); assert.equal(s.over, null, `партия ${name} закончилась на старте`);
+    }
   }
 });
 

@@ -13,7 +13,7 @@ W = 1 << 20
 LON0, LON1 = 17.0, 191.0       # границы игровой карты
 LAT0, LAT1 = 40.6, 78.4
 
-SRC = os.environ.get('GEO_SRC', '/tmp/claude-0/s/864028234269/scratchpad/geo')
+SRC = os.environ.get('GEO_SRC') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src')  # исходники карты, в репозитории их нет
 OUT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..', 'game', 'data'))
 NE_C = f'{SRC}/dl/carto/share/cartopy/shapefiles/natural_earth/cultural/'
 NE_P = f'{SRC}/dl/carto/share/cartopy/shapefiles/natural_earth/physical/'
