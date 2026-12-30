@@ -68,6 +68,34 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
   });
 
   for (const side of [0, 1]) {
+    test(`${NAME[side]}: в панелях и окнах нет пустых значений и обрезанных надписей`, async () => {
+      const { page, end } = await open({ w: side ? 1440 : 1200, h: 800 }), bad = new Set();
+      await play(page, side); await run(page, 14000);
+      const scan = async where => {
+        await page.evaluate(() => { app.dirty = true; }); await pause(page, 160);
+        for (const t of await page.evaluate(() => {
+          const l = (document.body.innerText.match(/[^\n]*(undefined|NaN|\[object|Infinity)[^\n]*/g) || []).map(t => 'пустое значение: ' + t);
+          for (const e of document.querySelectorAll('#app *')) {
+            if (!e.offsetParent || e.closest('svg') || !e.textContent.trim() || e.scrollWidth <= e.clientWidth + 1) continue;
+            const c = getComputedStyle(e);
+            if (c.overflowX === 'hidden' && (c.textOverflow === 'ellipsis' || c.whiteSpace === 'nowrap')) l.push('обрезано: ' + e.textContent.trim().slice(0, 60));
+          }
+          return l;
+        })) bad.add(`${where}: ${t}`);
+      };
+      for (const v of ['eq', 'obj', 'units', 'res']) { await page.evaluate(v => { app.tabL = v; }, v); await scan('слева ' + v); }
+      for (const v of ['log', 'note', 'hist', 'sys']) { await page.evaluate(v => { app.tabD = v; }, v); await scan('снизу ' + v); }
+      const pick = await page.evaluate(s => {
+        const S = app.S.s, first = (l, t) => { const seen = new Set(), k = q => q.k ?? q.t; return l.filter(q => !seen.has(k(q)) && seen.add(k(q))).map(q => ({ t, id: q.id })); };
+        return [...first(S.sites.filter(q => q.s === s), 'site'), ...first(S.units.filter(q => q.s === s), 'unit'), ...first(S.air.filter(q => q.s === s), 'air'), ...app.view.D.regions.filter((r, i) => i % 11 === 0).map(r => ({ t: 'region', id: r.id }))];
+      }, side);
+      assert.ok(pick.length > 25);
+      for (const q of pick) { await page.evaluate(q => app.select(q), q); await scan(`справа ${q.t} ${q.id}`); }
+      for (const n of ['menu', 'stats', 'save', 'load', 'cfg', 'help']) { await page.evaluate(n => app.act('dlg', { n }), n); await scan('окно ' + n); await page.evaluate(() => app.act('close', {})); }
+      assert.deepEqual([...bad], []);
+      await end();
+    });
+
     test(`${NAME[side]}: командный центр и ход времени`, async () => {
       const { page, end } = await open();
       await play(page, side);

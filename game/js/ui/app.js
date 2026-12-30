@@ -38,6 +38,8 @@ export class App {
   get duo() { return this.ses?.duo || null; }
   get playing() { return !!this.ses && this.ses !== this.demo; }
   city(id) { const c = this.S.e.cityById.get(id); return c ? this.view.L.name(c) : ''; }
+  /** «Город, область»; у городов-регионов название не повторяется. */
+  spot(q) { const c = this.city(q.cid), r = this.reg(q.reg); return c && r && c !== r ? `${c}, ${r}` : c || r; }
   reg(id) { const r = this.view.D.regions[id - 1]; return r ? this.view.L.regName(r).replace(' область', ' обл.').replace('Республика ', '').replace(' автономный округ', ' АО') : ''; }
   storeKind() { return store.kind === 'память' ? 'Хранилище браузера недоступно: сохранения пропадут после закрытия страницы. Перенесите партию кодом.' : 'Сохранения лежат в этом браузере.'; }
 

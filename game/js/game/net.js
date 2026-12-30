@@ -11,10 +11,11 @@ export const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '
 
 // ───────────────────────── каналы связи ─────────────────────────
 class RoomLink {
+  // отдельные комнаты (join) доступны не каждой странице, поэтому партии делят общую и различаются кодом
   constructor(room) { this.room = room; this.kind = 'через claude.ai'; }
-  async open(code, on) { this.r = await this.room.join(`adc-${code.toLowerCase()}`); this.r.on('g', m => { if (!m.sameTab) on(m.data); }, () => on({ t: 'bye' })); }
-  send(d) { this.r?.emit('g', d).catch(() => {}); }
-  close() { this.r?.leave().catch(() => {}); this.r = null; }
+  async open(code, on) { this.c = code; this.off = this.room.on('g', m => { if (!m.sameTab && this.c && m.data?.c === this.c) on(m.data.d); }); }
+  send(d) { if (this.c) Promise.resolve(this.room.emit('g', { c: this.c, d })).catch(() => {}); }
+  close() { this.c = null; if (typeof this.off === 'function') this.off(); this.off = null; }
 }
 class HttpLink {
   constructor(url) { this.url = url; this.kind = 'локальная сеть'; this.me = Math.random().toString(36).slice(2, 10); this.q = []; }
