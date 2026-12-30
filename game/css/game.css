@@ -246,10 +246,11 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15px; } .cmp th, 
   :root { --lw: 0px; --rw: 300px; --dh: 150px; }
   .stat.opt { display: none; } .brand { width: auto; } .brand p { max-width: 150px; }
   #left { width: 300px; transform: translateX(-101%); transition: transform .2s ease-out; z-index: 13; bottom: var(--dh); border-right-color: var(--ln2); } #left.open { transform: none; }
-  #dock { left: 0; } #mini-w { width: clamp(190px, 26vw, 260px); } #lbtn { display: grid !important; }
+  #dock { left: 0; } #mini-w { width: clamp(190px, 26vw, 260px); } #lbtn { display: grid !important; } #center { padding-left: 62px; }
 }
 #lbtn { display: none; position: absolute; z-index: 9; left: 12px; top: calc(var(--top) + 12px); }
-@media (max-width: 860px) { .duel .tug { display: none; } .stat.duel { flex: 0 0 auto; } .brand h1 { white-space: normal; width: 108px; font-size: 13.5px; } .brand p { display: none; } }
+@media (max-width: 1000px) { .duel .tug { display: none; } .stat.duel { flex: 0 0 auto; } }
+@media (max-width: 990px) { .brand h1 { white-space: normal; width: 108px; font-size: 13.5px; } .brand p { display: none; } }
 @media (max-width: 760px) {
   :root { --top: 54px; --lw: 0px; --rw: 0px; --dh: 58px; }
   #top { height: var(--top); } .brand { padding: 3px 8px 0 10px; border: 0; } .brand h1, .brand p { display: none; } .brand .crest { width: 28px; height: 32px; }
@@ -288,7 +289,10 @@ table.hist td, table.hist th { padding-left: 8px; padding-right: 4px; } table.hi
 .card.min header { padding-bottom: 11px; }
 .swap { min-width: 0; } @media (max-width: 1620px) { .swap span { display: none; } .swap { width: 44px; padding: 0; } }
 #app:has(#menu:not([hidden])) #center { z-index: 32; left: 0; right: 0; }
-.sand .btn { margin-bottom: 8px; }
+.stat .sm { display: none; } @media (max-width: 1320px) { .stat .lg { display: none; } .stat .sm { display: inline; } .stat:not(.duel) { flex: none; } } @media (min-width: 1131px) and (max-width: 1200px) { .stat.opt3 { display: none; } }
+@media (min-width: 761px) and (max-width: 1320px) { #dock .tabs button { padding-left: 9px; padding-right: 9px; } }
+@media (min-width: 761px) and (max-width: 1160px) { #dock .tabs button { padding-left: 7px; padding-right: 7px; font-size: 14px; } }
+@media (min-width: 761px) and (max-width: 860px) { #mini-w { width: 134px; } .tools .d { display: none; } .clock { padding: 3px 9px 0; } .speed { padding: 3px 6px 0; } .speed button { min-width: 26px; } .stat { padding: 0 8px; } }
 .clock i { font-style: normal; }
 #app:has(#left.open) #lbtn { left: 312px; z-index: 13; }
 @media (hover: none) { .go1 small { display: none; } }

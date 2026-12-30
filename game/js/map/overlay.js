@@ -133,6 +133,7 @@ export class Overlay {
     if (!this.S) return [];
     const c = this.cam, out = [];
     for (const q of this.items) if (q.m === 'full') { const x = c.sx(q.x) + q.dx, y = c.sy(q.y) + q.dy + q.my; if (x > -40 && y > -40 && x < c.w + 40 && y < c.h + 40) out.push([x - q.w / 2 - 1, y - q.h / 2 - 1, x + q.w / 2 + 1, y + q.h / 2 + 1]); }
+    if (this.wx) for (const w of this.S.s.wx) if (Math.max(w.rx, w.ry) * c.scale >= 42) { const x = c.sx(w.x), y = c.sy(w.y); if (!this.out(x, y)) out.push([x - 34, y - 9, x + 28, y + 9]); }
     return out;
   }
 

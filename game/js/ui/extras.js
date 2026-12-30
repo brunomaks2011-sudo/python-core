@@ -68,7 +68,7 @@ export function sandHtml(A) {
   const s = A.S.s, b = A.sb, opt = (l, v) => l.map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join(''), foe = 1 - A.me;
   return `<section class="sec stack"><h3>Песочница <span>ресурсы не ограничены</span></h3>
   <div class="acts">${`<button class="btn wide" data-do="swap">${svg('users')}<span>Играть за ${foe ? 'Россию' : 'Украину'}</span></button>`}</div>
-  <div style="margin:0 -16px">${sw(A.view.O.reveal, 'data-do="reveal"', 'Видеть обе стороны')}${sw(s.ctl[foe] === 'ai', 'data-do="sbAi"', 'Компьютерный противник', 'Наносит удары и управляет обороной')}</div>
+  <div style="margin:14px -16px 0">${sw(A.view.O.reveal, 'data-do="reveal"', 'Видеть обе стороны')}${sw(s.ctl[foe] === 'ai', 'data-do="sbAi"', 'Компьютерный противник', 'Наносит удары и управляет обороной')}</div>
   <div class="grid2" style="gap:8px"><label class="fld"><span>Цели</span><select data-in="sbKey">${opt(ARM_KEYS.filter(k => k !== 'recon').map(k => [k, AIR[k].n]), b.key)}</select></label><label class="fld"><span>Сколько</span><select data-in="sbN">${opt([[1, 1], [4, 4], [8, 8], [16, 16], [30, 30]], b.n)}</select></label></div>
   <div class="seg" role="group" aria-label="Чьи цели"><button data-do="sbF" data-v="${foe}" aria-pressed="${b.f === foe}">Против нас</button><button data-do="sbF" data-v="${A.me}" aria-pressed="${b.f === A.me}">Против них</button></div>
   <button class="btn pri" style="width:100%" data-do="sbAir">${svg('target')}Указать, откуда запускать</button>
