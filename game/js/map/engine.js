@@ -257,12 +257,12 @@ export class MapEngine {
       gl.uniform4f(u.u_depthRect, T.x0 * ts, T.y0 * ts, (T.x1 - T.x0) * ts, (T.y1 - T.y0) * ts);
       gl.uniform1f(u.u_alpha, za);
       const vis = [];
-      this.water.each(this.view, this.budget, k => { vis.push(k); gl.bindVertexArray(k.mesh.vao); gl.drawElements(gl.TRIANGLES, k.mesh.n, k.mesh.type, 0); });
+      this.water.each(this.view, this.budget, z, 5 / (c.scale * c.scale), (k, n, e) => { vis.push([k, e]); gl.bindVertexArray(k.mesh.vao); gl.drawElements(gl.TRIANGLES, n, k.mesh.type, 0); });
       u = this.use(P.lin);
       const w = lerpStops(z, [[5.3, .6], [8, 1.2], [10, 2]]) * this.dpr;
       gl.uniform4f(u.u_col, .47, .63, .68, za * lerpStops(z, [[5.3, .35], [8, .55], [10, .7]]));
       gl.uniform1f(u.u_w, Math.max(1, w)); gl.uniform3f(u.u_dash, 0, 1, 1); gl.uniform1f(u.u_glow, 0);
-      for (const k of vis) { gl.bindVertexArray(k.edge.vao); gl.drawElements(gl.TRIANGLES, k.edge.n, k.edge.type, 0); }
+      for (const [k, e] of vis) { gl.bindVertexArray(k.edge.vao); gl.drawElements(gl.TRIANGLES, e, k.edge.type, 0); }
     }
     this.use(P.lin);
     const L = this.L;

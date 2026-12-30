@@ -106,7 +106,7 @@ function decodeWater(w) {
       for (let k = r.uint(); k > 0; k--) rings.push(r.line());
       polys.push(rings);
     }
-    cells.push({ cx, cy, x0: cx * w.cell, y0: cy * w.cell, x1: (cx + 1) * w.cell, y1: (cy + 1) * w.cell, polys, mesh: null });
+    cells.push({ cx, cy, x0: cx * w.cell, y0: cy * w.cell, x1: (cx + 1) * w.cell, y1: (cy + 1) * w.cell, polys, near: null, far: null });
   }
   return { cell: w.cell, cells };
 }

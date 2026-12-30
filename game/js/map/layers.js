@@ -77,43 +77,71 @@ export function triangulate(rings, V, I) {
   for (const v of t) I.push(base + v);
 }
 
+const ringArea = p => { let s = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += (p[j] - p[i]) * (p[j + 1] + p[i + 1]); return Math.abs(s / 2); };
+const on = (a, b) => Math.abs(a - b) < 2.5;
+const FAR = 7.6, STEP = 44;      // до этого масштаба берег рисуется прореженным: шаг не больше двух пикселей
+
+/** Кольцо без лишних точек; вершины на границе ячейки остаются, чтобы соседи сходились. */
+function thin(r, c) {
+  const o = [];
+  let lx = Infinity, ly = 0;
+  for (let i = 0; i < r.length; i += 2) {
+    const x = r[i], y = r[i + 1];
+    if (Math.abs(x - lx) + Math.abs(y - ly) < STEP && !(on(x, c.x0) || on(x, c.x1) || on(y, c.y0) || on(y, c.y1))) continue;
+    o.push(x, y); lx = x; ly = y;
+  }
+  return o;
+}
+
 export class WaterLayer {
   constructor(gl, water) { this.gl = gl; this.w = water; }
-  build(c) {
-    const V = [], I = [], L = [];
-    const on = (a, b) => Math.abs(a - b) < 2.5;
-    for (const rings of c.polys) {
+  /** Сетки ячейки. Водоёмы идут от больших к малым, lod хранит [log2 площади, индексов заливки, индексов берега]. */
+  build(c, far) {
+    const V = [], I = [], LV = [], LI = [], lod = [];
+    const P = c.polys.map(p => [ringArea(p[0]), p]).sort((p, q) => q[0] - p[0]);
+    for (const [a, src] of P) {
+      if (far && a < 1500) break;
+      const rings = far ? src.map(r => thin(r, c)).filter(r => r.length > 5) : src;
+      if (!rings.length) continue;
       triangulate(rings, V, I);
       for (const r of rings) {
         // берег: пропускаем рёбра, лежащие на границе ячейки
-        const n = r.length / 2;
+        const n = r.length / 2, L = [];
         let cur = [];
         for (let i = 0; i <= n; i++) {
           const a = i % n, x = r[2 * a], y = r[2 * a + 1];
           if (cur.length) {
             const px = cur[cur.length - 2], py = cur[cur.length - 1];
             const edge = (on(x, px) && (on(x, c.x0) || on(x, c.x1))) || (on(y, py) && (on(y, c.y0) || on(y, c.y1)));
-            if (edge) { if (cur.length > 2) L.push(new Float32Array(cur)); cur = []; }
+            if (edge) { if (cur.length > 2) L.push(cur); cur = []; }
           }
           cur.push(x, y);
         }
-        if (cur.length > 2) L.push(new Float32Array(cur));
+        if (cur.length > 2) L.push(cur);
+        for (const p of L) strip(p, 0, p.length / 2 - 1, 0, LV, LI, LV.length / 6);
       }
+      const k = Math.floor(Math.log2(a + 1)), q = lod[lod.length - 1];
+      if (q && q[0] === k) { q[1] = I.length; q[2] = LI.length; } else lod.push([k, I.length, LI.length]);
     }
-    c.mesh = mesh(this.gl, new Float32Array(V), [[0, 2]], new Uint32Array(I));
-    const LV = [], LI = [];
-    for (const p of L) strip(p, 0, p.length / 2 - 1, 0, LV, LI, LV.length / 6);
-    c.edge = mesh(this.gl, new Float32Array(LV), [[0, 2], [1, 2], [2, 2]], new Uint32Array(LI));
-    c.polysKept = c.polys.length;
+    return {
+      lod, mesh: mesh(this.gl, new Float32Array(V), [[0, 2]], new Uint32Array(I)),
+      edge: mesh(this.gl, new Float32Array(LV), [[0, 2], [1, 2], [2, 2]], new Uint32Array(LI)),
+    };
   }
-  each(view, budget, fn) {
+  /** fn(сетка, индексов заливки, индексов берега); водоёмы меньше min (юнит²) пропускаются. */
+  each(view, budget, z, min, fn) {
+    const k0 = Math.floor(Math.log2(min + 1)), key = z < FAR ? 'far' : 'near';
     for (const c of this.w.cells) {
       if (c.x0 > view.x1 || c.x1 < view.x0 || c.y0 > view.y1 || c.y1 < view.y0) continue;
-      if (!c.mesh) { if (budget && !budget.take()) continue; this.build(c); }
-      fn(c);
+      if (!c[key] && (!budget || budget.take())) c[key] = this.build(c, z < FAR);
+      const m = c[key] || c.near || c.far;
+      if (!m) continue;
+      let q = null;
+      for (const l of m.lod) { if (l[0] < k0) break; q = l; }
+      if (q) fn(m, q[1], q[2]);
     }
   }
-  reset() { for (const c of this.w.cells) c.mesh = c.edge = null; }
+  reset() { for (const c of this.w.cells) c.near = c.far = null; }
 }
 
 /** Полигоны регионов: внешние кольца с дырками. */

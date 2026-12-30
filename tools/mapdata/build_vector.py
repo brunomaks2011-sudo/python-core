@@ -148,9 +148,8 @@ def main():
     a = rasterio.features.rasterize([(g, i + 1) for i, g in enumerate(G)], out_shape=(gy1 - gy0, gx1 - gx0), transform=tr, fill=0, dtype='uint8', all_touched=False)
     log('сетка', a.shape, 'регионов в сетке', len(np.unique(a)) - 1)
     np.save(f'{SRC}/regiongrid.npy', a)
-    idx, wb, simp = water_pack.pack(5.0, 1.8, 2.5)
+    water_pack.write()
     log('вода')
-    save('water.json', dict(cell=water_pack.CELL, index=idx, d=wb))
     return a, (gx0, gy0, cell)
 
 
