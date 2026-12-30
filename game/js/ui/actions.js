@@ -172,7 +172,7 @@ export const ACT = {
   },
   edAdd(A, d) { if (d.p === 'waves') A.ed.waves.push({ h: 1 + A.ed.waves.length * 4, by: 'foe', size: 'mid', theme: '' }); else A.ed.goals.push({ k: 'kill', v: 40, main: A.ed.goals.length ? 0 : 1 }); },
   edRm(A, d) { A.ed[d.p].splice(N(d.i), 1); },
-  async edSave(A) { const q = { ...cleanScenario(A.ed), id: A.edId || `s${Date.now().toString(36)}` }, i = A.scens.findIndex(z => z.id === q.id); if (i >= 0) A.scens[i] = q; else A.scens.unshift(q); A.edId = q.id; await store.set('scens', A.scens); A.m.scr = 'scen'; A.toast(`Сценарий «${q.name}» сохранён`, 'good'); },
+  async edSave(A) { const q = { ...cleanScenario(A.ed), id: A.edId || `s${Date.now().toString(36)}` }, i = A.scens.findIndex(z => z.id === q.id); if (i >= 0) A.scens[i] = q; else A.scens.unshift(q); A.edId = q.id; await store.set('scens', A.scens); A.m.scr = 'scen'; $('#menu').scrollTop = 0; A.toast(`Сценарий «${q.name}» сохранён`, 'good'); },
   edPlay(A, d) { A.start({ mode: 'scen', side: N(d.s), scen: cleanScenario(A.ed) }); },
 
   // ── игра по сети ──

@@ -17,7 +17,8 @@ export class Camera {
   get scale() { return scaleOf(this.z); }
   get minZ() {
     const b = this.box;
-    const s = Math.max(Math.min(this.w / (b.x1 - b.x0), this.h / (b.y1 - b.y0)), this.w < 700 ? .0016 : .0028);
+    // вся карта должна помещаться между панелями
+    const p = this.pad, w = Math.max(80, this.w - p.l - p.r), h = Math.max(80, this.h - p.t - p.b), s = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * .97;
     return Math.log2(s * W / 256);
   }
   resize(w, h) { this.w = w; this.h = h; this.clamp(true); }
@@ -35,7 +36,7 @@ export class Camera {
     if (hard) this.z = Math.min(this.maxZ, Math.max(mz, this.z));
     const s = scaleOf(this.tz), b = this.box, hw = this.w / 2 / s, hh = this.h / 2 / s;
     const m = 60 / s;
-    const lim = (v, a, c, h, l, r) => (c - a + (l + r) / s < 2 * h ? (a + c) / 2 : Math.min(c - h + m + r / s, Math.max(a + h - m - l / s, v)));
+    const lim = (v, a, c, h, l, r) => (c - a + (l + r) / s < 2 * h ? (a + c) / 2 - (l - r) / 2 / s : Math.min(c - h + m + r / s, Math.max(a + h - m - l / s, v)));
     this.tx = lim(this.tx, b.x0, b.x1, hw, this.pad.l, this.pad.r);
     this.ty = lim(this.ty, b.y0, b.y1, hh, this.pad.t, this.pad.b);
     if (hard) { this.x = this.tx; this.y = this.ty; }

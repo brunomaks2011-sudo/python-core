@@ -162,6 +162,7 @@ export class Labels {
     let fade = false;
     const k = dt / 180;
     if (this.on.grid) this.graticule(g, cam);
+    this.sheet(g, cam, this.d.box);
     for (const pass of [1, 0]) for (const [id, o] of this.vis) {
       if ((o.bg ? 1 : 0) !== pass) continue;
       if (pass === 1 || !o.st) {
@@ -187,6 +188,14 @@ export class Labels {
     g.fillStyle = dim ? '#a9b0a2' : '#f7f9ee'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   }
 
+  /** Рамка листа карты: видна только на общем плане. */
+  sheet(g, cam, b) {
+    const x0 = Math.round(cam.sx(b.x0)) + .5, x1 = Math.round(cam.sx(b.x1)) - .5, y0 = Math.round(cam.sy(b.y0)) + .5, y1 = Math.round(cam.sy(b.y1)) - .5;
+    if (x0 < -8 && y0 < -8 && x1 > cam.w + 8 && y1 > cam.h + 8) return;
+    g.strokeStyle = 'rgba(200,214,190,.42)'; g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    g.strokeStyle = 'rgba(200,214,190,.16)'; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10);
+  }
+
   /** Перекрестья координатной сетки с подписями. */
   graticule(g, cam) {
     const steps = [.25, .5, 1, 2, 5, 10, 20], px = cam.scale * W360 / 360;
@@ -197,6 +206,7 @@ export class Labels {
     g.beginPath();
     const T = [];
     for (let la = la0; la <= la1; la += st) for (let lo = lo0; lo <= lo1; lo += st) {
+      if (la < 40.5 || la > 78.5 || lo < 16.9 || lo > 191.2) continue;
       const x = Math.round(cam.sx(fx(lo))) + .5, y = Math.round(cam.sy(fy(la))) + .5;
       g.moveTo(x - 5, y); g.lineTo(x + 5, y); g.moveTo(x, y - 5); g.lineTo(x, y + 5);
       T.push([x + 8, y + 9, la, lo]);

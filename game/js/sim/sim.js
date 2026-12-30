@@ -635,7 +635,8 @@ export class Sim {
   pot(side) {
     let a = 0, b = 0;
     for (const q of this.s.sites) if (q.s === side) { const v = SITE[q.t].val; b += v; a += v * clamp(q.hp / 80, 0, 1); }
-    return b ? a / b * 100 : 0;
+    // потери складываются нелинейно: чем больше объектов выбито, тем хуже работает вся система
+    const x = b ? a / b : 0; return x * Math.sqrt(x) * 100;
   }
   energy(side) {
     let a = 0, b = 0;
@@ -753,7 +754,12 @@ export class Sim {
           for (let i = 0; i < w.n; i++) this.launchOne(w.k, R.s, w.r, R.tg, R.id, i);
           R.ln += w.n;
           if (b.t) b.cool = s.t + (b.t === 'missile' ? 2.5 : 1.2) * HOUR;
-          else { b.n -= w.n; if (b.n <= 0) b.dead = 1; else if (this.r() < .5) this.findCovert(b); }
+          else {
+            b.n -= w.n;
+            // постоянная площадка пополняется, обычная после последнего пуска сворачивается
+            if (b.per && b.n <= 0) { b.n = 6; b.rdy = s.t + 7 * HOUR; }
+            if (b.n <= 0) b.dead = 1; else { this.log(1 - R.s, 'v', 2, `Пуск БПЛА с нашей территории: ${this.regName(b.reg)}. Площадка ещё действует, нужна контрразведка`, b.x, b.y); this.regEv(b.reg, 'Пуск БПЛА со скрытой площадки', 2); if (this.r() < .3) this.findCovert(b); }
+          }
           if (w.cov) this.log(R.s, 's', 1, `Скрытая площадка «${b.nm}»: пуск ${w.n} БПЛА`, b.x, b.y);
           if (this.r() < .4 && b.t && !b.kn) { b.kn = 1; b.kh = b.hp; b.kt = s.t; this.log(1 - R.s, 'd', 1, `По трассам пусков вскрыт ${this.siteName(b)} · ${this.where(b.x, b.y)}`, b.x, b.y, b.id); }
         }
@@ -778,6 +784,13 @@ export class Sim {
       best = [x, y];
     }
     return best;
+  }
+  tipCovert(side, c) {
+    const R = this.e.regions, near = R.filter(r => r.side === side && r.id !== c.reg).sort((a, b) => dist(a.lx, a.ly, c.x, c.y) - dist(b.lx, b.ly, c.x, c.y)).slice(0, 7), l = [c.reg];
+    while (l.length < 3 && near.length) l.push(near.splice(Math.floor(this.r() * near.length), 1)[0].id);
+    l.sort((a, b) => a - b); for (const id of l) this.regEv(id, 'Агентурные данные: возможна скрытая площадка', 1);
+    this.log(side, 'v', 2, `Агентурные данные: в одном из регионов готовят пуск БПЛА. ${l.map(id => this.regName(id)).join(', ')}`, R[l[0] - 1].lx, R[l[0] - 1].ly);
+    this.fx.push({ k: 'msg', s: side, m: `Скрытую площадку готовят в одном из регионов: ${l.map(id => this.regName(id)).join(', ')}. Начните там контрразведку.`, n: 'Агентурные данные', vis: 1 << side });
   }
   findCovert(c) {
     if (c.dead) return;
@@ -828,7 +841,7 @@ export class Sim {
     for (const q of s.sites) if (q.s === side) q.cr = 0;
     for (const q of l) {
       if (c <= 0) break;
-      const n = Math.min(c, q.rp ? 3 : 2), v = Math.min(100 - q.hp, n * (q.hp <= 0 ? .9 : 1.6) * L * dt * (q.boost > s.t ? 3 : 1)), cost = v * .42;
+      const n = Math.min(c, q.rp ? 3 : 2), v = Math.min(100 - q.hp, n * (q.hp <= 0 ? .6 : 1.1) * L * dt * (q.boost > s.t ? 3 : 1)), cost = v * .42;
       if (D.budget < cost) break;
       D.budget -= cost; c -= n; q.cr = n;
       const was = q.hp; q.hp = Math.min(100, q.hp + v);
@@ -849,6 +862,8 @@ export class Sim {
       // контрразведка
       for (const c of s.cov) if (c.s !== side) {
         const g = s.reg[c.reg - 1];
+        // агентурные данные: три возможных региона, один из них верный
+        if (!c.tip && s.t - c.t0 > 1.5 * HOUR) { c.tip = 1; if (c.per || this.r() < .65) this.tipCovert(side, c); }
         if (this.r() < .012 + (g.ci > s.t ? .16 : 0) + (D.auto.ci ? .012 : 0)) this.findCovert(c);
       }
     }

@@ -30,7 +30,7 @@ export class App {
     this.ses = null; this.demo = null; this.toasts = []; this.tid = 1; this.dlg = null; this.sheet = ''; this.unread = 0; this.brief = null;
     this.tabL = 'eq'; this.tabD = 'log'; this.objSide = 0; this.objType = ''; this.uFilt = ''; this.sel = null; this.panel = ''; this.raid = null;
     this.sb = { key: 'uav', n: 4, f: 1, put: 'radar' }; this.layersOn = false; this.findOn = false; this.saves = []; this.cont = null;
-    this.m = { scr: 'home', mode: 'ai', side: 0, diff: 1, hours: 96, lim: 45, ev: 1, asst: 0, raid: 1, start: 7, idx: 0, duo: 'seat', turn: 120 };
+    this.m = { scr: 'home', mode: 'ai', side: 0, diff: 1, hours: 96, lim: 55, ev: 1, asst: 0, raid: 1, start: 7, idx: 0, duo: 'seat', turn: 120 };
     this.net = null; this.last = 0; this.tUi = 0; this.tSave = 0; this.frame = this.frame.bind(this);
   }
   get S() { return this.ses?.sim; }
@@ -257,7 +257,7 @@ export class App {
     morph(e, h); e.hidden = false; const w = e.offsetWidth, hh = e.offsetHeight; e.style.transform = `translate(${Math.round(x + 16 + w > innerWidth ? x - w - 12 : x + 16)}px,${Math.round(y + 18 + hh > innerHeight ? y - hh - 10 : y + 18)}px)`;
   }
   openSheet(p) {
-    const cur = this.sheet; this.sheet = p; for (const id of ['left', 'right', 'dock']) $(`#${id}`).classList.toggle('open', id === p);
+    const cur = this.sheet; this.sheet = p; $('#app').dataset.sheet = p || ''; for (const id of ['left', 'right', 'dock']) $(`#${id}`).classList.toggle('open', id === p);
     if (cur !== p) { this.pads(); this.dirty = true; if (p === 'dock') this.unread = this.tabD === 'note' ? 0 : this.unread; }
   }
   setSheetForPlace(on) { if (innerWidth <= 760 && on) this.openSheet(''); if (innerWidth <= 1130 && on) $('#left').classList.remove('open'); }
@@ -295,7 +295,7 @@ export class App {
     this.paintDlg(); if (!d.open) { d.showModal(); if (n !== 'ask') d.focus(); } d.querySelector('.body')?.scrollTo(0, 0); audio.play('click');
   }
   paintDlg() { if (!this.dlg) return; const d = $('#dlg'), [c, h] = DLG[this.dlg.n](this, this.dlg.o); if (d.className !== c) d.className = c; morph(d, h); wireCharts(d); }
-  closed() { const o = this.dlg; this.dlg = null; if (o && this.wasRun && this.playing && !this.ses.s.over) this.ses.paused = false; this.wasRun = false; this.dirty = true; }
+  closed() { if ($('#dlg').open) return; const o = this.dlg; this.dlg = null; if (o && this.wasRun && this.playing && !this.ses.s.over) this.ses.paused = false; this.wasRun = false; this.dirty = true; }
   close() { const d = $('#dlg'); if (d.open) d.close(); }
   ask(q, ok, fn) { this.open('ask', { q, ok, fn }); }
 
@@ -344,7 +344,7 @@ export class App {
     const num = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d;
     const n = this.net = new Net({
       link: this.mkLink(), code, host: !!h, side: h?.side ?? 0, cfg: h?.cfg,
-      make: c => create(this.env, { mode: 'duo', side: c.side === 1 ? 1 : 0, seed: num(c.seed, 0, 4294967295, 1), hours: num(c.hours, 4, 240, 96), lim: num(c.lim, 0, 90, 45), ev: c.ev ? 1 : 0 }),
+      make: c => create(this.env, { mode: 'duo', side: c.side === 1 ? 1 : 0, seed: num(c.seed, 0, 4294967295, 1), hours: num(c.hours, 4, 240, 96), lim: num(c.lim, 0, 90, 55), ev: c.ev ? 1 : 0 }),
       begin: (state, side) => { const ses = new Session(this.env, state, { view: side }); ses.net = n; n.ses = ses; ses.paused = false; this.opts = { mode: 'duo', side }; this.netEnd = ''; this.begin(ses); this.toast(`Партия началась. Вы командуете за ${side ? 'Россию' : 'Украину'}.`, 'good', 'Соперник на связи', 7000); },
       swap: state => { this.ses.sim = new Sim(this.env, state); const c = this.view.cam, k = [c.x, c.y, c.z]; this.look(); c.flyTo(k[0], k[1], k[2], 0); },
       info: t => { if ((this.netWait || '') !== (t || '')) { this.netWait = t || ''; this.dirty = true; } },

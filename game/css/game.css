@@ -178,7 +178,7 @@ input::placeholder, textarea::placeholder { color: var(--mut); }
 
 /* нижняя панель */
 #dock .log { flex: 1; display: flex; flex-direction: column; min-width: 0; } #dock .tabs button { flex: 0 1 auto; padding: 0 14px; }
-#mini-w { width: 304px; flex: none; border-left: 1px solid var(--ln); position: relative; background: #16211f; } #mini { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+#mini-w { width: clamp(190px, calc(34vw - 190px), 304px); flex: none; border-left: 1px solid var(--ln); position: relative; background: #16211f; } #mini { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 .ln { display: grid; grid-template-columns: 48px 1fr; gap: 0 8px; padding: 3px 14px; font-size: 14.5px; line-height: 1.35; width: 100%; } button.ln:hover { background: var(--p2); } .ln time { color: var(--mut); font-variant-numeric: tabular-nums; } .ln.v1 span { color: var(--ink); } .ln span { color: var(--dim); } .ln.v2 span { color: var(--warn); } .ln.v3 span { color: var(--bad); font-weight: 600; } .ln.good span { color: var(--ok); }
 table.hist { width: 100%; border-collapse: collapse; font-size: 14px; } .hist th { position: sticky; top: 0; background: var(--p1); text-align: left; font-weight: 500; color: var(--mut); padding: 5px 8px; white-space: nowrap; } .hist td { padding: 3px 8px; border-top: 1px solid var(--ln); white-space: nowrap; } .hist th:first-child, .hist td:first-child { padding-left: 14px; } .hist tr[data-do] { cursor: pointer; } .hist tr[data-do]:hover { background: var(--p2); }
 .empty { padding: 18px 16px; color: var(--dim); font-size: 14.5px; line-height: 1.4; }
@@ -246,7 +246,7 @@ table.cmp { width: 100%; border-collapse: collapse; font-size: 15px; } .cmp th, 
   :root { --lw: 0px; --rw: 300px; --dh: 150px; }
   .stat.opt { display: none; } .brand { width: auto; } .brand p { max-width: 150px; }
   #left { width: 300px; transform: translateX(-101%); transition: transform .2s ease-out; z-index: 13; bottom: var(--dh); border-right-color: var(--ln2); } #left.open { transform: none; }
-  #dock { left: 0; } #mini-w { width: 260px; } #lbtn { display: grid !important; }
+  #dock { left: 0; } #mini-w { width: clamp(190px, 26vw, 260px); } #lbtn { display: grid !important; }
 }
 #lbtn { display: none; position: absolute; z-index: 9; left: 12px; top: calc(var(--top) + 12px); }
 @media (max-width: 860px) { .duel .tug { display: none; } .stat.duel { flex: 0 0 auto; } .brand h1 { white-space: normal; width: 108px; font-size: 13.5px; } .brand p { display: none; } }
@@ -286,3 +286,14 @@ table.hist td, table.hist th { padding-left: 8px; padding-right: 4px; } table.hi
 .help2 section { margin-bottom: 15px; } .help2 h3 { margin-bottom: 3px; }
 .card header .ib { margin: -6px -6px -4px auto; width: 34px; height: 34px; } .card header .num + .ib { margin-left: 2px; }
 .card.min header { padding-bottom: 11px; }
+.swap { min-width: 0; } @media (max-width: 1620px) { .swap span { display: none; } .swap { width: 44px; padding: 0; } }
+#app:has(#menu:not([hidden])) #center { z-index: 32; left: 0; right: 0; }
+.sand .btn { margin-bottom: 8px; }
+.clock i { font-style: normal; }
+#app:has(#left.open) #lbtn { left: 312px; z-index: 13; }
+@media (hover: none) { .go1 small { display: none; } }
+@media (max-width: 760px) { #app[data-sheet]:not([data-sheet=""]) #center .card { display: none; } #app:has(#left.open) #lbtn { left: 12px; } }
+@media (max-width: 480px) { .clock { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; } .clock b { font-size: 18px; line-height: 1; } .clock span { font-size: 13px; line-height: 1.1; white-space: nowrap; } .clock span i, .clock span br { display: none; } .stat.duel { padding: 0 2px; } .brand { padding-right: 4px; } }
+#dock .tabs { overflow-x: auto; scrollbar-width: none; } #dock .tabs button { flex: none; }
+/* сообщения не мешают двигать карту под ними */
+#center > .toast { pointer-events: none; }

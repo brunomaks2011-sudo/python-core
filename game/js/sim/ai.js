@@ -144,7 +144,7 @@ function offence(S, side, D, M, K, skill, full) {
   for (const c of s.cov) if (c.s === side && c.rdy < t && c.n > 0 && !s.raids.some(r => r.s === side && r.st === 'go' && r.w.some(w => w.b === c.id))) {
     const q = pick(s.sites.filter(q => q.s === foe && q.kn && q.kh > 5 && dist(q.x, q.y, c.x, c.y) < 850), q => SITE[q.t].val * (q.kh + 30) / (1 + dist(q.x, q.y, c.x, c.y) / 300), () => S.r());
     if (q) S.cmd({ k: 'raid', s: side, tg: q.id, mix: { uav: c.n }, style: 'direct', ai: 1, sync: 0 });
-    else c.dead = 1;
+    else if (!c.per) c.dead = 1;
   }
   if (full && t > (M.nv ??= t + Math.floor(S.rr(4, 9) * H))) {
     M.nv = t + Math.floor(S.rr(9, 18) / skill * H);

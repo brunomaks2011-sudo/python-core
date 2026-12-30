@@ -47,7 +47,7 @@ class TabLink {
 export async function findLink() {
   const wait = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
   if (window.claude?.use) { const room = await wait(Promise.resolve(window.claude.use('room')).catch(() => null), 12000); if (room) return () => new RoomLink(room); }
-  try { const r = await wait(fetch('api/relay', { cache: 'no-store' }), 2500); if (r?.ok && (await r.json()).adc === 1) return () => new HttpLink('api/relay'); } catch { /* нет ретранслятора */ }
+  if (location.protocol === 'http:') try { const r = await wait(fetch('api/relay', { cache: 'no-store' }), 2500); if (r?.ok && (await r.json()).adc === 1) return () => new HttpLink('api/relay'); } catch { /* нет ретранслятора */ }
   return typeof BroadcastChannel === 'function' ? () => new TabLink() : null;
 }
 
@@ -122,7 +122,7 @@ export class Net {
         if (d.e > this.e || !this.chunks) { if (this.st === 'play' && d.e === this.e) return; this.e = d.e; this.st = 'load'; this.chunks = { n: d.n, d: [], c: 0, at: 0 }; }
         const C = this.chunks; if (this.st !== 'load' || C.d[d.i] !== undefined) return;
         C.d[d.i] = String(d.d); C.c++; C.at = performance.now();
-        if (C.c === C.n) unpack(C.d.join(''), 'ADN1').then(s => { this.state = scrub(s); this.h = hashOf(this.state); this.chunks = null; this.st = 'ready'; this.beat(); }).catch(() => { this.chunks = null; });
+        if (C.c === C.n) unpack(C.d.join(''), 'ADN1').then(o => { this.state = scrub(o.s); this.run = Array.isArray(o.r) ? o.r : null; this.h = hashOf(this.state); this.chunks = null; this.st = 'ready'; this.beat(); }).catch(() => { this.chunks = null; });
         return;
       }
       case 'need': if (H && d.e === this.e && this.parts && Array.isArray(d.l)) this.give(d.l.filter(i => i >= 0 && i < this.parts.length)); return;
@@ -143,7 +143,7 @@ export class Net {
     this.e++; this.st = 'sync'; this.state = this.ses.s; this.h = hashOf(this.state); this.parts = null; this.rs++; this.give();
   }
   async give(list) {
-    if (!this.parts) { const e = this.e, z = await pack(this.state, 'ADN1'); if (e !== this.e || this.dead) return; this.parts = z.match(/[\s\S]{1,3000}/g); }
+    if (!this.parts) { const e = this.e, z = await pack({ s: this.state, r: [this.ses?.speed || 1, this.ses?.paused ? 1 : 0] }, 'ADN1'); if (e !== this.e || this.dead) return; this.parts = z.match(/[\s\S]{1,3000}/g); }
     const l = list?.length ? list : this.parts.map((_, i) => i); clearInterval(this.cv); let j = 0;
     this.cv = setInterval(() => { if (j >= l.length || this.dead || this.st === 'play') { clearInterval(this.cv); this.cv = 0; return; } const i = l[j++]; this.send({ t: 'st', e: this.e, i, n: this.parts.length, d: this.parts[i] }); }, 34);
   }
@@ -153,6 +153,7 @@ export class Net {
     for (let i = 0; i < LAG; i++) this.theirs.set(i, []);
     this.last = LAG - 1; this.st = 'play';
     if (!this.ses) this.begin(this.state, this.side); else if (this.ses.s !== this.state) this.swap(this.state);
+    if (this.run) { this.ses.speed = [1, 2, 4, 8, 16].includes(this.run[0]) ? this.run[0] : 1; this.ses.paused = !!this.run[1]; this.run = null; }
     this.state = null; this.parts = null; this.info(null);
   }
   push(c) { this.out.push(c); }

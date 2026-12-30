@@ -65,7 +65,7 @@ export function runScript(S) {
     else if (q.k === 'storm') { const w = newStorm(S.e, s, () => S.r(), false), r = S.e.regions.find(r => r.code === q.reg); if (r) { w.x = r.lx; w.y = r.ly; } w.pw = q.pw || .85; s.wx.push(w); }
     else if (q.k === 'covert') { // скрытая площадка противника: в заданных регионах или где угодно в тылу
       const R = S.e.regions.filter(r => r.side !== q.s && (q.reg ? q.reg.includes(r.code) : S.e.frontKm[r.id - 1] > 250) && !s.cov.some(c => c.reg === r.id)), g = R[Math.floor(S.r() * R.length)];
-      if (g) { const p = placeIn(S.e, s, g.id, () => S.r(), 20, 14, 40), c = { id: s.id++, s: q.s, reg: g.id, cid: p.cid, x: p.x, y: p.y, nm: 'Тень', rdy: s.t + 6 * H, n: 8, t0: s.t }; s.cov.push(c); S.obj.set(c.id, c); }
+      if (g) { const p = placeIn(S.e, s, g.id, () => S.r(), 20, 14, 40), c = { id: s.id++, s: q.s, reg: g.id, cid: p.cid, x: p.x, y: p.y, nm: 'Тень', rdy: s.t + 6 * H, n: 8, t0: s.t, per: 1 }; s.cov.push(c); S.obj.set(c.id, c); }
     }
     else if (q.k === 'dark') { for (const o of s.sites) if (o.s === q.s && o.t === 'radar' && (q.reg ? q.reg.includes(S.e.regions[o.reg - 1].code) : S.r() < q.p)) { o.hp = Math.min(o.hp, q.hp ?? 20); } }
   }
