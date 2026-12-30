@@ -81,32 +81,53 @@ def label_spot(g):
     return round(a[0]), round(a[1]), round(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5)
 
 
-def split_rivers(riv):
-    """Осевые линии внутри широких рек получают класс +4: вблизи вместо них видны полигоны."""
-    import pickle
-    cells = pickle.load(open(f'{SRC}/water_cells.pkl', 'rb'))
-    P = []
-    for (cx, cy), w in cells.items():
-        k2 = km_per_unit((cy + .5) * water_pack.CELL) ** 2
-        for g in shapely.get_parts(shapely.from_wkb(w)):
-            if g.geom_type == 'Polygon' and g.area * k2 > 1.8:
-                P.append(shapely.simplify(g, 12))
-    P = np.array(P, dtype=object)
+def split_rivers(riv, near=95, gap=420):
+    """Осевые линии внутри широких рек получают класс +4: вблизи вместо них видны полигоны.
+
+    Рядом с прудами и старицами линия остаётся, в разрыве между двумя плёсами тоже.
+    """
+    P = water_pack.load()
+    k2 = np.array([km_per_unit(y) ** 2 for y in shapely.get_y(shapely.centroid(P))])
+    A, per = shapely.area(P), shapely.length(P)
+    river = (A * k2 > 20) | ((per ** 2 / (4 * np.pi * A) > 5) & (per > 800))
     tree = shapely.STRtree(P)
     out = []
+
+    def put(geom, k):
+        for q in lines.lines_of([geom]):
+            c = quant(q.coords)
+            if len(c) > 1 and (q.length > 60 or k > 3):
+                out.append((k, c))
     for k, p in riv:
         l = shapely.LineString(p)
-        idx = tree.query(l, predicate='dwithin', distance=95)
+        idx = tree.query(l, predicate='dwithin', distance=near)
         if not len(idx) or k == 3:
             out.append((k, p))
             continue
-        z = shapely.union_all(shapely.buffer(shapely.clip_by_rect(P[idx], l.bounds[0] - 400, l.bounds[1] - 400, l.bounds[2] + 400, l.bounds[3] + 400), 95, quad_segs=2))
-        for geom, kk in ((l.difference(z), k), (l.intersection(z), k + 4)):
-            for q in lines.lines_of([geom]):
-                c = quant(q.coords)
-                if len(c) > 1 and (q.length > 60 or kk > 3):
-                    out.append((kk, c))
-    return out
+        x0, y0, x1, y1 = l.bounds
+        loc = shapely.clip_by_rect(P[idx], x0 - 400, y0 - 400, x1 + 400, y1 + 400)
+        water = shapely.buffer(shapely.union_all(loc), 12, quad_segs=2)
+        zone = shapely.union_all([water, *shapely.buffer(loc[river[idx]], near, quad_segs=2)])
+        hide = [l.intersection(water)]
+        show = [l.difference(zone)]
+        body = shapely.get_parts(water)
+        for q in lines.lines_of([l.intersection(zone).difference(water)]):
+            a, b = (int(np.argmin(shapely.distance(body, shapely.Point(q.coords[e])))) for e in (0, -1))
+            bridge = q.length < gap and a != b and max(shapely.distance(body[a], shapely.Point(q.coords[0])), shapely.distance(body[b], shapely.Point(q.coords[-1]))) < 2
+            if bridge:
+                # заводим концы внутрь полигонов, чтобы не осталось просвета
+                out.append((k, quant(q.coords)))
+            else:
+                hide.append(q)
+        put(shapely.line_merge(shapely.union_all(shapely.set_precision(np.array(hide, dtype=object), .01))), k + 4)
+        for g in show:
+            put(g, k)
+    return [(k, c) for k, c in out if len(c) > 1]
+
+
+def river_layer(zone, ua):
+    riv, labels = lines.rivers(zone, ua)
+    return split_rivers(riv), labels
 
 
 def main():
@@ -123,8 +144,9 @@ def main():
         regs.append([r['code'], 0 if r['side'] == 'ua' else 1, n[0], n[1], n[2], n[3], x, y, rad, b, round(g.area * k * k)])
     C = cities.build(R)
     log('города', len(C))
-    riv, rlab = lines.rivers(zone, ua)
-    riv = split_rivers(riv)
+    water_pack.write()
+    log('вода')
+    riv, rlab = river_layer(zone, ua)
     lks = lines.lakes(ua)
     rds = lines.roads(zone)
     rls = lines.rails(zone)
@@ -148,8 +170,6 @@ def main():
     a = rasterio.features.rasterize([(g, i + 1) for i, g in enumerate(G)], out_shape=(gy1 - gy0, gx1 - gx0), transform=tr, fill=0, dtype='uint8', all_touched=False)
     log('сетка', a.shape, 'регионов в сетке', len(np.unique(a)) - 1)
     np.save(f'{SRC}/regiongrid.npy', a)
-    water_pack.write()
-    log('вода')
     return a, (gx0, gy0, cell)
 
 

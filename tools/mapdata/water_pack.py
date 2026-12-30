@@ -111,6 +111,42 @@ def pack(tol=6.0, lake=1.8, isle=1.5, fin=2.3, verbose=True):
     return index, b64, simp
 
 
+def load():
+    """Полигоны воды из готового water.json: то, что игрок видит вблизи."""
+    with open(os.path.join(OUT, 'water.json'), encoding='utf8') as f:
+        w = json.load(f)
+    b = base64.b64decode(w['d'])
+    i = 0
+
+    def uint():
+        nonlocal i
+        n = s = 0
+        while True:
+            c = b[i]
+            i += 1
+            n |= (c & 127) << s
+            if c < 128:
+                return n
+            s += 7
+
+    def line():
+        x = y = 0
+        out = []
+        for _ in range(uint()):
+            a, c = uint(), uint()
+            x += (a >> 1) ^ -(a & 1)
+            y += (c >> 1) ^ -(c & 1)
+            out.append((x, y))
+        return out
+    P = []
+    for _ in w['index']:
+        for _ in range(uint()):
+            r = [line() for _ in range(uint())]
+            p = Polygon(r[0], r[1:])
+            P += [p] if p.is_valid else polys_of(shapely.make_valid(p))
+    return np.array(P, dtype=object)
+
+
 def write(**kw):
     index, b64, _ = pack(**kw)
     save('water.json', dict(cell=CELL, index=index, d=b64))
