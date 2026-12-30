@@ -126,7 +126,11 @@ export class Labels {
             : [[2, -sp.h / 2], [-sp.w - 1, -sp.h / 2], [-sp.w / 2, 3], [-sp.w / 2, -sp.h - 2]];
         const prev = this.vis.get('t' + c.id);
         if (prev && prev.k) spots.unshift(spots[prev.k]);
-        for (let i = 0; i < spots.length; i++) {
+        // подпись у края не должна уходить под панель, если есть место с другой стороны
+        const P = cam.pad, edge = x >= P.l && x <= cam.w - P.r;
+        const cut = q => { const a = x + q[0] + 5; return Math.max(0, P.l - a) + Math.max(0, a + w - cam.w + P.r); };
+        const seq = spots.map((q, i) => i); if (edge && spots.some(cut)) seq.sort((a, b) => cut(spots[a]) - cut(spots[b]));
+        for (const i of seq) {
           const [dx, dy] = spots[i], x0 = x + dx + 5, yc = y + dy + sp.h / 2;
           if (!this.place(x0 - gap, yc - hh - gap * .35, x0 + w + gap, yc + hh + gap * .35)) continue;
           if (!hub) this.place(x - 4, y - 4, x + 4, y + 4, true);

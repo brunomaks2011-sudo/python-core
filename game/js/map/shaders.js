@@ -279,14 +279,21 @@ float fbm(vec2 p){ return vn(p) * .5 + vn(p * 2.1 + 7.) * .27 + vn(p * 4.3 + 19.
 void main(){
   float r = length(v_q);
   if (u_kind < .5) {
-    vec2 p = v_q * 2.6 + u_seed;
-    float n = fbm(p + vec2(u_time * .02, 0.) + (fbm(p * 1.3 - u_time * .015) - .5) * 1.4);
-    float d = smoothstep(1.12, .30, r + (n - .5) * .85);
-    float core = smoothstep(.45, .8, n) * d;
-    vec3 c = mix(vec3(.30, .33, .36), vec3(.12, .14, .18), core);
-    c = dusk(c, night(v_w) * .8);
-    float rain = smoothstep(.55, .9, core) * (.5 + .5 * vn(vec2(gl_FragCoord.x * .35 + gl_FragCoord.y * .12, gl_FragCoord.y * .035 + u_time * 5.)));
-    o = vec4(c + rain * .05, d * (.30 + .34 * core) * u_pow);
+    vec2 p = v_q * vec2(2.3, 1.8) + u_seed;
+    vec2 w = vec2(fbm(p * 1.1 + u_time * .012), fbm(p * 1.1 + 31. - u_time * .010)) - .5;
+    vec2 q = p * 1.7 + w * 1.9 + u_time * vec2(.016, .006);
+    float n = fbm(q), m = fbm(q + vec2(.16, .20));
+    float env = 1. - smoothstep(.10, 1.16, r);
+    float d = smoothstep(.34, .72, n * .62 + env * .60), core = smoothstep(.64, 1.0, n * .55 + env * .68);
+    // свет с северо-запада: верхушки светлые, грозовое ядро тёмно-синее
+    float lit = clamp(.56 + (n - m) * 3.4, 0., 1.);
+    vec3 c = mix(vec3(.36, .41, .46), vec3(.86, .89, .90), lit);
+    c = mix(c, vec3(.17, .21, .30), core * .60);
+    c = dusk(c, night(v_w) * .78);
+    float t = floor(u_time * 2.5), f = h21(vec2(t, u_seed)), g = step(.90, f) * (1. - fract(u_time * 2.5));
+    vec2 s = (h22(vec2(t * 1.7, u_seed + 3.)) - .5) * 1.1;
+    c += vec3(.62, .72, .95) * g * core * smoothstep(.62, .0, length(v_q - s));
+    o = vec4(c, d * (.50 + .26 * core) * u_pow);
   } else {
     float n = vn(v_q * 7. + u_time * .35) * .5 + .5;
     float e1 = 1. - smoothstep(.985, 1., r), e2 = 1. - smoothstep(.70, .71, r), e3 = 1. - smoothstep(.42, .43, r);

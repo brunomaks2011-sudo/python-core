@@ -144,6 +144,7 @@ export class Overlay {
     this.now = now; this.a = a;
     this.layout(now);
     if (this.z > 9.2) this.schematics(g);
+    if (this.wx) this.storms(g);
     if (this.show.routes) this.routes(g);
     this.selection(g);
     if (this.show.trains) this.trains(g);
@@ -153,6 +154,16 @@ export class Overlay {
     this.effects(g, dt);
     this.ghostDraw(g);
     return this.fx.length > 0;
+  }
+  /** Подписи грозовых фронтов: облако рисует WebGL, значок и слово — здесь. */
+  storms(g) {
+    for (const w of this.S.s.wx) {
+      const r = Math.max(w.rx, w.ry) * this.cam.scale; if (r < 42) continue;
+      const x = Math.round(this.cam.sx(w.x)) - 26, y = Math.round(this.cam.sy(w.y)); if (this.out(x, y, 0)) continue;
+      g.fillStyle = '#ffe9a8'; g.strokeStyle = 'rgba(8,13,12,.8)'; g.lineWidth = 2.4; g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(x + 3, y - 8); g.lineTo(x - 4, y + 1.5); g.lineTo(x, y + 1.5); g.lineTo(x - 2, y + 8); g.lineTo(x + 5.5, y - 2); g.lineTo(x + 1.2, y - 2); g.closePath(); g.stroke(); g.fill();
+      this.tag(g, x + 10, y + .5, 'Гроза', '#e8eef2', 13);
+    }
   }
   lerp(o) { const a = this.a; return o.ox === undefined ? [o.x, o.y] : [o.ox + (o.x - o.ox) * a, o.oy + (o.y - o.oy) * a]; }
   out(x, y, m = 40) { return x < -m || y < -m || x > this.cam.w + m || y > this.cam.h + m; }
@@ -264,7 +275,7 @@ export class Overlay {
   }
   turn(g, s, x, y, h) { g.save(); g.translate(x, y); g.rotate(h || 0); g.drawImage(s.cv, -s.w / 2, -s.h / 2, s.w, s.h); g.restore(); }
   wake(g, x, y, h, w, P) { const l = w * 2.4, q = g.createLinearGradient(x, y, x - Math.sin(h) * l, y + Math.cos(h) * l); q.addColorStop(0, `rgba(${P.rgb},.55)`); q.addColorStop(1, `rgba(${P.rgb},0)`); g.strokeStyle = q; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(h) * l, y + Math.cos(h) * l); g.stroke(); }
-  tag(g, x, y, t, col, s = 11) { g.font = `650 ${s}px ${FONT}`; g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,13,12,.85)'; g.lineWidth = 3; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); }
+  tag(g, x, y, t, col, s = 12) { g.font = `650 ${s}px ${FONT}`; g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,13,12,.85)'; g.lineWidth = 3; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); }
 
   shots(g) {
     const c = this.cam, z = this.z, k = z < 5 ? .6 : z < 7 ? .85 : 1.1;

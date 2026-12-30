@@ -21,7 +21,7 @@ export class MapEngine {
     this.quality = 1; this.dpr = 1;
     this.layers = { roads: true, rails: true, rivers: true, borders: true, night: true, weather: true, cover: true, urban: true, tint: true };
     this.sun = { x: 0, dec: 0 };                     // задаёт игра
-    this.time = 0;
+    this.time = 0; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.regionStyle = new Map();                    // id → {fill:[r,g,b,a], hatch}
     this.hover = 0; this.selected = 0;
     this.power = new Uint8Array(256).fill(255);
@@ -213,7 +213,7 @@ export class MapEngine {
     const idle = now - this.last > (this.cam.z > 7.5 ? 90 : 220);
     if (!this.dirty && !idle) return;
     this.last = now; this.dirty = false; this.frame++;
-    this.time = now / 1000 % 3600;
+    this.time = this.still ? 40 : now / 1000 % 3600;
     const gl = this.gl, c = this.cam, z = c.z, P = this.P;
     this.view = c.view(40 / c.scale);
     const t0 = performance.now();

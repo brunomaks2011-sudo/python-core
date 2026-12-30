@@ -1187,9 +1187,9 @@ export const CMD = {
   sbRes(S, D, c) { if (!S.s.opt.sb) return NO('Доступно только в песочнице'); D.budget += 500; D.ammo += 500; D.cp = Math.min(60, D.cp + 20); D.sp += 100; for (const k of ARM_KEYS) D.st[k] += { uav: 40, decoy: 20, jet: 10, cruise: 20, ball: 8, recon: 6 }[k]; },
   sbSpawn(S, D, c) {
     if (!S.s.opt.sb) return NO('Доступно только в песочнице');
-    const f = c.f, U = UNIT[c.key];
+    const f = c.f ? 1 : 0, U = !c.air && UNIT[c.key]; // air: ключ «uav» есть и у целей, и у баз
     if (U) { if (S.e.side(c.x, c.y) !== U.side) return NO(`Техника стороны «${SIDES[U.side].name}» ставится на её территории`); const u = addUnit(S.e, S.s, U.side, c.key, Math.round(c.x), Math.round(c.y), unitName(S.s, U.side, c.key)); S.obj.set(u.id, u); return null; }
-    if (SITE[c.key]) { const g = S.e.reg(c.x, c.y); if (!g) return NO('Выберите место на суше'); const q = addSite(S.e, S.s, S.e.regions[g - 1].side, c.key, g, { x: Math.round(c.x), y: Math.round(c.y), cid: S.e.nearCity(c.x, c.y).id }, opName(S)); S.obj.set(q.id, q); S.index(); return null; }
+    if (!c.air && SITE[c.key]) { const g = S.e.reg(c.x, c.y); if (!g) return NO('Выберите место на суше'); const q = addSite(S.e, S.s, S.e.regions[g - 1].side, c.key, g, { x: Math.round(c.x), y: Math.round(c.y), cid: S.e.nearCity(c.x, c.y).id }, opName(S)); S.obj.set(q.id, q); S.index(); return null; }
     if (AIR[c.key]) { // цель летит к ближайшему объекту противоположной стороны
       const o = S.s.sites.filter(q => q.s !== f && q.hp > 0).sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y))[Math.floor(S.r() * 3)]; if (!o) return NO('Нет целей');
       for (let i = 0; i < (c.n || 1); i++) S.launchOne(c.key, f, [Math.round(c.x), Math.round(c.y), o.x, o.y], o.id, 0, i); return null;

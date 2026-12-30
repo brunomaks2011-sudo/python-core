@@ -80,7 +80,7 @@ export class MapView {
       const utc = (s.t0 / 3600 + s.t / 720) % 24; let lon = (12 - utc) * 15; if (lon < -20) lon += 360;
       E.sun = { x: (lon + 180) / 360 * W, dec: .17 }; E.dirty = true;
       const p = new Uint8Array(256).fill(255); s.reg.forEach((r, i) => { p[i + 1] = Math.round(clamp(r.pw, 0, 100) * 2.55); }); E.setPower(p);
-      E.clouds = this.E.layers.weather ? s.wx.map(w => ({ kind: 0, x: w.x, y: w.y, rx: w.rx, ry: w.ry, rot: w.rot, pow: w.pw, seed: w.seed * 9 })) : [];
+      this.O.wx = this.E.layers.weather; E.clouds = this.E.layers.weather ? s.wx.map(w => ({ kind: 0, x: w.x, y: w.y, rx: w.rx, ry: w.ry, rot: w.rot, pow: w.pw, seed: w.seed * 9 })) : [];
       if (this.zones.sam) for (const u of s.units) if (UNIT[u.k].ew && u.st === 'ok' && u.on && (u.s === this.me || u.kn || this.O.reveal)) { const own = u.s === this.me || this.O.reveal, x = own ? u.x : u.kx, y = own ? u.y : u.ky, r = UNIT[u.k].ew / kmPerUnit(y); E.clouds.push({ kind: 1, x, y, rx: r, ry: r * .8, rot: .3, pow: .8, seed: u.id }); }
     }
     if (now - this.t.cover > (live ? 900 : 2500) || this.zDirty) { this.t.cover = now; this.zDirty = false; this.cover(); }
