@@ -42,6 +42,7 @@ h1, h2, h3, h4, p { margin: 0; font-weight: inherit; font-size: inherit; }
 #map, #map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* почти незаметный масштаб: без него часть сборок Chromium рисует чёрную полосу там, где холст WebGL частично закрыт непрозрачной панелью */
 #gl { transform: translateZ(0) scale(1.00001); }
+#fx { pointer-events: none; }
 #ov { touch-action: none; cursor: grab; user-select: none; }
 #ov.drag { cursor: grabbing !important; }
 #tip { position: absolute; z-index: 12; pointer-events: none; max-width: 270px; padding: 7px 10px 8px; background: var(--p1); border: 1px solid var(--ln2); border-radius: 4px; font-size: 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }

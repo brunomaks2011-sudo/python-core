@@ -101,8 +101,7 @@ void main(){
   float g = dot(c, vec3(.3, .59, .11));
   float sea = smoothstep(1.18, 1.42, c.b / max(c.r, .02)) * step(c.r, .62);
   c = mix(mix(vec3(g), c, mix(.55, .95, sea)) * mix(.72, .93, sea), c, smoothstep(.15, .8, m));
-  c = dusk(c, night(v_w));
-  o = vec4(c, u_alpha);
+  o = vec4(dusk(c, night(v_w)), u_alpha);
 }
 `;
 
@@ -130,8 +129,7 @@ void main(){
   }
   float m = texture(u_mask, (v_w - u_maskRect.xy) / u_maskRect.zw).r;
   c *= mix(.90, 1., m);
-  c = dusk(c, night(v_w));
-  o = vec4(c, u_alpha);
+  o = vec4(dusk(c, night(v_w)), u_alpha);
 }
 `;
 
@@ -218,6 +216,18 @@ void main(){
   vec3 c = mix(vec3(1., .62, .26), vec3(1., .90, .68), smoothstep(.25, 1., l));
   o = vec4(c * l * n * u_alpha, 1.);
 }
+`;
+
+// Готовый кадр карты: под мерцающий свет его незачем рисовать заново.
+export const KEEP_FS = `
+precision highp float; precision highp sampler2D;
+in vec2 v_uv; uniform sampler2D u_tex; out vec4 o;
+void main(){ o = vec4(texture(u_tex, v_uv).rgb, 1.); }
+`;
+// Пятно света от вспышки или пожара. Складывается с картой умножением, поэтому лес остаётся лесом, а поле полем.
+export const FLASH_FS = FHEAD + `
+in vec2 v_w; in vec2 v_uv; uniform vec4 u_col;
+void main(){ vec2 p = v_uv * 2. - 1.; float q = dot(p, p); if (q >= 1.) discard; o = vec4(u_col.rgb * u_col.a * (1. - q) * (1. - q) / (1. + q * 9.) * mix(.24, 1., night(v_w)), 1.); }
 `;
 
 // Зоны обнаружения и поражения: конусы складываются по максимуму в отдельный буфер.

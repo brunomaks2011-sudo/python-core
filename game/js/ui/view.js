@@ -5,6 +5,7 @@ import { Camera } from '../map/camera.js';
 import { MapEngine } from '../map/engine.js';
 import { Labels } from '../map/labels.js';
 import { Overlay, PAL } from '../map/overlay.js';
+import { Fx } from '../map/fx.js';
 import { UNIT, WING } from '../sim/catalog.js';
 import { RADAR_SITE, level } from '../sim/sim.js';
 
@@ -27,7 +28,7 @@ export class MapView {
     this.E = new MapEngine(this.gl, this.D, this.cam, this.base);
     await this.E.loadBase(p => progress(.55 + p * .3, 'Спутниковая подложка'));
     await Promise.all(['700 15px "Exo 2"', '650 13px "Exo 2"', 'italic 600 12px "Exo 2"', '500 14px "Fira Sans Condensed"', '600 14px "Fira Sans Condensed"'].map(f => document.fonts.load(f, 'Київ Москва Abc 09').catch(() => {})));
-    this.L = new Labels(this.D); this.O = new Overlay(this.cam);
+    this.L = new Labels(this.D); this.O = new Overlay(this.cam); this.F = new Fx($('#fx'), this.cam); this.F.load(this.base).catch(e => console.warn('эффекты недоступны', e));
     this.resize(); this.input();
     new ResizeObserver(() => this.resize()).observe(this.ov.parentElement);
     progress(.9, 'Оперативная обстановка');
@@ -39,9 +40,9 @@ export class MapView {
     if (dpr !== this.dpr) { this.dpr = dpr; this.L.reset(dpr); this.O.reset(dpr); }
     this.ov.width = Math.round(w * dpr); this.ov.height = Math.round(h * dpr);
     this.L.scale = (w < 700 ? 1.06 : 1) * (this.labK || 1); this.L.reset(dpr);
-    this.cam.resize(w, h); this.E.resize(w, h, dpr); this.on.moved();
+    this.cam.resize(w, h); this.E.resize(w, h, dpr); this.F.resize(w, h, dpr); this.on.moved();
   }
-  setGame(sim, me) { this.sim = sim; this.me = me; this.O.setGame(sim, me); this.mode = null; this.t = { cover: 0, style: 0, mini: 0, sun: 0 }; this.E.regionStyle.clear(); this.E.selected = 0; this.E.setCover([]); this.E.dirty = true; }
+  setGame(sim, me) { this.sim = sim; this.me = me; this.O.setGame(sim, me); this.F.setGame(sim, me); this.mode = null; this.t = { cover: 0, style: 0, mini: 0, sun: 0 }; this.E.regionStyle.clear(); this.E.selected = 0; this.E.setCover([]); this.E.dirty = true; }
   get s() { return this.sim?.s; }
 
   // ── кадр ──
@@ -61,9 +62,14 @@ export class MapView {
     const ob = O.obstacles();
     if (this.L.on.cities || this.L.on.regions || this.L.on.water || this.L.on.grid) this.L.draw(g, c, now, dt, ob, null);
     O.obst = ob.concat(this.L.boxes(c));
-    O.draw(g, now, dt, alpha);
+    O.draw(g, now, dt, alpha); this.effects(now, dt, alpha, live);
     this.quality(q1 - q0, performance.now() - q1, dt);
     if (now - this.t.mini > (moved ? 60 : 450)) { this.t.mini = now; this.drawMini(); }
+  }
+  /** Слой эффектов; на паузе ракеты замирают, а пожары продолжают гореть. */
+  effects(now, dt, alpha, live) {
+    const F = this.F, m = this.gl.parentElement; if (!F.ready) return; F.sun = this.E.sun; F.nightOn = this.E.layers.night; F.reveal = this.O.reveal; if (this.sim) F.update(now, Math.min(dt, 60), alpha, live); F.render(); if (now - (this.tL || 0) > (F.fx.length ? 36 : 95)) { this.tL = now; this.E.setLights(F.lights()); }
+    const k = F.shake * F.shake * 5; if (k > .05) { m.style.transform = `translate(${(Math.sin(now * .09) * k).toFixed(2)}px,${(Math.cos(now * .117) * k).toFixed(2)}px)`; this.shook = 1; } else if (this.shook) { m.style.transform = ''; this.shook = 0; }
   }
   /** Если устройство не успевает — снижаем разрешение подложки. */
   quality(gl, ov, dt) {
@@ -73,7 +79,7 @@ export class MapView {
     const q = this.E.quality;
     if (m > 42 && q > .5) this.setQ(Math.max(.5, q - .2)); else if (m > 34 && q > .7) this.setQ(q - .15);
   }
-  setQ(q) { this.E.quality = q; this.E.resize(this.w, this.h, this.dpr); }
+  setQ(q) { this.E.quality = q; this.E.resize(this.w, this.h, this.dpr); this.F.q = q; this.F.resize(this.w, this.h, this.dpr); }
 
   refresh(now, live) {
     const s = this.s, E = this.E;

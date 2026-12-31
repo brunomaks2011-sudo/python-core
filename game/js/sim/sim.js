@@ -504,12 +504,31 @@ export class Sim {
       if (v > bs) { bs = v; best = t; bd = d; }
     }
     if (!best) return;
-    const a = this.air.get(best.a), n = Math.min(u.rd, WT[a.k] > 3 && U.role === 'L' ? 2 : 1);
-    const pk = U.pk[PKI[a.k] ?? 0] * (1 + .04 * this.up(u.s, 'pk')) * (1 + Math.min(.12, u.xp * .008)) * (1 - .22 * bd / U.rng) * (1 - .22 * this.storm(a.x, a.y)) * (.7 + .3 * u.hp / 100);
-    for (let i = 0; i < n; i++) this.shoot(u.s, u, a, U.v, pk, U.role === 'G' ? 'g' : 's', best);
+    const a = this.air.get(best.a);
+    this.fireAt(u, best, a, bd, Math.min(u.rd, WT[a.k] > 3 && U.role === 'L' ? 2 : 1));
+  }
+  /** Вероятность поражения цели a комплексом u с расстояния d км. */
+  odds(u, a, d) {
+    const U = UNIT[u.k];
+    return U.pk[PKI[a.k] ?? 0] * (1 + .04 * this.up(u.s, 'pk')) * (1 + Math.min(.12, u.xp * .008)) * (1 - .22 * d / U.rng) * (1 - .22 * this.storm(a.x, a.y)) * (.7 + .3 * u.hp / 100);
+  }
+  /** Пуск n ракет (или очередь) по сопровождаемой цели. */
+  fireAt(u, t, a, d, n, man) {
+    const s = this.s, U = UNIT[u.k], pk = this.odds(u, a, d);
+    for (let i = 0; i < n; i++) { this.shoot(u.s, u, a, U.v, pk, U.role === 'G' ? 'g' : 's', t); if (man) this.fx[this.fx.length - 1].man = 1; }
     u.rd -= n; u.cd = s.t + (WT[a.k] > 2 ? U.cd || 3 : U.cd || { L: 9, M: 7, S: 6 }[U.role] || 7);
     if (u.rd <= 0) this.reload(u);
     if (this.r() < .035 * n) this.spot(u);
+  }
+  /** Почему комплекс u не может прямо сейчас стрелять по контакту t; пустая строка — может. */
+  noFire(u, t) {
+    const s = this.s, U = UNIT[u.k], a = t && this.air.get(t.a);
+    if (!U?.rng) return 'Не ведёт огонь'; if (u.st === 'rel') return 'Перезаряжается'; if (u.st !== 'ok') return 'Не развёрнут'; if (!u.on) return 'Выключен'; if (u.hp < 25) return 'Повреждён';
+    if (!a || t.dead) return 'Цель потеряна'; const A = AIR[a.k] || AIR.uav;
+    if (U.pk[PKI[a.k] ?? 0] < .02) return 'Не поражает такие цели';
+    const d = dist(u.x, u.y, a.x, a.y); if (d > U.rng) return 'Цель вне зоны'; if (d > this.reachOf(u, A, a.x, a.y, t.q > 60)) return 'Цель ниже радиогоризонта';
+    if (t.st !== 'l' || t.q < 20) return 'Нет точного сопровождения'; if (u.rd <= 0) return 'Нет готовых ракет'; if (u.ch >= U.ch) return 'Каналы заняты'; if (u.cd > s.t) return 'Готовит следующий пуск';
+    return '';
   }
   reload(u) {
     const s = this.s, U = UNIT[u.k], D = s.sd[u.s], need = U.ready - u.rd;
@@ -1080,6 +1099,14 @@ export const CMD = {
     }
     if (best) { t.as = best.id; S.log(s, 'e', 0, `${t.c}: цель передана ${best.nm}`, t.x, t.y, t.a); return null; }
     return CMD.fly(S, D, { m: 'int', a: c.a, n: 2 }, s);
+  },
+  /** Ручной пуск: комплекс c.id, контакт c.a, c.n ракет. Работает и в режимах «Экономия» и «Не стрелять». */
+  fire(S, D, c, s) {
+    const u = mine(S, c.id, s), t = S.trk[s].get(c.a); if (!u || !UNIT[u.k]) return NO('Подразделение не найдено'); if (!t) return NO('Контакт потерян');
+    const e = S.noFire(u, t); if (e) return NO(`${u.nm}: ${low(e)}`);
+    const a = S.air.get(t.a), n = clamp(c.n | 0, 1, Math.min(2, u.rd));
+    S.fireAt(u, t, a, dist(u.x, u.y, a.x, a.y), n, 1); t.as = u.id;
+    S.log(s, 'e', 0, `${u.nm}: пуск по ${t.c}${n > 1 ? ', две ракеты' : ''}`, u.x, u.y, u.id);
   },
   // — авиация —
   fly(S, D, c, s) {

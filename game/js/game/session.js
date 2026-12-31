@@ -1,7 +1,8 @@
 // Партия: часы, скорость, команды. Одинаково работает локально, вдвоём за одним экраном и по сети.
 import { Sim, HOUR } from '../sim/sim.js';
 
-export const SPEEDS = [1, 2, 4, 8, 16];
+export const SPEEDS = [.25, 1, 2, 4, 8, 16];
+export const speedName = v => (v < 1 ? '¼' : v) + '×';
 
 export class Session {
   constructor(env, state, o = {}) {

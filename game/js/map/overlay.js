@@ -152,7 +152,6 @@ export class Overlay {
     if (this.show.trains) this.trains(g);
     this.symbols(g);
     this.flying(g);
-    this.shots(g);
     this.effects(g, dt);
     this.ghostDraw(g);
     return this.fx.length > 0;
@@ -187,7 +186,6 @@ export class Overlay {
       }
       if (Math.abs(q.dx) + Math.abs(q.dy) > 2) { g.strokeStyle = `rgba(${P.rgb},.5)`; g.lineWidth = 1; g.beginPath(); g.moveTo(X, Y); g.lineTo(x, y); g.stroke(); g.fillStyle = P.line; g.fillRect(X - 1.5, Y - 1.5, 3, 3); }
       if (q.t === 'site') {
-        if (o.fire > t && !(foe && !o.kt)) this.burn(g, x, y, q.sz, o.id);
         this.put(g, this.siteSprite(o, q.sz, foe), x, y);
         const hp = foe ? o.kh : o.hp;
         if (hp < 99 && hp > 0 && z > 5) { const w = q.sz; g.fillStyle = 'rgba(4,8,8,.75)'; g.fillRect(x - w / 2, y + q.sz / 2 + 2, w, 3.4); g.fillStyle = hp < 35 ? '#ff4a38' : hp < 70 ? AMBER : '#7ee0a0'; g.fillRect(x - w / 2 + .6, y + q.sz / 2 + 2.6, (w - 1.2) * hp / 100, 2.2); }
@@ -219,11 +217,6 @@ export class Overlay {
     const an = this.reduce ? 0 : this.now / 1500 + id;
     g.strokeStyle = `rgba(${P.rgb},.7)`; g.lineWidth = 1.3; g.beginPath(); g.arc(x, y, r, an, an + 1.1); g.stroke();
     g.strokeStyle = `rgba(${P.rgb},.25)`; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
-  }
-  burn(g, x, y, sz, id) {
-    const n = this.now / 1000, f = .75 + .25 * Math.sin(n * 9 + id) * Math.sin(n * 5.3 + id * 3);
-    for (let i = 0; i < 3; i++) { const q = ((n * .28 + i / 3 + id * .37) % 1), s = sz * (.5 + q * 1.5); g.globalAlpha = (1 - q) * .5; const m = this.glow('38,38,36'); g.drawImage(m.cv, x - s / 2 + q * sz * .7, y - s / 2 - q * sz * 1.5, s, s); }
-    g.globalCompositeOperation = 'lighter'; g.globalAlpha = .55 * f; const q = this.glow('255,132,40'), s = sz * 2.1; g.drawImage(q.cv, x - s / 2, y - s / 2, s, s); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   }
 
   trains(g) {
@@ -311,59 +304,11 @@ export class Overlay {
   wake(g, x, y, h, w, P) { const l = w * 2.4, q = g.createLinearGradient(x, y, x - Math.sin(h) * l, y + Math.cos(h) * l); q.addColorStop(0, `rgba(${P.rgb},.55)`); q.addColorStop(1, `rgba(${P.rgb},0)`); g.strokeStyle = q; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(h) * l, y + Math.cos(h) * l); g.stroke(); }
   tag(g, x, y, t, col, s = 12) { g.font = `650 ${s}px ${FONT}`; g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,13,12,.85)'; g.lineWidth = 3; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); }
 
-  shots(g) {
-    const c = this.cam, z = this.z, k = z < 5 ? .6 : z < 7 ? .85 : 1.1;
-    for (const q of this.S.s.shots) {
-      if (q.s !== this.me && !this.reveal) continue;
-      const [wx, wy] = this.lerp(q), x = c.sx(wx), y = c.sy(wy), x0 = c.sx(q.x0), y0 = c.sy(q.y0);
-      if (this.out(x, y, 200) && this.out(x0, y0, 200)) continue;
-      this.trail(g, x0, y0, x, y, q, k, 1);
-      const s = this.glow(q.f === 'g' ? '255,214,120' : '214,240,255'), r = (q.f === 'g' ? 9 : 15) * k;
-      g.globalCompositeOperation = 'lighter'; g.drawImage(s.cv, x - r, y - r, 2 * r, 2 * r); g.globalCompositeOperation = 'source-over';
-      g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 1.5 * k, 0, TAU); g.fill();
-    }
-  }
-  trail(g, x0, y0, x, y, q, k, al) {
-    const dx = x - x0, dy = y - y0, L = Math.hypot(dx, dy); if (L < 2) return;
-    if (q.f === 'g') { g.strokeStyle = `rgba(255,205,110,${.75 * al})`; g.lineWidth = 1.2; g.setLineDash([3, 6]); g.lineDashOffset = -this.now / 18; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke(); g.setLineDash([]); return; }
-    const b = ((q.id % 7) - 3) * .035 * L, mx = (x0 + x) / 2 - dy / L * b, my = (y0 + y) / 2 + dx / L * b, gr = g.createLinearGradient(x0, y0, x, y);
-    gr.addColorStop(0, `rgba(226,234,232,${.06 * al})`); gr.addColorStop(.6, `rgba(226,234,232,${.34 * al})`); gr.addColorStop(1, `rgba(255,255,255,${.95 * al})`);
-    g.strokeStyle = gr; g.lineWidth = (q.f === 'a' ? 1.2 : 2) * k; g.lineCap = 'round'; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx, my, x, y); g.stroke();
-  }
-
-  // ── эффекты ──
-  /** Принимает события симуляции; уже отфильтрованы по стороне наблюдателя. */
-  push(e) {
-    const D = { launch: 900, kill: 1500, crash: 1000, impact: 2600, miss: 650, self: 500, spawn: 700, takeoff: 800, contact: 1000, trail: 900 }[e.k];
-    if (!D) return;
-    if (this.fx.length > 160) this.fx.shift();
-    this.fx.push({ ...e, d: D, p: 0, sd: Math.random() });
-  }
+  /** Кольцо у нового контакта; взрывы и пуски рисует слой эффектов. */
+  push(e) { if (e.k === 'contact' && this.fx.length < 60) this.fx.push({ ...e, p: 0 }); }
   effects(g, dt) {
-    const c = this.cam, z = this.z, B = z < 4.4 ? 11 : z < 6 ? 17 : z < 8 ? 26 : 38;
-    this.fx = this.fx.filter(e => (e.p += dt / e.d) < 1);
-    for (const e of this.fx) {
-      const x = c.sx(e.x), y = c.sy(e.y), p = e.p; if (this.out(x, y, 80)) continue;
-      const add = (col, r, a) => { if (a <= 0) return; const s = this.glow(col); g.globalAlpha = Math.min(1, a); g.drawImage(s.cv, x - r, y - r, 2 * r, 2 * r); };
-      const ring = (r, a, col, w) => { g.globalAlpha = Math.max(0, a); g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); };
-      if (e.k === 'kill') {
-        g.globalAlpha = 1; const sm = this.glow('120,122,116'), r = B * (.5 + p * .9); g.globalAlpha = (1 - p) * .5; g.drawImage(sm.cv, x - r, y - r - p * B * .3, 2 * r, 2 * r);
-        g.globalCompositeOperation = 'lighter'; add('255,246,214', B * (1 - p) * 1.1, 1.2 - p * 5); add('255,160,60', B * (.7 + p), .95 - p * 1.7);
-        ring(B * (.2 + p * 1.5), .85 - p * 1.5, '#ffe2a8', 1.6);
-        g.strokeStyle = '#ffd08a'; g.lineWidth = 1.2; g.globalAlpha = Math.max(0, .9 - p * 1.3); g.beginPath();
-        for (let i = 0; i < 6; i++) { const an = e.sd * 7 + i * 1.05, r0 = B * p * (.8 + (i % 3) * .35), dy = B * p * p * .8; g.moveTo(x + Math.cos(an) * r0, y + Math.sin(an) * r0 + dy); g.lineTo(x + Math.cos(an) * (r0 + 4), y + Math.sin(an) * (r0 + 4) + dy); } g.stroke();
-      } else if (e.k === 'impact') {
-        const K = e.hit ? (e.a === 'ball' || e.a === 'cruise' ? 1.75 : 1.25) : .8, sm = this.glow('44,42,38');
-        for (let i = 0; i < 3; i++) { const q = Math.min(1, p * (1 + i * .25)), r = B * K * (.4 + q); g.globalAlpha = (1 - q) * .55; g.drawImage(sm.cv, x - r + i * 3, y - r - q * B * (1 + i * .5), 2 * r, 2 * r); }
-        g.globalCompositeOperation = 'lighter'; add('255,250,225', B * K * 1.3, 1 - p * 9); add('255,128,34', B * K * (1.1 + p * .5), 1 - p * 2.4); if (p < .5) add('255,70,20', B * K * .8, (.5 - p) * 1.6);
-        ring(B * K * (.3 + p * 2.6), .8 - p * 2, '#ffb27a', 2);
-      } else if (e.k === 'crash') { const sm = this.glow('90,88,84'), r = B * (.3 + p * .6); g.globalAlpha = (1 - p) * .5; g.drawImage(sm.cv, x - r, y - r - p * 6, 2 * r, 2 * r); g.globalCompositeOperation = 'lighter'; add('255,170,90', B * .6, .7 - p * 2.5); }
-      else if (e.k === 'launch') { const sm = this.glow('190,196,192'), r = B * (.25 + p * .7); g.globalAlpha = (1 - p) * .42; g.drawImage(sm.cv, x - r, y - r, 2 * r, 2 * r); g.globalCompositeOperation = 'lighter'; add(e.f === 'g' ? '255,214,120' : '220,240,255', B * .8, .9 - p * 4); }
-      else if (e.k === 'miss' || e.k === 'self') { const sm = this.glow('150,156,152'), r = B * (.15 + p * .4); g.globalAlpha = (1 - p) * .55; g.drawImage(sm.cv, x - r, y - r, 2 * r, 2 * r); }
-      else if (e.k === 'spawn' || e.k === 'takeoff') { g.globalCompositeOperation = 'lighter'; ring(B * (.2 + p * .8), .6 * (1 - p), `rgb(${PAL[e.s]?.rgb || '200,220,210'})`, 1.4); }
-      else if (e.k === 'contact') { ring(B * (1.5 - p * 1.1), .85 * (1 - p), UNK, 1.5); }
-      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    }
+    const c = this.cam, z = this.z, B = z < 4.4 ? 11 : z < 6 ? 17 : z < 8 ? 26 : 38; this.fx = this.fx.filter(e => (e.p += dt / 1000) < 1);
+    for (const e of this.fx) { const x = c.sx(e.x), y = c.sy(e.y), p = e.p; if (this.out(x, y, 80)) continue; g.globalAlpha = .85 * (1 - p); g.strokeStyle = UNK; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, B * (1.5 - p * 1.1), 0, TAU); g.stroke(); g.globalAlpha = 1; }
   }
 
   // ── выделение, маршруты, размещение ──

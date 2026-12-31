@@ -16,7 +16,7 @@ import { SIDES } from '../sim/catalog.js';
 import { Sim, hhmm } from '../sim/sim.js';
 import { goalState } from '../sim/goals.js';
 import { EVENTS } from '../sim/events.js';
-import { Session } from '../game/session.js';
+import { Session, SPEEDS } from '../game/session.js';
 import { create, missions, cleanScenario } from '../game/modes.js';
 import { Net, findLink, scrub } from '../game/net.js';
 import { fx, fy } from '../map/data.js';
@@ -94,7 +94,7 @@ export class App {
     const dt = clamp(now - this.last, 1, 250); this.last = now;
     if (this.ses) this.ses.tick(dt);
     if ($('#cover').hidden) {
-      const idle = !this.ses?.running && !this.view.cam.anim && !this.view.O.fx.length && !this.view.mode && this.view.E.dirty === false && !this.view.busyNow;
+      const idle = !this.ses?.running && !this.view.cam.anim && !this.view.O.fx.length && !this.view.F.hot && !this.view.mode && this.view.E.dirty === false && !this.view.busyNow;
       if (!idle || (this.fn = (this.fn || 0) + 1) % 3 === 0) this.view.frame(now, dt, this.ses?.alpha ?? 1, !!this.ses?.running);
     }
     if (now - this.tUi > 220 || this.dirty) { this.tUi = now; this.dirty = false; this.ui(now); }
@@ -174,7 +174,7 @@ export class App {
     this.demo = this.ses = new Session(this.env, s, { view: 0 }); this.demo.paused = false; this.demo.speed = 4;
     const V = this.view; V.setGame(this.demo.sim, 0); V.O.reveal = true; V.mapMode = 'std'; V.zDirty = true; V.sig = '';
     const t0 = performance.now(); while (this.demo.s.t < 4200 && performance.now() - t0 < 900) this.demo.sim.step(); this.demo.sim.fx = [];
-    this.demo.onFx = l => { for (const e of l) if (e.k !== 'log') V.O.push(e); };
+    this.demo.onFx = l => { for (const e of l) if (e.k !== 'log') V.F.push(e, 20); };
     V.cam.flyTo(fx(35.6), fy(50.4), innerWidth > 760 ? 6 : 5.2, 0); V.drift = V.reduce ? 0 : .35;
   }
 
@@ -184,7 +184,7 @@ export class App {
     for (const e of list) {
       if (!(e.vis & 1 << me) && !rev) continue;
       const near = e.x === undefined ? 1 : Math.abs(c.sx(e.x) - c.w / 2) < c.w / 2 && Math.abs(c.sy(e.y) - c.h / 2) < c.h / 2 ? 1 : .22;
-      if (!skip && e.k !== 'log' && ses.speed <= 16) V.O.push(e);
+      if (!skip && e.k !== 'log') { V.O.push(e); V.F.push(e, Math.min(420, 1000 / 12 / ses.speed)); }
       const snd = (n, g = 1) => { if (!skip && hush < 5) { hush++; audio.play(n, me, g * near * (ses.speed > 4 ? .6 : 1)); } };
       switch (e.k) {
         case 'log':
@@ -279,7 +279,7 @@ export class App {
     if (this.dlg || !this.playing || !$('#cover').hidden) return;
     const k = e.key, c = e.code, on = f => { e.preventDefault(); f(); this.dirty = true; };
     if (c === 'Space' && !e.target.closest?.('button')) on(() => this.act('pause', {}));
-    else if (/^[1-5]$/.test(k)) on(() => this.act('speed', { v: [1, 2, 4, 8, 16][k - 1] }));
+    else if (/^[0-5]$/.test(k)) on(() => this.act('speed', { v: SPEEDS[k] }));
     else if (c === 'KeyF') on(() => this.act('ff', {})); else if (c === 'KeyM') on(() => this.act('whole', {})); else if (c === 'KeyL') on(() => this.act('layers', {})); else if (c === 'KeyT') on(() => this.act('threat', {}));
     else if (k === '+' || k === '=') on(() => this.act('zoom', { v: 1 })); else if (k === '-') on(() => this.act('zoom', { v: -1 }));
     else if (k === 'Escape') on(() => this.esc());
@@ -319,7 +319,7 @@ export class App {
     if (!s || !Array.isArray(s.sites) || !Array.isArray(s.sd) || !Array.isArray(s.reg) || s.reg.length !== this.view.D.regions.length) throw new Error('Сохранение повреждено или создано другой версией игры');
     if (foreign) s = scrub(s);
     const me = r.meta?.side === 1 ? 1 : 0, ses = new Session(this.env, s, { view: me, duo: r.duo ? { len: +r.duo.len || 120, left: +r.duo.left || 0, n: 1 } : null });
-    this.opts = r.opts || { mode: s.mode, side: s.me }; ses.speed = [1, 2, 4, 8, 16].includes(r.speed) ? r.speed : 1;
+    this.opts = r.opts || { mode: s.mode, side: s.me }; ses.speed = SPEEDS.includes(r.speed) ? r.speed : 1;
     this.close(); if (this.playing) this.ses = null; this.begin(ses, 1);
     if (!s.over) this.brief = { h: s.name, m: `Партия загружена: ${dateOf(s)}, ${hhmm(s)}. Время стоит на паузе.` };
   }

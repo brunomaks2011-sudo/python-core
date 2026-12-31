@@ -2,6 +2,7 @@
 // Каналы связи: комната артефакта, ретранслятор main.py в локальной сети, соседняя вкладка.
 import { pack, unpack } from '../ui/store.js';
 import { CMD } from '../sim/sim.js';
+import { SPEEDS } from './session.js';
 
 export const NET_V = 1;
 const TURN = 250, LAG = 2, MAXB = 3600;                         // длительность хода, мс; задержка команд в ходах; байт в сообщении
@@ -154,7 +155,7 @@ export class Net {
     for (let i = 0; i < LAG; i++) this.theirs.set(i, []);
     this.last = LAG - 1; this.st = 'play';
     if (!this.ses) this.begin(this.state, this.side); else if (this.ses.s !== this.state) this.swap(this.state);
-    if (this.run) { this.ses.speed = [1, 2, 4, 8, 16].includes(this.run[0]) ? this.run[0] : 1; this.ses.paused = !!this.run[1]; this.run = null; }
+    if (this.run) { this.ses.speed = SPEEDS.includes(this.run[0]) ? this.run[0] : 1; this.ses.paused = !!this.run[1]; this.run = null; }
     this.state = null; this.parts = null; this.info(null);
   }
   push(c) { this.out.push(c); }
@@ -173,9 +174,9 @@ export class Net {
         if (!this.theirs.has(this.i)) { this.stall += dt; S.alpha = 1; this.T = Math.min(this.T, TURN); if (performance.now() - (this.sent || 0) > 350) this.packet(); return; }
         this.stall = 0; this.turn(); if (S.s.over && S.paused) { /* партия окончена, связь остаётся */ }
       }
-      const want = this.T >= TURN ? this.N : Math.floor(this.T / TURN * this.N);
+      const want = this.T >= TURN ? this.N : Math.floor(this.b + this.T / TURN * this.R);
       while (this.n < want && !S.s.over) { S.sim.step(); this.n++; S.drain(); }
-      if (this.T < TURN) { S.alpha = this.N ? Math.min(1, this.T / TURN * this.N - this.n) : 1; return; }
+      if (this.T < TURN) { S.alpha = this.R ? Math.min(1, this.b + this.T / TURN * this.R - this.n) : 1; return; }
       this.T -= TURN; this.open_ = 0; this.i++;
     }
   }
@@ -183,11 +184,12 @@ export class Net {
     const S = this.ses, i = this.i, my = this.exec.get(i) || [], th = this.theirs.get(i); this.theirs.delete(i); this.exec.delete(i);
     // порядок одинаков у обоих: сначала команды Украины, затем России
     for (const l of this.side === 0 ? [my, th] : [th, my]) for (const c of l) {
-      if (c.k === '_meta') { if (c.p !== undefined) S.paused = !!c.p; if (c.v) { S.speed = [1, 2, 4, 8, 16].includes(c.v) ? c.v : 1; } continue; }
+      if (c.k === '_meta') { if (c.p !== undefined) S.paused = !!c.p; if (c.v) { S.speed = SPEEDS.includes(c.v) ? c.v : 1; } continue; }
       let r; try { r = S.sim.cmd(c); } catch (e) { console.warn('cmd', e); r = null; } if (r?.err && c.s === this.side) this.err(r.err);
     }
     S.drain();
-    this.N = S.paused || S.s.over ? 0 : 3 * S.speed; this.n = 0; this.open_ = 1;
+    // R тактов за ход; на скорости ¼× это три такта за четыре хода, b — уже пройденная доля такта
+    this.R = S.paused || S.s.over ? 0 : 3 * S.speed; this.b = this.R % 1 * (i % 4) % 1; this.N = Math.floor(this.b + this.R); this.n = 0; this.open_ = 1;
     const l = this.out.splice(0, 40).map(c => ({ ...c, s: this.side })); this.exec.set(i + LAG, l); this.mine.set(i + LAG, l); this.last = i + LAG;
     if (i % 24 === 0) { const h = hashOf(S.s); this.hx = [i, h]; this.hs.set(i, h); if (this.hs.size > 8) this.hs.delete(this.hs.keys().next().value); const w = this.want.get(i); if (w) { this.want.delete(i); this.check(i, w); } }
     this.packet();

@@ -5,7 +5,7 @@ import { art } from './art.js';
 import { SIDES, SITE, SITE_KEYS, UNIT, ROLE, WING, ARMS, ARM_KEYS, AIR, CAT, AMMO_BUY, HELPER_KEEP } from '../sim/catalog.js';
 import { level, hhmm, course, HOUR, MIN } from '../sim/sim.js';
 import { EVENTS, evName, PACKS } from '../sim/events.js';
-import { SPEEDS } from '../game/session.js';
+import { SPEEDS, speedName } from '../game/session.js';
 
 export const H = HOUR;
 const RES_I = { budget: 'budget', ammo: 'ammo', cp: 'cp', sp: 'sp' };
@@ -42,7 +42,7 @@ export function crest(side) {
 
 export function topHtml(A) {
   const S = A.S, s = S.s, me = A.me, D = s.sd[me], ses = A.ses, p0 = S.pot(me), p1 = S.pot(1 - me), t = s.tr[me], hot = t.filter(q => q.st === 'l' && q.cl).length, r = rate(D.k), en = S.energy(me), left = s.opt.hours ? s.opt.hours - S.hour : 0;
-  const spd = SPEEDS.map(v => `<button class="sp ${!ses.paused && ses.speed === v && !ses.skip ? 'on' : ''}" data-do="speed" data-v="${v}" title="Скорость ${v}×" aria-label="Скорость ${v}×">${v}×</button>`).join('');
+  const spd = SPEEDS.map(v => `<button class="sp ${!ses.paused && ses.speed === v && !ses.skip ? 'on' : ''}" data-do="speed" data-v="${v}" title="Скорость ${speedName(v)}" aria-label="Скорость ${speedName(v)}">${speedName(v)}</button>`).join('');
   return `<div class="brand">${crest(me)}<div><h1>AIR DEFENSE COMMAND</h1><p><span class="fl">${SIDES[me].force}</span><span class="fs">${SIDES[me].forceS}</span></p></div></div>
   <div class="clock"><b class="num">${hhmm(s)}</b><span><i>${dateOf(s)}, день ${dayN(s)}</i><br>${A.duo ? `${A.duo.left > 0 ? `ход: ${Math.floor(A.duo.left / 60)}:${String(Math.floor(A.duo.left % 60)).padStart(2, '0')}` : 'смена хода'}` : left > 0 ? `осталось ${dur(left)}` : S.isNight() ? 'ночь' : 'светлое время'}</span></div>
   <div class="speed" role="group" aria-label="Время"><button class="pz ${ses.paused ? 'on' : ''}" data-do="pause" title="${ses.paused ? 'Продолжить' : 'Пауза'} (пробел)" aria-label="${ses.paused ? 'Продолжить' : 'Пауза'}">${svg(ses.paused ? 'play' : 'pause')}</button>${spd}${A.ses.net ? '' : `<button class="ff ${ses.skip ? 'on' : ''}" data-do="ff" title="Перемотать до ближайшего важного события (F)" aria-label="Перемотать до события"><svg class="i" viewBox="0 0 24 24"><path d="M4 5.500l7 6.500-7 6.500zM12 5.500l7 6.500-7 6.500M20.500 5.500v13"/></svg></button>`}</div>

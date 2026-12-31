@@ -27,12 +27,13 @@ export class MapEngine {
     this.power = new Uint8Array(256).fill(255);
     this.clouds = []; this.cover = null; this.coverFans = [];
     this.coverColors = ['#7fe0d0', '#5fb0ff', '#ff6a55', '#ffb066'];
+    this.lit = [];
     this.tiles = new Map(); this.frame = 0; this.loading = 0;
     this.dirty = true; this.last = 0;
     this.onTile = () => {};
     this.have = new Set(data.tiles.have);
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
-    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.ovTex = this.depTex = this.nightTex = null; this.initGL(); this.loadBase(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.ovTex = this.depTex = this.nightTex = this.kept = null; this.initGL(); this.loadBase(); });
     this.initGL();
   }
 
@@ -48,6 +49,7 @@ export class MapEngine {
     P.fil = program(gl, S.WATER_VS, S.FILL_FS, 'заливка');
     P.urb = program(gl, S.WATER_VS, S.URBAN_FS, 'застройка');
     P.lit = program(gl, S.TERRAIN_VS, S.LIGHTS_FS, 'огни');
+    P.fls = program(gl, S.TERRAIN_VS, S.FLASH_FS, 'вспышки'); P.kep = program(gl, S.POST_VS, S.KEEP_FS, 'готовый кадр');
     P.cov = program(gl, S.COVER_VS, S.COVER_FS, 'зоны');
     P.pst = program(gl, S.POST_VS, S.POST_FS, 'сведение');
     P.cld = program(gl, S.CLOUD_VS, S.CLOUD_FS, 'погода');
@@ -205,14 +207,34 @@ export class MapEngine {
     return list;
   }
 
+  /** Вспышки и пожары, которые освещают местность: до восьми самых ярких, координаты и радиус в юнитах карты. */
+  setLights(L) {
+    if (!L.length && !this.lit.length) return; this.lit = L; if (this.kept?.ok) this.relit = true; else this.dirty = true;
+  }
+  /** Запоминает готовый кадр, чтобы мерцание огня не перерисовывало всю карту. */
+  keep() {
+    const gl = this.gl, w = this.cv.width, h = this.cv.height;
+    if (this.kept?.w !== w || this.kept.h !== h) { if (this.kept) gl.deleteTexture(this.kept.t); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB8, w, h); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); this.kept = { t, w, h }; }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.kept.t); gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h); this.kept.ok = 1;
+  }
+  /** Свет вспышек и пожаров: готовая карта умножается на пятна света. */
+  spots() {
+    if (!this.lit.length) return; const gl = this.gl, u = this.use(this.P.fls); gl.blendFunc(gl.DST_COLOR, gl.ONE); gl.bindVertexArray(this.quad.vao);
+    for (const l of this.lit) { gl.uniform4f(u.u_rect, l.x - l.r, l.y - l.r, 2 * l.r, 2 * l.r); gl.uniform4f(u.u_col, l.c[0], l.c[1], l.c[2], l.i); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(null);
+  }
+
   /** Идёт ли ещё подгрузка видимой области. */
   get busy() { return this.loading > 0 || this.pending; }
 
   render(now) {
     if (this.lost || !this.ovTex) return;
     const idle = now - this.last > (this.cam.z > 7.5 ? 90 : 220);
-    if (!this.dirty && !idle) return;
-    this.last = now; this.dirty = false; this.frame++;
+    if (!this.dirty && (!idle || this.relit)) {
+      if (!this.relit) return; this.relit = false; const gl = this.gl, u = this.use(this.P.kep); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); gl.disable(gl.BLEND);
+      this.bind(0, this.kept.t, u.u_tex); gl.bindVertexArray(this.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.enable(gl.BLEND); this.spots(); if (idle && now - this.last > 700) this.dirty = true; return;
+    }
+    this.last = now; this.dirty = false; this.relit = false; this.frame++;
     this.time = this.still ? 40 : now / 1000 % 3600;
     const gl = this.gl, c = this.cam, z = c.z, P = this.P;
     this.view = c.view(40 / c.scale);
@@ -358,6 +380,8 @@ export class MapEngine {
       const l = this.regionOutline(id);
       this.line(l, [.05, .07, .06, .5], w + 2.4); this.line(l, [.97, .98, .88, id === this.selected ? .95 : .6], w, { glow: 1 });
     }
+    // 12. вспышки и пожары
+    if (this.lit.length) { this.keep(); this.spots(); } else if (this.kept) this.kept.ok = 0;
     gl.bindVertexArray(null);
     if (this.budget.missed) { this.dirty = true; this.pending = true; }
   }
