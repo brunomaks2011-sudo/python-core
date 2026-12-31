@@ -57,6 +57,10 @@ export const ACT = {
   kind(A, d) { A.sel = { t: 'kind', key: d.key }; A.panel = ''; A.view.O.sel = null; A.view.O.preview = null; audio.play('click'); if (innerWidth <= 760) A.openSheet('right'); $('#rbody').scrollTop = 0; },
   unsel(A) { const was = A.panel; A.select(null); if (!was && innerWidth <= 760) A.openSheet(''); },
   cmd(A, d) { A.cmd(JSON.parse(d.c), d.ok); },
+  // ── пульт пуска и окно наблюдения ──
+  conU(A, d) { const c = A.con; c.u = N(d.id); c.open = c.hold = 0; audio.play('click'); }, conA(A, d) { const c = A.con; c.a = N(d.id); c.open = c.hold = 0; audio.play('click'); }, conN(A, d) { A.con.n = N(d.v); audio.play('click'); },
+  fire(A, d, e) { if (!e?.detail) A.trig.fire(); },   // мышью и пальцем клавишу удерживают, с клавиатуры пуск сразу
+  guard(A) { A.trig.guard(); }, camBig(A) { A.cam.big(); }, camOff(A) { A.cam.close(); },
   prod(A, d) { const D = A.S.s.sd[A.me]; A.cmd({ k: 'prod', w: { [d.key]: Math.max(0, Math.min(5, D.prod[d.key] + N(d.v))) } }); },
   choice(A, d) { const r = A.cmd({ k: 'choice', id: N(d.id), i: N(d.i) }); if (!r.err && A.cfg.pauseEv && !A.ses.net && !A.brief && A.ses.played) A.ses.paused = false; },
   chMin(A) { A.chMin = !A.chMin; },
@@ -64,7 +68,7 @@ export const ACT = {
   step(A, d) {
     const s = A.S.s, me = A.me, near = (l, f = () => 1) => l.filter(f).sort((a, b) => dist(a.x, a.y, A.view.cam.x, A.view.cam.y) - dist(b.x, b.y, A.view.cam.x, A.view.cam.y))[0];
     if (d.v === 'info') { const u = near(s.units, u => u.s === me && UNIT[u.k].role === 'L'); if (u) A.select({ t: 'unit', id: u.id }, 1); }
-    if (d.v === 'eq') ACT.tabL(A, { v: 'eq' }); if (d.v === 'recon') ACT.recon(A); if (d.v === 'raid') ACT.raid(A, {});
+    if (d.v === 'eq') ACT.tabL(A, { v: 'eq' }); if (d.v === 'recon') ACT.recon(A); if (d.v === 'raid') ACT.raid(A, {}); if (d.v === 'fire') ACT.threat(A);
     if (d.v === 'region') { const r = near(A.view.D.regions.map(r => ({ ...r, x: r.lx, y: r.ly })), r => r.side === me); A.select({ t: 'region', id: r.id }, 1); }
   },
   stepsOff(A) { (A.cfg.steps ||= {}).off = 1; A.saveCfg(); },

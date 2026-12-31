@@ -5,6 +5,10 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const num = v => Math.round(v).toLocaleString('ru-RU').replace(/\u00a0/g, '\u202f');
 export const plural = (n, a, b, c) => { const m = Math.abs(n) % 100, k = m % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
+/** Название в середине фразы: «крылатая ракета», но «Су-34» и «F-16» как есть. */
+export const low = s => /^[А-ЯЁ][а-яё]{2}/.test(s || '') ? s[0].toLowerCase() + s.slice(1) : s || '';
+/** Расстояние: до десяти километров с десятыми. */
+export const kmTxt = v => v < 9.5 ? v.toFixed(1).replace('.', ',') : String(Math.round(v));
 /** Длительность в игровых часах: «40 мин», «3 ч 20 мин», «2 сут 4 ч». */
 export function dur(h) {
   const m = Math.max(0, Math.round(h * 60));

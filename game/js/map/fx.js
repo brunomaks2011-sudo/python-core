@@ -4,6 +4,7 @@ import { program, texture, loadBitmap } from './glutil.js';
 import { PACK_VS, PACK_FS, SPRITE_VS, SPRITE_FS, RIB_VS, RIB_FS } from './fxshaders.js';
 import { UNIT, AIR } from '../sim/catalog.js';
 import { level } from '../sim/sim.js';
+import { LaunchCam } from './launchcam.js';
 import { W } from './data.js';
 
 const TAU = Math.PI * 2, A = 2048;
@@ -15,7 +16,7 @@ export const BOOK = {
 };
 const GLOW = 20, JET = 21, BODY = 22, STREAK = 23, RING = 24, FLASH = 25, SCORCH = 26;
 /** Как выглядит пуск: v — вертикальный старт, k — размах, g — пушечная очередь. */
-const SHOT = {
+export const SHOT = {
   patriot: { k: 1.12 }, sampt: { v: 1, k: 1.05 }, s300ps: { v: 1, k: 1.15 }, iris: { v: 1, k: .74 }, nasams: { k: .74 }, buk1: { k: .92 }, crotale: { k: .56 }, osa: { k: .54 }, gepard: { g: 1, k: .5 }, mvg: { g: 1, k: .36 },
   s400: { v: 1, k: 1.18 }, s300v4: { v: 1, k: 1.18 }, s300pm: { v: 1, k: 1.12 }, buk3: { k: .94 }, s350: { v: 1, k: .8 }, buk2: { k: .92 }, tor: { v: 1, k: .56 }, strela: { k: .48 }, pantsir: { g: 2, k: .5 }, mog: { g: 1, k: .36 },
 };
@@ -26,12 +27,12 @@ const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2
 export class Fx {
   constructor(cv, cam) {
     this.cv = cv; this.cam = cam; this.L = []; this.S = null; this.me = 0; this.reveal = false; this.q = 1; this.level = 1;
-    this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; this.clear(); this.now = 0; this.wind = [9, -3]; this.sun = { x: 0, dec: 0 }; this.nightOn = true; this.shake = 0;
+    this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; this.win = new LaunchCam(this); this.clear(); this.now = 0; this.wind = [9, -3]; this.sun = { x: 0, dec: 0 }; this.nightOn = true; this.shake = 0;
     cv.addEventListener('webglcontextlost', e => { e.preventDefault(); this.ready = false; });
     cv.addEventListener('webglcontextrestored', () => this.load(this.base).catch(() => {}));
   }
   clear() { this.fx = []; this.P = []; this.shots = new Map(); this.trails = []; this.cons = new Map(); this.fires = new Map(); this.scars = []; this.shake = 0; this.wait = []; this.drawn = false; }
-  setGame(S, me) { this.S = S; this.me = me; this.clear(); }
+  setGame(S, me) { this.S = S; this.me = me; this.clear(); this.win.close(); }
 
   // ── загрузка ──
   async load(base) {
@@ -58,7 +59,7 @@ export class Fx {
     this.rb = gl.createBuffer(); this.rv = gl.createVertexArray(); gl.bindVertexArray(this.rv); gl.bindBuffer(gl.ARRAY_BUFFER, this.rb); for (let i = 0; i < 5; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 80, i * 16); }
     gl.bindVertexArray(null); this.sd = new Float32Array(20 * 4096); this.rd = new Float32Array(20 * 12000);
     const L = Object.values(BOOK); this.uB = new Float32Array(32); this.uC = new Float32Array(32); for (const b of L) { this.uB.set([b.x, b.y, b.c, b.l], b.i * 4); this.uC.set([b.w, b.h, b.n, b.loop || 0], b.i * 4); }
-    this.ready = true; this.resize(this.w || 1, this.h || 1, this.dpr || 1);
+    this.v0 = v0; this.ready = true; this.resize(this.w || 1, this.h || 1, this.dpr || 1); this.win.load(base).catch(e => console.warn('окно наблюдения недоступно', e));
   }
   resize(w, h, dpr) {
     this.w = w; this.h = h; this.dpr = dpr; const k = Math.min(dpr, 1.6) * clamp(this.q, .4, 1); this.cv.width = Math.max(1, Math.round(w * k)); this.cv.height = Math.max(1, Math.round(h * k)); this.drawn = true;
@@ -121,20 +122,20 @@ export class Fx {
   miss(e) { this.add({ t: 'air', x: e.x + (Math.random() - .5) * 60, y: e.y - 20 - Math.random() * 40, s: 30, d: 1200, r: Math.random() * TAU, c: [.52, .52, .52], e: .8 }); }
   self(e) { this.add({ t: 'air', x: e.x, y: e.y, s: 24, d: 1100, r: Math.random() * TAU, c: [.56, .56, .56], e: .7 }); }
   scar(x, y, s) { this.scars.push({ x, y, s, f: Math.random(), a: 0 }); if (this.scars.length > 70) this.scars.shift(); }
-  sparks(x, y, n, v) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = v * (.45 + Math.random() * .8); this.add({ t: 'spark', x, y, ox: 0, oy: 0, vx: Math.cos(a) * s, vy: Math.sin(a) * s * .8 - v * .25, d: 380 + Math.random() * 460, s: 1.5 + Math.random() }); } }
+  sparks(x, y, n, v) { n *= this.level; for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = v * (.45 + Math.random() * .8); this.add({ t: 'spark', x, y, ox: 0, oy: 0, vx: Math.cos(a) * s, vy: Math.sin(a) * s * .8 - v * .25, d: 380 + Math.random() * 460, s: 1.5 + Math.random() }); } }
   /** Обломки: летят по дуге и тянут за собой дым; крупные горят. */
   debris(x, y, n, k, hot, up = 0) {
-    for (let i = 0; i < n; i++) {
+    n *= this.level; for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU, v = (24 + Math.random() * 44) * k, T = { p: [], w: .75 + Math.random() * .7 * k, gr: 2.1, life: 1150, c: hot ? [.34, .33, .32] : [.50, .49, .48], al: .5, sd: Math.random(), heat: hot ? .7 : .2, dead: 0 };
       this.trails.push(T); this.add({ t: 'chunk', x, y, ox: 0, oy: 0, vx: Math.cos(a) * v, vy: Math.sin(a) * v * .55 - (up ? 62 : 16) * k * (.6 + Math.random() * .7), g: 88, T, hot, d: 900 + Math.random() * 800, fl: Math.random() * 9 });
     }
   }
 
   // ── движение ──
-  update(now, dt, a, live) {
+  update(now, dt, a, live, raw) {
     this.now = now; if (!this.ready || !this.S) return; const S = this.S, c = this.cam, K = this.K = 2 ** ((c.z - 7) * .42), ds = dt / 1000; this.alpha = a;
     if (this.wait.length) { const w = this.wait; this.wait = []; for (const q of w) { q[1] -= live ? dt : 0; if (q[1] <= 0) this.push(q[0]); else this.wait.push(q); } }
-    if (live) this.track(dt, a); this.burning(dt);
+    if (live) this.track(dt, a); this.burning(dt); this.wakes(dt, a, live);
     for (const e of this.fx) {
       e.a += dt; if (e.vx !== undefined) { e.ox += e.vx * ds; e.oy += e.vy * ds; if (e.g) e.vy += e.g * ds; else { e.vx *= 1 - 2.2 * ds; e.vy *= 1 - 2.2 * ds; } }
       if (e.T) {
@@ -149,7 +150,22 @@ export class Fx {
     else for (const T of this.trails) for (const p of T.p) p.t += dt;            // на паузе следы застывают
     this.trails = this.trails.filter(T => T.p.length > 1 || !T.dead);
     for (const s of this.scars) s.a += live ? dt : 0; this.shake = Math.max(0, this.shake - ds * 2.4);
-    this.hot = this.fx.length + this.P.length + this.trails.length + this.fires.size > 0;
+    for (let q = Math.min(raw ?? dt, 300); q > 0; q -= 50) this.win.step(Math.min(q, 50), live);   // окно идёт по настоящему времени даже на медленном устройстве
+    this.hot = this.fx.length + this.P.length + this.trails.length + this.fires.size + this.cons.size > 0 || !!this.win.on;
+  }
+  /** Инверсионные следы самолётов на высоте и раскалённый след баллистических целей. Неопознанные отметки следа не дают. */
+  wakes(dt, a, live) {
+    const c = this.cam, S = this.S, M = this.cons, now = this.now, seen = new Set(); if (c.z < 5.6 || this.level < .6) { if (M.size) M.clear(); return; }
+    if (!live) { for (const T of M.values()) for (const p of T.p) p.t += dt; return; }
+    const at = (id, o, k) => {
+      const cat = AIR[k]?.cat, ball = cat === 'ball'; if (!ball && cat !== 'air') return;
+      const x = o.ox === undefined ? o.x : o.ox + (o.x - o.ox) * a, y = o.oy === undefined ? o.y : o.oy + (o.y - o.oy) * a, X = c.sx(x), Y = c.sy(y); if (X < -160 || Y < -160 || X > c.w + 160 || Y > c.h + 160) return; seen.add(id);
+      let T = M.get(id); if (!T) M.set(id, T = ball ? { p: [], w: 1.9, gr: 1.5, life: 1300, c: WHITE, al: .7, heat: 1, sd: id % 17 / 17, dead: 0 } : { p: [], w: 1.35, gr: 2.3, life: 6200, c: [.96, .97, .98], al: .66, heat: 0, sd: id % 17 / 17, dead: 0 });
+      const q = T.p[T.p.length - 1], d = q ? Math.hypot(x - q.x, y - q.y) * c.scale : 99; if (d > 170) T.p = []; if (d > 4) T.p.push({ x, y, ox: 0, oy: 0, t: now });
+    };
+    for (const o of S.s.air) if (o.s === this.me || this.reveal) at(o.id, o, o.k);
+    if (!this.reveal) for (const t of S.s.tr[this.me]) if (t.st === 'l' && t.cl) at(t.a, t, t.k);
+    for (const [id, T] of M) { while (T.p.length && (now - T.p[0].t > T.life || T.p.length > 52)) T.p.shift(); if (!seen.has(id)) { T.dead = 1; if (T.p.length < 2) M.delete(id); } else T.dead = 0; }
   }
   /** Ведёт ракеты: видимая точка идёт по дуге от пусковой к текущему месту цели. */
   track(dt, a) {
@@ -205,15 +221,20 @@ export class Fx {
     this.build();
     gl.viewport(0, 0, this.cv.width, this.cv.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.at); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.nt);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.bufferData(gl.ARRAY_BUFFER, this.sd.subarray(0, this.n * 20), gl.STREAM_DRAW);
+    this.flush(); this.sprites(0, this.cut); this.strips(); this.sprites(this.cut, this.n); gl.bindVertexArray(null); if (this.win.on) this.win.draw();
+  }
+  /** Рисует загруженные экземпляры с a по b; grey — серый кадр прицела. */
+  sprites(a, b, w = this.w, h = this.h, grey = 0) {
+    if (b <= a) return; const gl = this.gl, u = this.ps.u; gl.useProgram(this.ps.p); gl.uniform2f(u.u_v, w, h); gl.uniform4fv(u.u_B, this.uB); gl.uniform4fv(u.u_C, this.uC); gl.uniform1i(u.u_a, 0); gl.uniform1i(u.u_n, 1); gl.uniform1f(u.u_t, this.now / 1000 % 600); gl.uniform1f(u.u_g, grey);
+    gl.bindVertexArray(this.sv); gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, 80, a * 80 + i * 16); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b - a);
+  }
+  strips(w = this.w, h = this.h, grey = 0) {
+    if (!this.runs.length) return; const gl = this.gl, u = this.pr.u; gl.useProgram(this.pr.p); gl.uniform2f(u.u_v, w, h); gl.uniform1i(u.u_n, 1); gl.uniform1f(u.u_g, grey); gl.bindVertexArray(this.rv); for (const [a, n] of this.runs) gl.drawArrays(gl.TRIANGLE_STRIP, a, n);
+  }
+  /** Отправляет накопленные экземпляры и ленты в видеопамять. */
+  flush() {
+    const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.bufferData(gl.ARRAY_BUFFER, this.sd.subarray(0, this.n * 20), gl.STREAM_DRAW);
     if (this.rn) { gl.bindBuffer(gl.ARRAY_BUFFER, this.rb); gl.bufferData(gl.ARRAY_BUFFER, this.rd.subarray(0, this.rn * 20), gl.STREAM_DRAW); }
-    const sp = (a, b) => {
-      if (b <= a) return; const u = this.ps.u; gl.useProgram(this.ps.p); gl.uniform2f(u.u_v, this.w, this.h); gl.uniform4fv(u.u_B, this.uB); gl.uniform4fv(u.u_C, this.uC); gl.uniform1i(u.u_a, 0); gl.uniform1i(u.u_n, 1); gl.uniform1f(u.u_t, this.now / 1000 % 600);
-      gl.bindVertexArray(this.sv); gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); for (let i = 0; i < 5; i++) gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, 80, a * 80 + i * 16); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b - a);
-    };
-    sp(0, this.cut);
-    if (this.runs.length) { gl.useProgram(this.pr.p); gl.uniform2f(this.pr.u.u_v, this.w, this.h); gl.uniform1i(this.pr.u.u_n, 1); gl.bindVertexArray(this.rv); for (const [a, n] of this.runs) gl.drawArrays(gl.TRIANGLE_STRIP, a, n); }
-    sp(this.cut, this.n); gl.bindVertexArray(null);
   }
   /** Экземпляр: центр, размер, поворот, наклон, книга, кадр, цвет, непрозрачность, жар, свет. */
   put(x, y, w, h, r, sk, b, f, c, al, em, L) {

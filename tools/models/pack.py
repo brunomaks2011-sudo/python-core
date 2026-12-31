@@ -1,4 +1,4 @@
-"""Собирает картинки для игры из готовых рендеров: python pack.py <папка рендеров> <game/art> [units top cards scenes panel]
+"""Собирает картинки для игры из готовых рендеров: python pack.py <папка рендеров> <game/art> [units top cards scenes rockets targets panel]
 
 Порядок ключей в атласах совпадает со списками UNITS и TOPS в game/js/ui/art.js.
 """
@@ -11,6 +11,7 @@ from PIL import Image, ImageFilter
 UNITS = 'patriot sampt s300ps iris nasams buk1 crotale osa gepard mvg trml bukovel s400 s300v4 s300pm buk3 s350 buk2 tor strela pantsir mog nebo pole f16 mig29 su24 saab su35 mig31 su34 a50 uav0 uav1 decoy0 decoy1 jet0 jet1 cruise0 cruise1 ball0 ball1 recon0 recon1 stray hq airfield radar power factory depot hub missile uav covert'.split()
 TOPS = 'f16 mig29 su24 saab su35 mig31 su34 a50 uav0 uav1 decoy0 decoy1 jet0 jet1 cruise0 cruise1 ball0 ball1 recon0 recon1'.split()
 SITES = 'hq airfield radar power factory depot hub missile uav covert'.split()
+ROCKETS = 'pac3 aster v48 v82 buk amraam iris osa tor pants strela vt1 v96'.split()
 GUNS = 'patriot sampt s300ps iris nasams buk1 crotale osa gepard mvg s400 s300v4 s300pm buk3 s350 buk2 tor strela pantsir mog'.split()
 
 
@@ -56,6 +57,22 @@ def scenes(src, out):
     json.dump(J, open(out + '/launch.json', 'w'), separators=(',', ':')); print('пуски', len(J), b // 1024, 'КБ')
 
 
+def rockets(src, out):
+    """Зенитные ракеты в профиль: по одной в строке 512×112, порядок строк — ROCKETS, тот же в game/js/map/launchcam.js."""
+    S = Image.new('RGBA', (512, 112 * len(ROCKETS)))
+    for i, k in enumerate(ROCKETS): S.paste(Image.open(f'{src}/rocket/{k}.png').convert('RGBA'), (0, i * 112))
+    S.save(out + '/rockets.webp', quality=86, alpha_quality=90, method=6); print('ракеты', len(ROCKETS), os.path.getsize(out + '/rockets.webp') // 1024, 'КБ')
+
+
+def targets(src, out):
+    """Цели для тепловизора: серые кадры 384×216 с прозрачным фоном, порядок — TOPS; координаты носа и хвоста — в launch.json."""
+    n = len(TOPS); cw, ch, co = 384, 216, 4; S = Image.new('LA', (co * cw, -(-n // co) * ch)); J = json.load(open(out + '/launch.json')); J['_t'] = {}
+    for i, k in enumerate(TOPS):
+        a = np.asarray(Image.open(f'{src}/target/{k}.png').convert('RGBA')).astype('f4'); g = a[..., :3] @ np.array([.3, .59, .11], 'f4'); m = a[..., 3] > 200; lo, hi = np.percentile(g[m], (3, 97)); g = np.clip((g - lo) / max(1, hi - lo), 0, 1) * 255
+        S.paste(Image.fromarray(np.dstack([g, a[..., 3]]).astype('u1'), 'LA'), ((i % co) * cw, (i // co) * ch)); d = json.load(open(f'{src}/target/{k}.json')); J['_t'][k] = [*d['tail'], *d['nose'], d['len']]
+    S.convert('RGBA').save(out + '/targets.webp', quality=78, alpha_quality=88, method=6); json.dump(J, open(out + '/launch.json', 'w'), separators=(',', ':')); print('цели', n, S.size, os.path.getsize(out + '/targets.webp') // 1024, 'КБ')
+
+
 def soft(m, e=9):
     """Тень не должна обрываться на краю кадра."""
     A = np.asarray(m.convert('RGBA')).astype('f4'); f = lambda n: np.clip(np.minimum(np.arange(n), np.arange(n)[::-1]) / e, 0, 1); A[..., 3] *= f(A.shape[0])[:, None] * f(A.shape[1])[None, :]; return Image.fromarray(A.astype('u1'), 'RGBA')
@@ -74,4 +91,4 @@ def panel(src, out):
 
 if __name__ == '__main__':
     src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True)
-    for n in sys.argv[3:] or ('units', 'top', 'cards', 'scenes', 'panel'): globals()[n](src, out)
+    for n in sys.argv[3:] or ('units', 'top', 'cards', 'scenes', 'rockets', 'targets', 'panel'): globals()[n](src, out)

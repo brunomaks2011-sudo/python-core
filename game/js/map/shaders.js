@@ -231,6 +231,13 @@ void main(){ vec2 p = v_uv * 2. - 1.; float q = dot(p, p); if (q >= 1.) discard;
 `;
 
 // Зоны обнаружения и поражения: конусы складываются по максимуму в отдельный буфер.
+// Край листа: местность уходит в тёмный фон, за листом ничего не видно.
+export const EDGE_FS = `
+precision highp float;
+in vec2 v_w; out vec4 o; uniform vec4 u_in, u_out;
+void main(){ vec2 a = smoothstep(u_out.xy, u_in.xy, v_w), b = 1. - smoothstep(u_in.zw, u_out.zw, v_w); o = vec4(.055, .075, .078, 1. - a.x * a.y * b.x * b.y); }
+`;
+
 export const COVER_VS = VHEAD + `
 layout(location=0) in vec2 a_p; layout(location=1) in float a_v; layout(location=2) in vec4 a_c;
 out float v_v; out vec4 v_c;

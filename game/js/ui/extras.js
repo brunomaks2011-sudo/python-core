@@ -56,6 +56,7 @@ export function placeHtml(A, m, err) {
 // ── первые шаги ──
 export const STEPS = [
   ['sel', 'Нажмите на любой ЗРК, радар или регион', 'info'], ['buy', 'Разверните новый комплекс: вкладка «Техника», затем место на карте', 'eq'],
+  ['fire', 'Сбейте цель вручную: нажмите на неё на карте и произведите пуск', 'fire'],
   ['recon', 'Отправьте разведывательный БПЛА на территорию противника', 'recon'], ['raid', 'Спланируйте удар по разведанному объекту', 'raid'], ['region', 'Откройте свой регион и выберите действие', 'region'],
 ];
 export function stepsHtml(A) {
@@ -69,7 +70,7 @@ export function sandHtml(A) {
   return `<section class="sec stack"><h3>Песочница <span>ресурсы не ограничены</span></h3>
   <div class="acts">${`<button class="btn wide" data-do="swap">${svg('users')}<span>Играть за ${foe ? 'Россию' : 'Украину'}</span></button>`}</div>
   <div style="margin:14px calc(var(--pad) * -1) 0">${sw(A.view.O.reveal, 'data-do="reveal"', 'Видеть обе стороны')}${sw(s.ctl[foe] === 'ai', 'data-do="sbAi"', 'Компьютерный противник', 'Наносит удары и управляет обороной')}</div>
-  <div class="grid2" style="gap:8px"><label class="fld"><span>Цели</span><select data-in="sbKey">${opt(ARM_KEYS.filter(k => k !== 'recon').map(k => [k, AIR[k].n]), b.key)}</select></label><label class="fld"><span>Сколько</span><select data-in="sbN">${opt([[1, 1], [4, 4], [8, 8], [16, 16], [30, 30]], b.n)}</select></label></div>
+  <div class="grid2" style="gap:8px;grid-template-columns:1.75fr 1fr"><label class="fld"><span>Цели</span><select data-in="sbKey">${opt(ARM_KEYS.filter(k => k !== 'recon').map(k => [k, AIR[k].n]), b.key)}</select></label><label class="fld"><span>Сколько</span><select data-in="sbN">${opt([[1, 1], [4, 4], [8, 8], [16, 16], [30, 30]], b.n)}</select></label></div>
   <div class="seg" role="group" aria-label="Чьи цели"><button data-do="sbF" data-v="${foe}" aria-pressed="${b.f === foe}">Против нас</button><button data-do="sbF" data-v="${A.me}" aria-pressed="${b.f === A.me}">Против них</button></div>
   <button class="btn pri" style="width:100%" data-do="sbAir">${svg('target')}Указать, откуда запускать</button>
   <label class="fld"><span>Поставить на территории противника</span><select data-in="sbPut">${opt([...SITE_KEYS.map(k => [k, SITE[k].n]), ...Object.values(UNIT).filter(u => u.side === foe).map(u => [u.key, `${ROLE[u.role].s}: ${u.n}`])], b.put)}</select></label>

@@ -52,7 +52,7 @@ void main(){
 export const SPRITE_FS = `
 precision highp float; precision highp sampler2D; precision highp sampler2DArray;
 in vec2 v_q; in vec3 v_0, v_1; in float v_m; flat in int v_k; in vec4 v_c, v_d, v_e; flat in float v_f; in vec2 v_wh;
-uniform sampler2DArray u_a; uniform sampler2D u_n; uniform float u_t;
+uniform sampler2DArray u_a; uniform sampler2D u_n; uniform float u_t, u_g;   // u_g — серый кадр прицела
 out vec4 o;` + FIRE + `
 void main(){
   if (v_k < 8) {                                    // просчитанные кадры
@@ -60,7 +60,7 @@ void main(){
     float a = t.a * v_c.a, rel = t.r / max(t.a, .06), h = t.g * t.g * 4. * v_d.a;
     h = pow(h * (.34 + .92 * rel), 1.28) * (v_k == 4 ? 1.35 : 1.);   // рельеф клубов виден и в самом огне
     vec3 s = v_c.rgb * (v_e.rgb * t.r * 1.22 + (v_e.a * vec3(.88, .97, 1.06) + v_d.rgb) * t.a);
-    o = vec4(s * v_c.a + fire(h) * min(1., v_c.a * 1.4), a);
+    o = vec4(s * v_c.a + fire(h) * min(1., v_c.a * 1.4), a); o.rgb = mix(o.rgb, vec3(dot(o.rgb, vec3(.40, .42, .18))), u_g);
     return;
   }
   vec2 p = v_q * 2. - 1.; float r2 = dot(p, p);
@@ -70,7 +70,7 @@ void main(){
     float y = v_q.y, x = abs(p.x), n = texture(u_n, vec2(v_q.x * .35 + v_f, y * .55 - u_t * 2.6 + v_f)).r;
     float w = mix(.30, .86, smoothstep(0., .35, y)) * (1. - y * .62);
     float g = exp(-pow(x / max(w, .02), 2.) * 2.6) * smoothstep(0., .03, y) * pow(1. - y, 1.35 + n * 1.2);
-    float core = exp(-pow(x / .20, 2.) * 2.) * exp(-y * 5.);
+    float core = exp(-pow(x / .20, 2.) * 2.) * exp(-y * 5.) * (1. - y);
     o = vec4(fire((g * (1.1 + n * 1.5) + core * 5.) * v_d.a) * v_c.a, 0.);
   } else if (v_k == 22) {                           // тело ракеты: нос вверх
     vec2 u = p * v_wh * .5; float L = v_wh.y * .5, R = v_wh.x * .17, y = u.y / L;
@@ -92,6 +92,7 @@ void main(){
     float n = texture(u_n, v_q * .9 + v_f).r * .6 + texture(u_n, v_q * 2.3 + v_f).g * .4, r = sqrt(r2);
     float a = smoothstep(1., .25, r + (n - .5) * 1.1) * (.55 + .45 * smoothstep(.55, .1, r)); o = vec4(v_c.rgb * v_e.a * a, a) * v_c.a;
   }
+  o.rgb = mix(o.rgb, vec3(dot(o.rgb, vec3(.40, .42, .18))), u_g);
 }
 `;
 
@@ -108,7 +109,7 @@ void main(){ gl_Position = vec4(a.x / u_v.x * 2. - 1., 1. - a.y / u_v.y * 2., 0.
 `;
 export const RIB_FS = `
 precision highp float; precision highp sampler2D;
-in vec4 v_a, v_b, v_c, v_d, v_e; uniform sampler2D u_n; out vec4 o;` + FIRE + `
+in vec4 v_a, v_b, v_c, v_d, v_e; uniform sampler2D u_n; uniform float u_g; out vec4 o;` + FIRE + `
 void main(){
   float v = v_a.z, u = v_a.w, s = v_e.w, age = v_b.z;
   vec2 n1 = texture(u_n, vec2(u * .42 + s, v * .20 + s * 1.7)).rg, n2 = texture(u_n, vec2(u * 1.15 - s, v * .52 + s * .6)).rg;
@@ -120,6 +121,6 @@ void main(){
   float l = clamp(.60 + .46 * dot(v_b.xy * v, vec2(-.72, -.69)) + (n2.r - n1.r) * .75, .12, 1.15);
   vec3 col = v_c.rgb * (v_d.rgb * l * 1.12 + v_d.a * vec3(.88, .97, 1.06) + v_e.rgb);
   float h = v_b.w * exp(-v * v * 3.2);
-  o = vec4(col * a + fire(h * (.6 + n)) * step(.001, v_b.w), a);
+  o = vec4(col * a + fire(h * (.6 + n)) * step(.001, v_b.w), a); o.rgb = mix(o.rgb, vec3(dot(o.rgb, vec3(.40, .42, .18))), u_g);
 }
 `;

@@ -50,7 +50,7 @@ export class MapEngine {
     P.urb = program(gl, S.WATER_VS, S.URBAN_FS, 'застройка');
     P.lit = program(gl, S.TERRAIN_VS, S.LIGHTS_FS, 'огни');
     P.fls = program(gl, S.TERRAIN_VS, S.FLASH_FS, 'вспышки'); P.kep = program(gl, S.POST_VS, S.KEEP_FS, 'готовый кадр');
-    P.cov = program(gl, S.COVER_VS, S.COVER_FS, 'зоны');
+    P.cov = program(gl, S.COVER_VS, S.COVER_FS, 'зоны'); P.edg = program(gl, S.TERRAIN_VS, S.EDGE_FS, 'край листа');
     P.pst = program(gl, S.POST_VS, S.POST_FS, 'сведение');
     P.cld = program(gl, S.CLOUD_VS, S.CLOUD_FS, 'погода');
     this.quad = mesh(gl, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), [[0, 2]]);
@@ -380,7 +380,12 @@ export class MapEngine {
       const l = this.regionOutline(id);
       this.line(l, [.05, .07, .06, .5], w + 2.4); this.line(l, [.97, .98, .88, id === this.selected ? .95 : .6], w, { glow: 1 });
     }
-    // 12. вспышки и пожары
+    // 12. край листа
+    const B = this.d.box, m = (B.x1 - B.x0) * .016, E = [T.x0 * ts, T.y0 * ts, T.x1 * ts, T.y1 * ts], I = [B.x0 + m, B.y0 + m * .4, B.x1 - m, B.y1], V = this.view;
+    if (V.x0 < I[0] || V.y0 < I[1] || V.x1 > I[2] || V.y1 > I[3]) {
+      u = this.use(P.edg); gl.uniform4f(u.u_in, ...I); gl.uniform4f(u.u_out, ...E); gl.uniform4f(u.u_rect, V.x0, V.y0, V.x1 - V.x0, V.y1 - V.y0); gl.bindVertexArray(this.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    // 13. вспышки и пожары
     if (this.lit.length) { this.keep(); this.spots(); } else if (this.kept) this.kept.ok = 0;
     gl.bindVertexArray(null);
     if (this.budget.missed) { this.dirty = true; this.pending = true; }

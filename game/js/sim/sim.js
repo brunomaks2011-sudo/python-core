@@ -141,7 +141,7 @@ export class Sim {
       this.fx.push({ k: 'contact', s: side, x: a.x, y: a.y, vis: 1 << side });
     } else {
       t.q = Math.min(100, t.q + g);
-      if (t.st === 'x') { t.st = 'l'; t.u = 0; if (t.ll) this.log(side, 'd', 0, `Контакт ${t.c} восстановлен · ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id); t.ll = 0; }
+      if (t.st === 'x') { t.st = 'l'; t.u = 0; if (t.ll) this.log(side, 'd', 0, `Контакт ${t.c} восстановлен, ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id); t.ll = 0; }
       if (src) t.src = src.id;
     }
     t.lt = s.t;
@@ -162,7 +162,7 @@ export class Sim {
     if (cl > t.cl || (cl === 2 && t.k !== seen)) {
       const first = t.cl === 0; t.cl = Math.max(t.cl, cl); t.k = seen;
       const rg = this.e.reg(a.x, a.y), sev = A.cat === 'ball' ? 3 : A.cat === 'cruise' ? 2 : 1;
-      if (first) this.log(side, 'd', sev, `${t.c}: ${CAT[A.cat]}${A.cat === 'ball' ? ', экстренный перехват!' : ''} · ${this.regName(rg)}, курс ${course(a.h)}`, a.x, a.y, a.id);
+      if (first) this.log(side, 'd', sev, `${t.c}: ${A.cat === 'uav' ? CAT.uav : CAT[A.cat].toLowerCase()}, ${this.regName(rg)}, курс ${course(a.h)}${A.cat === 'ball' ? '. Экстренный перехват!' : ''}`, a.x, a.y, a.id);
     }
   }
   close(side, t, res) {
@@ -179,7 +179,8 @@ export class Sim {
       if (t.res) continue;
       t.ox = t.x; t.oy = t.y;
       const a = this.air.get(t.a);
-      if (t.st === 'l' && a && !t.dead) {
+      if (t.st === 'l' && !a) { t.st = 'x'; t.u = 3; t.lx = t.x; t.ly = t.y; t.ll = 0; }   // сел или ушёл: дальше это потерянный контакт
+      if (t.st === 'l' && !t.dead) {
         const k = Math.max(0, 1 - t.q / 72);
         const nx = a.x + t.ex * k, ny = a.y + t.ey * k;
         t.vx = a.vx || 0; t.vy = a.vy || 0; t.x = nx; t.y = ny; t.h = a.h; t.sp = a.sp;
@@ -189,7 +190,7 @@ export class Sim {
       } else {
         // в журнал попадают только потери дольше нескольких минут, а не каждое мерцание отметки
         if (t.st === 'x' && !t.ll && s.t - t.lt >= (t.k === 'ball' ? 14 : 66)) {
-          t.ll = 1; if (t.cl > 0) this.log(side, 'd', 1, `Контакт ${t.c} потерян · ${this.regName(this.e.reg(t.x, t.y))}`, t.x, t.y, t.a);
+          t.ll = 1; if (t.cl > 0) this.log(side, 'd', 1, `Контакт ${t.c} потерян, ${this.regName(this.e.reg(t.x, t.y))}`, t.x, t.y, t.a);
         }
         t.x += t.vx; t.y += t.vy; t.u = Math.min(95, t.u + t.sp * TH * .4);
         if (s.t - t.lt > 150 || (t.k === 'ball' && s.t - t.lt > 24)) this.close(side, t, 'l');
@@ -285,7 +286,7 @@ export class Sim {
     let nw = 0;
     for (const q of s.sites) {
       if (q.s === side || Math.abs(q.x - x) > m || Math.abs(q.y - y) > m || dist(q.x, q.y, x, y) > R) continue;
-      if (!q.kn) { q.kn = 1; nw++; this.log(side, 'd', 1, `Разведка: обнаружен ${this.siteName(q)} · ${this.where(q.x, q.y)}`, q.x, q.y, q.id); }
+      if (!q.kn) { q.kn = 1; nw++; this.log(side, 'd', 1, `Разведка: обнаружен ${this.siteName(q)}, ${this.where(q.x, q.y)}`, q.x, q.y, q.id); }
       q.kh = q.hp; q.kt = s.t;
     }
     for (const u of s.units) {
@@ -298,7 +299,7 @@ export class Sim {
   spot(u) {
     const s = this.s, fresh = !u.kn || s.t - u.kn > 6 * HOUR;
     u.kn = s.t || 1; u.kx = u.x; u.ky = u.y;
-    if (fresh) this.log(1 - u.s, 'd', 1, `Вскрыта позиция ${UNIT[u.k].n} · ${this.where(u.x, u.y)}`, u.x, u.y, u.id);
+    if (fresh) this.log(1 - u.s, 'd', 1, `Вскрыта позиция ${UNIT[u.k].n}, ${this.where(u.x, u.y)}`, u.x, u.y, u.id);
   }
 
   /** Полёт пилотируемого самолёта. */
@@ -402,7 +403,7 @@ export class Sim {
     const s = this.s, q = { id: s.id++, s: side, f, by: by.id, a: tg.id, x: by.x, y: by.y, ox: by.x, oy: by.y, x0: by.x, y0: by.y, v, pk: clamp(pk * (.6 + .4 * Math.min(1, t.q / 90)), .01, .97), t0: s.t };
     s.shots.push(q); s.sd[side].k.shots++;
     t.sh = 1 - (1 - (t.sh || 0)) * (1 - q.pk);
-    this.fx.push({ k: 'launch', f, x: by.x, y: by.y, a: tg.id, id: q.id, s: side, vis: 1 << side });
+    this.fx.push({ k: 'launch', f, x: by.x, y: by.y, a: tg.id, id: q.id, by: by.id, s: side, vis: 1 << side });
     return q;
   }
   moveShots() {
@@ -414,7 +415,7 @@ export class Sim {
     for (const q of s.shots) {
       const a = this.air.get(q.a);
       q.ox = q.x; q.oy = q.y;
-      if (!a) { q.end = 1; dirty = true; this.fx.push({ k: 'self', x: q.x, y: q.y, s: q.s, vis: 1 << q.s }); continue; }
+      if (!a) { q.end = 1; dirty = true; this.fx.push({ k: 'self', id: q.id, x: q.x, y: q.y, s: q.s, vis: 1 << q.s }); continue; }
       const u = q.v * TICK / kmU(q.y), dx = a.x - q.x, dy = a.y - q.y, d = Math.sqrt(dx * dx + dy * dy);
       if (d <= u * 1.05) { q.x = a.x; q.y = a.y; q.end = 1; dirty = true; this.meet(q, a); continue; }
       q.x += dx / d * u; q.y += dy / d * u;
@@ -427,18 +428,18 @@ export class Sim {
   }
   meet(q, a) {
     const by = this.obj.get(q.by) || this.air.get(q.by);
-    if (this.r() < q.pk) this.kill(a, by, q.f, q.s);
+    if (this.r() < q.pk) { const n = this.fx.length; this.kill(a, by, q.f, q.s); if (this.fx[n]) this.fx[n].id = q.id; }
     else {
       const t = this.trk[q.s].get(a.id);
-      this.fx.push({ k: 'miss', x: a.x, y: a.y, s: q.s, vis: 1 << q.s });
-      if (t && t.cl && q.f !== 'g' && WT[a.k] > 2) this.log(q.s, 'e', 1, `Промах по цели ${t.c} · ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id);
+      this.fx.push({ k: 'miss', id: q.id, x: a.x, y: a.y, s: q.s, vis: 1 << q.s });
+      if (t && t.cl && q.f !== 'g' && WT[a.k] > 2) this.log(q.s, 'e', 1, `Промах по цели ${t.c}, ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id);
     }
   }
   /** Уничтожение воздушной цели. by — кто сбил, how: s ЗРК, a авиация, g пушки, n РЭБ/авария. */
   kill(a, by, how) {
     const s = this.s, A = AIR[a.k] || AIR.stray, foe = 1 - a.s, x = a.x, y = a.y, rg = this.e.reg(x, y);
     if (a.gone) return;
-    this.fx.push({ k: how === 'n' ? 'crash' : 'kill', a: a.k, x, y, s: foe, vis: a.w ? 3 : 1 << foe | (how === 'n' ? 0 : 1 << a.s) });
+    this.fx.push({ k: how === 'n' ? 'crash' : 'kill', a: a.k, ac: a.id, x, y, s: foe, vis: a.w ? 3 : 1 << foe | (how === 'n' ? 0 : 1 << a.s) });
     if (a.s >= 0) {
       const K = s.sd[foe].k, g = A.cat === 'air' ? 'air' : a.k;
       if (K.kill[g] !== undefined) K.kill[g]++;
@@ -448,7 +449,7 @@ export class Sim {
       if (o) { o.kl++; o.xp = (o.xp || 0) + 1; }
       if (t) {
         const nm = t.cl === 2 ? (t.k === 'decoy' ? 'имитатор' : low(AIR[t.k].n)) : t.cl ? low(CAT[A.cat]) : 'неизвестная цель';
-        this.log(foe, 'e', 0, how === 'n' ? `${t.c} (${nm}) потерял управление и упал · ${this.regName(rg)}` : `${by ? by.nm || WING[by.wk]?.n : 'ПВО'}: ${t.c} (${nm}) сбит · ${this.regName(rg)}`, x, y);
+        this.log(foe, 'e', 0, how === 'n' ? `${t.c} (${nm}) потерял управление и упал, ${this.regName(rg)}` : `${by ? by.nm || WING[by.wk]?.n : 'ПВО'}: ${t.c} (${nm}) сбит, ${this.regName(rg)}`, x, y);
         t.x = x; t.y = y; this.close(foe, t, how === 'n' ? 'n' : 'k');
       }
       if (rg) this.regEv(rg, how === 'n' ? `Цель подавлена РЭБ (${CAT[A.cat]})` : `Сбита цель: ${low(CAT[A.cat])}`, 0);
@@ -461,7 +462,7 @@ export class Sim {
       if (a.w) {
         const w = this.obj.get(a.w), lost = Math.min(a.n, 1 + (a.n > 1 && this.r() < .3 ? 1 : 0));
         if (w) { w.n -= lost; s.sd[a.s].k.lostP += lost; }
-        this.log(a.s, 'e', 3, `Потерян самолёт ${WING[a.wk].n} · ${this.regName(rg) || 'над морем'}`, x, y);
+        this.log(a.s, 'e', 3, `Потерян самолёт ${WING[a.wk].n}, ${this.regName(rg) || 'над морем'}`, x, y);
         a.n -= lost;
         if (a.n > 0) { a.aam = Math.min(a.aam, a.n * (WING[a.wk].aam || 0)); if (a.m === 'str') { a.load = a.n * WING[a.wk].load; } else a.m = 'rtb'; a.gone = 0; return; }
       }
@@ -551,7 +552,7 @@ export class Sim {
         const U = UNIT[u.k];
         if (U.ready && u.st === 'ok' && u.rd < U.ready * .4 && (s.t + u.id) % 60 === 0 && !s.tr[u.s].some(t => t.st === 'l' && dist(t.x, t.y, u.x, u.y) < U.rng * 1.8)) this.reload(u);
       } else if (u.st === 'rel') { if (s.t >= u.u) { u.rd += u.add; u.st = 'ok'; } }
-      else if (u.st === 'dep') { if (s.t >= u.u) { u.st = 'ok'; this.log(u.s, 's', 0, `${u.nm} развёрнут · ${this.where(u.x, u.y)}`, u.x, u.y, u.id); } }
+      else if (u.st === 'dep') { if (s.t >= u.u) { u.st = 'ok'; this.log(u.s, 's', 0, `${u.nm} развёрнут, ${this.where(u.x, u.y)}`, u.x, u.y, u.id); } }
       else if (u.st === 'move') this.moveUnit(u);
     }
     if (dirty) s.units = s.units.filter(u => { if (u.hp > 0) return true; this.obj.delete(u.id); return false; });
@@ -603,7 +604,7 @@ export class Sim {
     this.fx.push({ k: 'impact', a: a.k, x: a.x + (hit ? 0 : this.rr(-60, 60)), y: a.y + (hit ? 0 : this.rr(-60, 60)), hit, s: foe, vis: 3 });
     if (g) { g.hit = s.t; g.inf = Math.max(0, g.inf - (hit ? A.dmg * .16 : .25)); }
     if (R) { if (hit) { R.ht++; s.sd[a.s].k.hits++; } else R.ms = (R.ms || 0) + 1; }
-    if (!hit && t && a.k !== 'decoy') this.log(foe, 'h', 1, `${t.c}: падение вне цели · ${this.regName(rg)}`, a.x, a.y);
+    if (!hit && t && a.k !== 'decoy') this.log(foe, 'h', 1, `${t.c}: падение вне цели, ${this.regName(rg)}`, a.x, a.y);
     if (t) { t.x = a.x; t.y = a.y; this.close(foe, t, hit ? 'i' : 'm'); }
     this.gone(a);
   }
@@ -618,7 +619,7 @@ export class Sim {
       if (R) R.dm += was - o.hp;
       if (st1 !== st0 || !(o.lm > s.t - 6 * MIN)) {
         o.lm = s.t;
-        this.log(o.s, 'h', st1 === 0 ? 3 : 2, `${this.siteName(o)} ${st1 === 0 ? 'уничтожен' : st1 === 1 ? 'в критическом состоянии' : st1 === 2 ? 'повреждён' : 'получил попадание'} · ${this.where(o.x, o.y)}`, o.x, o.y, o.id);
+        this.log(o.s, 'h', st1 === 0 ? 3 : 2, `${this.siteName(o)} ${st1 === 0 ? 'уничтожен' : st1 === 1 ? 'в критическом состоянии' : st1 === 2 ? 'повреждён' : 'получил попадание'}, ${this.where(o.x, o.y)}`, o.x, o.y, o.id);
         this.regEv(o.reg, `${this.siteName(o)}: ${st1 === 0 ? 'уничтожен' : 'попадание, состояние ' + Math.round(o.hp) + '%'}`, st1 === 0 ? 3 : 2);
       }
       if (st1 === 0 && st0 !== 0) K.sites++;
@@ -635,10 +636,10 @@ export class Sim {
       if (R) R.dm += d * .5;
       if (o.hp <= 0) {
         s.sd[o.s].k.lostU++; this.obj.delete(o.id);
-        this.log(o.s, 'h', 3, `Потеряна техника: ${o.nm} · ${this.where(o.x, o.y)}`, o.x, o.y);
-        this.log(by, 'h', 1, `Подтверждено поражение: ${UNIT[o.k].n} · ${this.where(o.x, o.y)}`, o.x, o.y);
+        this.log(o.s, 'h', 3, `Потеряна техника: ${o.nm}, ${this.where(o.x, o.y)}`, o.x, o.y);
+        this.log(by, 'h', 1, `Подтверждено поражение: ${UNIT[o.k].n}, ${this.where(o.x, o.y)}`, o.x, o.y);
         this.regEv(o.reg, `Потеряна техника: ${UNIT[o.k].n}`, 3);
-      } else this.log(o.s, 'h', 2, `${o.nm} повреждён (${Math.round(o.hp)}%) · ${this.where(o.x, o.y)}`, o.x, o.y, o.id);
+      } else this.log(o.s, 'h', 2, `${o.nm} повреждён (${Math.round(o.hp)}%), ${this.where(o.x, o.y)}`, o.x, o.y, o.id);
     }
   }
   refreshPower() {
@@ -780,7 +781,7 @@ export class Sim {
             if (b.n <= 0) b.dead = 1; else { this.log(1 - R.s, 'v', 2, `Пуск БПЛА с нашей территории: ${this.regName(b.reg)}. Площадка ещё действует, нужна контрразведка`, b.x, b.y); this.regEv(b.reg, 'Пуск БПЛА со скрытой площадки', 2); if (this.r() < .3) this.findCovert(b); }
           }
           if (w.cov) this.log(R.s, 's', 1, `Скрытая площадка «${b.nm}»: пуск ${w.n} БПЛА`, b.x, b.y);
-          if (this.r() < .4 && b.t && !b.kn) { b.kn = 1; b.kh = b.hp; b.kt = s.t; this.log(1 - R.s, 'd', 1, `По трассам пусков вскрыт ${this.siteName(b)} · ${this.where(b.x, b.y)}`, b.x, b.y, b.id); }
+          if (this.r() < .4 && b.t && !b.kn) { b.kn = 1; b.kh = b.hp; b.kt = s.t; this.log(1 - R.s, 'd', 1, `По трассам пусков вскрыт ${this.siteName(b)}, ${this.where(b.x, b.y)}`, b.x, b.y, b.id); }
         }
       }
       if (R.w.every(w => w.dn) && !s.air.some(a => a.rd === R.id)) {
@@ -815,8 +816,8 @@ export class Sim {
     if (c.dead) return;
     c.dead = 1;
     const foe = 1 - c.s, D = this.s.sd[foe]; D.k.cov++;
-    this.log(foe, 'v', 1, `Контрразведка ликвидировала скрытую пусковую площадку · ${this.regName(c.reg)}`, c.x, c.y);
-    this.log(c.s, 'v', 2, `Скрытая площадка «${c.nm}» раскрыта · ${this.regName(c.reg)}`, c.x, c.y);
+    this.log(foe, 'v', 1, `Контрразведка ликвидировала скрытую пусковую площадку, ${this.regName(c.reg)}`, c.x, c.y);
+    this.log(c.s, 'v', 2, `Скрытая площадка «${c.nm}» раскрыта, ${this.regName(c.reg)}`, c.x, c.y);
     this.regEv(c.reg, 'Обнаружена скрытая пусковая площадка', 2);
   }
 
@@ -928,7 +929,7 @@ export class Sim {
       if (T.mv.d >= p.len) {
         T.end = 1; dirty = true;
         const D = s.sd[T.s]; D[T.c] += T.v; D.k.trains++;
-        this.log(T.s, 's', 0, `Эшелон прибыл: ${T.c === 'ammo' ? 'боекомплект' : 'материалы'} +${T.v} · ${this.where(T.x, T.y)}`, T.x, T.y);
+        this.log(T.s, 's', 0, `Эшелон прибыл: ${T.c === 'ammo' ? 'боекомплект' : 'материалы'} +${T.v}, ${this.where(T.x, T.y)}`, T.x, T.y);
         this.regEv(this.obj.get(T.b)?.reg, `Прибыл эшелон (+${T.v})`, 0);
         this.paths.delete(T.id);
       }
@@ -945,11 +946,11 @@ export class Sim {
         if (!b || b.hp < 35) b = s.sites.find(q => q.s === o.s && q.t === 'airfield' && q.hp >= 35) || b;
         if (!b) continue;
         const w = addWing(this.e, s, o.s, o.key, b); this.obj.set(w.id, w);
-        this.log(o.s, 's', 1, `Прибыла ${w.nm} · аэродром «${b.nm}»`, b.x, b.y, b.id);
+        this.log(o.s, 's', 1, `Прибыла ${w.nm}, аэродром «${b.nm}»`, b.x, b.y, b.id);
       } else {
         const u = addUnit(this.e, s, o.s, o.key, o.x, o.y, unitName(s, o.s, o.key)); this.obj.set(u.id, u);
         u.st = 'dep'; u.u = s.t + UNIT[o.key].dep * MIN;
-        this.log(o.s, 's', 1, `Прибыло подразделение: ${u.nm} · ${this.where(u.x, u.y)}`, u.x, u.y, u.id);
+        this.log(o.s, 's', 1, `Прибыло подразделение: ${u.nm}, ${this.where(u.x, u.y)}`, u.x, u.y, u.id);
         this.regEv(u.reg, `Развёрнуто подразделение ${UNIT[o.key].n}`, 0);
       }
     }
@@ -1025,7 +1026,7 @@ export class Sim {
 export const level = hp => hp <= 0 ? 0 : hp < 35 ? 1 : hp < 70 ? 2 : 3;
 export const LEVELS = ['Уничтожен', 'Критический', 'Повреждён', 'Работает'];
 export const levelName = hp => ['уничтожена', 'критическое состояние', 'повреждена', 'работоспособна'][level(hp)];
-export function course(h) { const d = ((h / TAU * 360) % 360 + 360) % 360; return `${String(Math.round(d)).padStart(3, '0')}° ${['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'][Math.round(d / 45) % 8]}`; }
+export function course(h) { const d = ((h / TAU * 360) % 360 + 360) % 360; return `${String(Math.round(d)).padStart(3, '0')}°\u00a0${['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'][Math.round(d / 45) % 8]}`; }
 
 /** Ближайшая к точке суша стороны side в пределах 7 км (или null). */
 export function snap(S, x, y, side) {
@@ -1164,7 +1165,7 @@ export const CMD = {
     if (!st.opt.free) D.st.recon--;
     const back = []; for (let i = r.p.length - 4; i >= 0; i -= 2) back.push(r.p[i], r.p[i + 1]);
     const a = S.spawn('recon', s, B.x, B.y, { r: r.p, st: 'go', back });
-    S.log(s, 's', 0, `Разведчик ${S.armName(s, 'recon')} направлен · ${S.where(c.x, c.y)}`, c.x, c.y, a.id);
+    S.log(s, 's', 0, `Разведчик ${S.armName(s, 'recon')} направлен, ${S.where(c.x, c.y)}`, c.x, c.y, a.id);
   },
   covert(S, D, c, s) {
     const st = S.s, R = S.e.regions[c.reg - 1]; if (!R || R.side === s) return NO('Нужен регион противника');
@@ -1176,14 +1177,14 @@ export const CMD = {
     const p = placeIn(S.e, st, c.reg, () => S.r(), 20, 14, 40);
     const q = { id: st.id++, s, reg: c.reg, cid: p.cid, x: p.x, y: p.y, nm: opName(S), rdy: st.t + Math.round((st.opt.free ? .1 : S.rr(7, 12)) * HOUR), n: 6, t0: st.t };
     st.cov.push(q); S.obj.set(q.id, q);
-    S.log(s, 'v', 1, `Скрытая площадка «${q.nm}» готовится · ${R.ru}`, q.x, q.y, q.id);
+    S.log(s, 'v', 1, `Скрытая площадка «${q.nm}» готовится, ${R.ru}`, q.x, q.y, q.id);
   },
   // — регионы и объекты —
   region(S, D, c, s) {
     const R = S.e.regions[c.reg - 1], g = S.s.reg[c.reg - 1]; if (!R || R.side !== s) return NO('Это не ваш регион');
     const A = REGION_ACTS[c.act]; if (!A) return NO('Неизвестное действие');
     if (A.f && g[A.f] > S.s.t) return NO('Уже действует');
-    if (c.act === 'train') { const h = S.s.sites.filter(q => q.s === s && q.reg === c.reg && q.hp > 30 && ['hub', 'factory', 'depot'].includes(q.t))[0]; if (!h) return NO('В регионе нет исправного узла, завода или базы снабжения'); if (S.s.trains.filter(q => q.s === s).length >= 12) return NO('Все локомотивы заняты'); const T0 = S.dispatch(s, h); if (!T0) return NO('Нет железнодорожного сообщения с получателем'); const e = S.pay(D, A.cost); if (e) { S.s.trains.pop(); return e; } S.log(s, 's', 0, `Отправлен эшелон · ${R.ru}`, h.x, h.y); return null; }
+    if (c.act === 'train') { const h = S.s.sites.filter(q => q.s === s && q.reg === c.reg && q.hp > 30 && ['hub', 'factory', 'depot'].includes(q.t))[0]; if (!h) return NO('В регионе нет исправного узла, завода или базы снабжения'); if (S.s.trains.filter(q => q.s === s).length >= 12) return NO('Все локомотивы заняты'); const T0 = S.dispatch(s, h); if (!T0) return NO('Нет железнодорожного сообщения с получателем'); const e = S.pay(D, A.cost); if (e) { S.s.trains.pop(); return e; } S.log(s, 's', 0, `Отправлен эшелон, ${R.ru}`, h.x, h.y); return null; }
     const e = S.pay(D, A.cost); if (e) return e;
     g[A.f] = S.s.t + A.h * HOUR;
     if (c.act === 'aid') { g.inf = Math.min(100, g.inf + 22); g[A.f] = S.s.t + A.h * HOUR; }

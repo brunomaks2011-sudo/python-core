@@ -46,6 +46,17 @@ async function play(page, side, mode = 'ai') {
 const run = (page, n) => page.evaluate(n => { for (let i = 0; i < n && !app.S.s.over; i++) app.S.step(); app.ses.drain(); app.brief = null; app.S.s.ch = []; app.toasts = []; app.dirty = true; }, n);
 const at = (page, code) => page.evaluate(c => { const r = app.S.e.regions.find(q => q.code === c), v = app.view.cam; app.view.focus(r.lx, r.ly, 7.4, 0); return [Math.round(v.sx(r.lx)), Math.round(v.sy(r.ly))]; }, code);
 
+/** Песочница: ставит на паузу, запрещает огонь и подводит крылатую ракету к дальнему ЗРК. Возвращает комплекс, который может стрелять. */
+const target = page => page.evaluate(() => {
+  const S = app.S, s = S.s, me = app.me, km = y => 40075 / 1048576 / Math.cosh(Math.PI * (1 - 2 * y / 1048576)); app.brief = null; app.cfg.steps = { off: 1 }; app.ses.paused = true; for (const u of s.units) if (u.s === me) u.md = 2;
+  for (const u of s.units.filter(u => u.s === me && ['patriot', 's400', 's300ps', 's300pm'].includes(u.k)).sort((a, b) => a.id - b.id)) for (const d of [58, 34, 20]) {
+    S.cmd({ s: me, k: 'sbSpawn', air: 1, key: 'cruise', n: 1, x: u.x + (me ? -d : d) / km(u.y), y: u.y - d * .3 / km(u.y), f: 1 - me });
+    for (let i = 0; i < 50; i++) { S.step(); S.fx = []; const t = s.tr[me].find(t => t.cl && t.st === 'l' && !S.noFire(u, t)); if (t) { app.select({ t: 'track', id: t.a }, 1); return { id: u.id, nm: u.nm, rd: u.rd }; } }
+    S.cmd({ s: me, k: 'sbClear' });
+  }
+  return null;
+});
+
 describe('интерфейс', { skip: pw ? false : 'Playwright не установлен', concurrency: 3, timeout: 120000 }, () => {
   before(async () => {
     srv = createServer(async (q, r) => {
@@ -130,6 +141,18 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
       await end();
     });
 
+    test(`${NAME[side]}: поиск города, региона и своего комплекса`, async () => {
+      const { page, end } = await open();
+      await play(page, side); await page.evaluate(() => { app.ses.paused = true; }); await click(page, '#ctl [data-do="find"]');
+      for (const [q, kind] of [[side ? 'Воронеж' : 'Полтава', 'city'], [side ? 'Тульск' : 'Львовск', 'region'], [side ? 'С-400' : 'Patriot', 'unit']]) {
+        await page.fill('#find', ''); await page.type('#find', q, { delay: 25 }); await page.waitForSelector('#layers [data-do="found"]', { timeout: 6000 });
+        assert.equal(await page.inputValue('#find'), q, 'ввод потерял буквы'); await click(page, '#layers [data-do="found"]'); await pause(page, 300);
+        const r = await page.evaluate(() => ({ sel: app.sel?.t, text: document.querySelector('#right').innerText, open: app.findOn })); assert.equal(r.open, false); assert.ok(['city', 'region', 'unit', 'site'].includes(r.sel), 'ничего не выбрано'); assert.ok(r.text.length > 60);
+        await click(page, '#ctl [data-do="find"]');
+      }
+      await end();
+    });
+
     test(`${NAME[side]}: развёртывание техники и удар по объекту`, async () => {
       const { page, end } = await open();
       await play(page, side); await run(page, 300);
@@ -143,6 +166,25 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
       await page.evaluate(id => app.act('raid', { id }), tg); await pause(page, 400);
       await click(page, '#right [data-do="raidGo"]:not([disabled])');
       assert.equal(await page.evaluate(() => app.S.s.raids.filter(r => r.s === app.me).length), 1, 'операция не началась');
+      await end();
+    });
+
+    test(`${NAME[side]}: ручной пуск по цели и окно наблюдения`, async () => {
+      const { page, end } = await open();
+      await play(page, side, 'sandbox'); await page.waitForFunction(() => app.view.F.win.ok, null, { timeout: 20000 });
+      const u = await target(page); assert.ok(u, 'нет цели для пуска'); await pause(page, 500);
+      const st = () => page.evaluate(id => { const c = app.view.F.win.on; return { rd: app.S.obj.get(id).rd, cam: !document.querySelector('#cam').hidden, ph: c?.ph, slow: app.ses.slow, stop: app.ses.paused, text: document.querySelector('#cam').innerText }; }, u.id);
+      assert.match(await page.innerText('.fire-s'), new RegExp(`${u.nm}[\\s\\S]*%`)); const b = page.locator('#fire'); await b.scrollIntoViewIfNeeded(); const r = await b.boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2, rd = u.rd;
+      if (side) { await b.click(); await pause(page, 350); assert.match(await b.getAttribute('class'), /open/); assert.equal((await st()).rd, rd, 'пуск произошёл от открытия крышки'); await b.click(); }
+      else { await page.mouse.move(x, y); await page.mouse.down(); await pause(page, 120); await page.mouse.up(); await pause(page, 700); assert.equal((await st()).rd, rd, 'пуск произошёл от короткого нажатия'); await page.mouse.down(); await pause(page, 1100); await page.mouse.up(); }
+      await page.waitForFunction(() => !document.querySelector('#cam').hidden, null, { timeout: 8000 }); await pause(page, 500); let q = await st();
+      assert.equal(q.rd, rd - 1, 'ракета не израсходована'); assert.ok(q.text.includes(u.nm), 'в окне нет названия комплекса'); assert.ok(q.slow < 1 && !q.stop, 'время не замедлилось');
+      await page.keyboard.press('Space'); await pause(page, 300); const t0 = await page.evaluate(() => app.view.F.win.on.t); await pause(page, 400); assert.equal(await page.evaluate(() => app.view.F.win.on.t), t0, 'на паузе картинка идёт дальше'); await page.keyboard.press('Space'); await pause(page, 200);
+      const w0 = (await page.locator('#cam').boundingBox()).width; await click(page, '#cam [data-do="camBig"]'); assert.ok((await page.locator('#cam').boundingBox()).width > w0 + 60, 'окно не увеличилось');
+      await click(page, '#cam [data-do="camOff"]'); q = await st(); assert.ok(!q.cam && q.ph === undefined, 'окно не закрылось'); assert.equal(q.slow, 1, 'время осталось замедленным'); assert.ok(q.stop, 'пауза, стоявшая до пуска, не вернулась');
+      // выключенное окно не мешает стрелять
+      await page.evaluate(() => { app.act('set', { k2: 'cam', v: 'off' }); app.close?.(); }); const n = await page.evaluate(id => { const S = app.S, t = S.s.tr[app.me].find(t => t.st === 'l' && !t.dead); const u = S.obj.get(id); u.cd = 0; return t ? !app.cmd({ k: 'fire', id, a: t.a, n: 1 }).err : null; }, u.id); await pause(page, 700);
+      if (n) { q = await st(); assert.ok(!q.cam && q.slow === 1, 'окно открылось, хотя выключено'); }
       await end();
     });
 
@@ -176,6 +218,24 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
     assert.ok(await page.evaluate(() => app.S.s.air.length) >= 4, 'цели не появились'); await page.keyboard.press('Escape');
     await click(page, '#right [data-do="swap"]'); assert.equal(await page.evaluate(() => app.me), 1); assert.match(await page.innerText('#top'), /России/);
     await end();
+  });
+
+  test('телефон: ручной пуск касанием, окно не накрывает кнопки', async () => {
+    for (const side of [0, 1]) {
+      const { page, ctx, end } = await open({ w: 390, h: 844, touch: true });
+      await play(page, side, 'sandbox'); await page.waitForFunction(() => app.view.F.win.ok, null, { timeout: 20000 });
+      const bar = await page.evaluate(() => { const b = document.querySelector('#top').getBoundingClientRect(); return [...document.querySelector('#top').children].filter(e => e.offsetWidth).filter(e => { const r = e.getBoundingClientRect(); return r.bottom > b.bottom + 1 || r.right > innerWidth + 1; }).map(e => e.className); }); assert.deepEqual(bar, [], 'верхняя строка не помещается');
+      await page.evaluate(() => { app.brief = null; app.select(null); app.openSheet('right'); }); await pause(page, 400); assert.ok(await page.locator('#right [data-do="swap"]').first().isVisible(), 'в песочнице нет смены стороны');
+      const u = await target(page); assert.ok(u, 'нет цели для пуска'); await page.evaluate(() => app.openSheet('right')); await pause(page, 500);
+      const b = page.locator('#fire'); await b.scrollIntoViewIfNeeded(); await pause(page, 200); const r = await b.boundingBox(); assert.ok(r.height >= 44, 'кнопка пуска мала для пальца');
+      if (side) { await b.tap(); await pause(page, 350); await b.tap(); }
+      else { const c = await ctx.newCDPSession(page), pt = [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]; await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt }); await pause(page, 1100); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      await page.waitForFunction(() => !document.querySelector('#cam').hidden, null, { timeout: 8000 }); await pause(page, 600);
+      const q = await page.evaluate(id => { const w = document.querySelector('#cam').getBoundingClientRect(), l = [...document.querySelectorAll('#ctl button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()); return { rd: app.S.obj.get(id).rd, x: w.left, w: w.width, wide: document.documentElement.scrollWidth, over: l.filter(k => k.left < w.right - 1 && k.right > w.left + 1 && k.top < w.bottom - 1 && k.bottom > w.top + 1).length }; }, u.id);
+      assert.equal(q.rd, u.rd - 1, 'ракета не израсходована'); assert.ok(q.x >= 0 && q.w <= 391 && q.wide <= 391, 'страница шире экрана'); assert.equal(q.over, 0, 'окно накрывает кнопки карты');
+      await page.tap('#cam [data-do="camOff"]'); await pause(page, 250); assert.ok(await page.evaluate(() => document.querySelector('#cam').hidden));
+      await end();
+    }
   });
 
   test('телефон: касания, панели, без прокрутки вбок', async () => {

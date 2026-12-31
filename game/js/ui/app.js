@@ -10,6 +10,8 @@ import { menuHtml } from './menu.js';
 import { ctlHtml, layersHtml, findHtml, tipHtml, placeHtml, stepsHtml } from './extras.js';
 import { wireCharts } from './chart.js';
 import { ACT, INP } from './actions.js';
+import { CamWin } from './camwin.js';
+import { Trigger, newCon } from './fire.js';
 import { Env } from '../sim/env.js';
 import { Router } from '../sim/route.js';
 import { SIDES } from '../sim/catalog.js';
@@ -21,7 +23,7 @@ import { create, missions, cleanScenario } from '../game/modes.js';
 import { Net, findLink, scrub } from '../game/net.js';
 import { fx, fy } from '../map/data.js';
 
-const CFG = { lang: 'loc', vol: .5, mute: 0, q: 'auto', lab: '1', pauseEv: 1, pauseBall: 0, slow: 1, confirm: 1, steps: {} };
+const CFG = { lang: 'loc', vol: .5, mute: 0, q: 'auto', lab: '1', pauseEv: 1, pauseBall: 0, slow: 1, confirm: 1, cam: '', camBig: 0, steps: {} };
 const SAVE_V = 1;
 
 export class App {
@@ -29,7 +31,7 @@ export class App {
     this.base = base; this.cfg = { ...CFG }; this.camp = [0, 1].map(() => ({ done: {}, up: { det: 0, pk: 0, log: 0, str: 0 } })); this.scens = [];
     this.ses = null; this.toasts = []; this.tid = 1; this.dlg = null; this.sheet = ''; this.unread = 0; this.brief = null;
     this.tabL = 'eq'; this.tabD = 'log'; this.objSide = 0; this.objType = ''; this.uFilt = ''; this.sel = null; this.panel = ''; this.raid = null;
-    this.sb = { key: 'uav', n: 4, f: 1, put: 'radar' }; this.layersOn = false; this.findOn = false; this.saves = []; this.cont = null;
+    this.sb = { key: 'uav', n: 4, f: 1, put: 'radar' }; this.con = newCon(); this.layersOn = false; this.findOn = false; this.saves = []; this.cont = null;
     this.m = { scr: 'home', mode: 'ai', side: 0, diff: 1, hours: 96, lim: 55, ev: 1, asst: 0, raid: 1, start: 7, idx: 0, duo: 'seat', turn: 120, art: 0, hov: '' };
     this.net = null; this.last = 0; this.tUi = 0; this.tSave = 0; this.frame = this.frame.bind(this);
   }
@@ -48,7 +50,7 @@ export class App {
     const bar = $('#boot .bar i'), txt = $("#boot .load > p:last-child"), prog = (p, t) => { bar.style.width = `${Math.round(p * 100)}%`; if (t) txt.textContent = t; };
     this.view = new MapView(this.base);
     const saved = this.readStore();
-    await this.view.init(prog);
+    await this.view.init(prog); this.cam = new CamWin(this); this.trig = new Trigger(this);
     await saved; this.applyCfg();
     this.env = new Env(this.view.D); this.env.router = new Router(this.env); this.env.router.init?.();
     this.env.sideNames = SIDES.map(s => s.name);
@@ -95,7 +97,7 @@ export class App {
   frame(now) {
     requestAnimationFrame(this.frame);
     const dt = clamp(now - this.last, 1, 250); this.last = now;
-    if (this.ses) this.ses.tick(dt);
+    if (this.ses) { this.trig.tick(now); this.ses.tick(dt); this.cam.tick(now); }
     if (this.playing && $('#cover').hidden) {
       const idle = !this.ses?.running && !this.view.cam.anim && !this.view.O.fx.length && !this.view.F.hot && !this.view.mode && this.view.E.dirty === false && !this.view.busyNow;
       if (!idle || (this.fn = (this.fn || 0) + 1) % 3 === 0) this.view.frame(now, dt, this.ses?.alpha ?? 1, !!this.ses?.running);
@@ -143,7 +145,7 @@ export class App {
     ses.onFx = (l, sk) => this.onFx(l, sk); ses.onSkip = w => { if (w) this.toast(w); this.dirty = true; }; ses.onTurn = () => this.turnEnd();
     this.look(); $('#menu').hidden = true; $('#cover').hidden = true;
     for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'bezel']) $(`#${id}`).hidden = false;
-    this.pads(); this.front(0); this.dirty = true; this.ui(); this.view.bindMini($('#mini'));
+    this.con = newCon(); this.cam.begin(); this.pads(); this.front(0); this.dirty = true; this.ui(); this.view.bindMini($('#mini'));
     if (restored && ses.s.over) this.finish();
   }
   /** Настраивает вид под сторону: цвета, карта, выбор. */
@@ -164,7 +166,7 @@ export class App {
 
   home() {
     if (this.playing) this.autosave();
-    if (this.net) this.netStop(this.net.st !== 'play');
+    if (this.net) this.netStop(this.net.st !== 'play'); this.cam.close();
     delete document.body.dataset.side; document.body.className = ''; this.ses = null; this.m.hov = ''; this.toasts = []; this.m.scr = 'home'; this.sheet = '';
     for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'bezel', 'place', 'layers', 'tip', 'cover']) $(`#${id}`).hidden = true;
     for (const e of $$('.pane.open')) e.classList.remove('open');
@@ -173,12 +175,12 @@ export class App {
 
   // ───────────── события партии ─────────────
   onFx(list, skip) {
-    const me = this.me, V = this.view, rev = V.O.reveal, ses = this.ses, c = V.cam; let hush = 0;
+    const me = this.me, V = this.view, rev = V.O.reveal, ses = this.ses, c = V.cam, wait = 1000 / 12 / (ses.speed * ses.slow); let hush = 0;
     for (const e of list) {
       if (!(e.vis & 1 << me) && !rev) continue;
       const near = e.x === undefined ? 1 : Math.abs(c.sx(e.x) - c.w / 2) < c.w / 2 && Math.abs(c.sy(e.y) - c.h / 2) < c.h / 2 ? 1 : .22;
-      if (!skip && e.k !== 'log') { V.O.push(e); V.F.push(e, Math.min(420, 1000 / 12 / ses.speed)); }
-      const snd = (n, g = 1) => { if (!skip && hush < 5) { hush++; audio.play(n, me, g * near * (ses.speed > 4 ? .6 : 1)); } };
+      if (!skip && e.k !== 'log') { V.O.push(e); V.F.push(e, Math.min(1400, wait)); }
+      const snd = (n, g = 1) => { if (!skip && hush < 5) { hush++; audio.play(n, me, g * near * (ses.speed > 4 ? .6 : 1), Math.min(1.4, wait / 1000)); } };
       switch (e.k) {
         case 'log':
           if (e.s !== me) break;
@@ -186,8 +188,9 @@ export class App {
           if (e.v >= 3 && e.c !== 'm') this.toast(e.m, 'bad'); else if (e.c === 's' && e.v === 1 && /итог|Операция «.*» заверш/i.test(e.m)) this.toast(e.m, 'good');
           break;
         case 'contact': snd('contact', .8); break;
-        case 'launch': snd(e.f === 'g' ? 'gun' : 'launch', .8); break;
-        case 'kill': snd('kill'); break;
+        case 'launch': if (!skip) this.cam.launch(e, .8 * near * (ses.speed > 4 ? .6 : 1)); break;
+        case 'kill': snd('kill'); this.cam.outcome(e, Math.min(1400, wait)); break;
+        case 'miss': case 'self': this.cam.outcome(e, Math.min(1400, wait)); break;
         case 'impact': if (e.hit) { snd('boom'); if (e.s === me) ses.stopSkip('Попадание по объекту'); } break;
         case 'alarm': {
           if (e.s !== me) break; const L = ses.s.reg[e.id - 1].al, now = performance.now();
@@ -222,7 +225,7 @@ export class App {
     setTimeout(() => { audio.play(win ? 'win' : 'lose'); this.open('over', this.over); }, 900);
   }
   turnEnd() {
-    const nx = 1 - this.me, c = $('#cover'); audio.play('event');
+    const nx = 1 - this.me, c = $('#cover'); this.cam.close(); audio.play('event');
     morph(c, `<div><h2>Ход стороны ${SIDES[nx].name}</h2><p>Время хода вышло. Передайте управление: экран с обстановкой закрыт, чтобы соперник не увидел ваши силы.</p><button class="btn pri big" data-do="turn">Я ${nx ? 'за Россию' : 'за Украину'}, начать ход</button></div>`);
     c.hidden = false; $('#menu').hidden = true;
   }
@@ -257,11 +260,11 @@ export class App {
   }
   setSheetForPlace(on) { if (innerWidth <= 760 && on) this.openSheet(''); if (innerWidth <= 1130 && on) $('#left').classList.remove('open'); }
   /** Режим указания точки на карте. */
-  place(m) { this.setSheetForPlace(true); this.view.start(m); this.dirty = true; }
+  place(m) { this.cam.close(); this.setSheetForPlace(true); this.view.start(m); this.dirty = true; }
   step(k) { const s = this.cfg.steps ||= {}; if (s[k]) return; s[k] = 1; this.saveCfg(); }
 
   // ───────────── команды ─────────────
-  act(a, d, e, n) { const f = ACT[a] || INP[a]; if (!f) { console.warn('нет действия', a); return; } f(this, d, e, n); this.dirty = true; }
+  act(a, d, e, n) { const typed = e?.type === 'input' || e?.type === 'change', f = typed ? INP[a] || ACT[a] : ACT[a] || INP[a]; if (!f) { console.warn('нет действия', a); return; } f(this, d, e, n); this.dirty = true; }
   cmd(c, ok) {
     const r = this.ses.cmd(c);
     if (r.err) { this.toast(r.err, 'bad'); audio.play('no'); } else { audio.play('click'); if (ok) this.toast(ok, 'good', '', 3000); if (['buy', 'buyWing'].includes(c.k)) this.step('buy'); if (['recon', 'raid', 'region'].includes(c.k)) this.step(c.k); }

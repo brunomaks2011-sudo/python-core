@@ -102,6 +102,26 @@ test('команды игрока одинаково работают за об�
   }
 });
 
+test('ручной пуск: одинаков у обеих сторон, у каждого выстрела есть исход', () => {
+  for (const me of [0, 1]) {
+    const S = new Sim(env, newState(env, { seed: 9, ctl: me ? ['none', 'me'] : ['me', 'none'], me, opt: { ev: 0, sb: 1 } })), s = S.s, km = y => 40075 / 1048576 / Math.cosh(Math.PI * (1 - 2 * y / 1048576));
+    for (const u of s.units) if (u.s === me) u.md = 2;                       // сами не стреляют
+    const L = s.units.filter(u => u.s === me && UNIT[u.k].role === 'L').sort((a, b) => a.id - b.id); let u, t;
+    find: for (u of L) for (const d of [58, 34, 20]) {
+      S.cmd({ s: me, k: 'sbSpawn', air: 1, key: 'cruise', n: 1, x: u.x + (me ? -d : d) / km(u.y), y: u.y - d * .3 / km(u.y), f: 1 - me });
+      for (let i = 0; i < 50; i++) { S.step(); t = s.tr[me].find(t => t.cl && t.st === 'l' && !S.noFire(u, t)); if (t) break find; }
+      S.cmd({ s: me, k: 'sbClear' });
+    }
+    assert.ok(t, 'нет цели для пуска'); assert.equal(s.shots.length, 0, 'расчёт выстрелил сам при запрете огня'); S.fx.length = 0;
+    const rd = u.rd; assert.ok(S.cmd({ s: 1 - me, k: 'fire', id: u.id, a: t.a, n: 1 }).err, 'чужой стороне доступен пуск'); assert.equal(u.rd, rd);
+    assert.deepEqual(S.cmd({ s: me, k: 'fire', id: u.id, a: t.a, n: 2 }), { ok: 1 }); assert.equal(u.rd, rd - 2); assert.equal(s.shots.length, 2);
+    const go = S.fx.filter(e => e.k === 'launch'); assert.equal(go.length, 2); for (const e of go) assert.ok(e.man && e.by === u.id && e.a === t.a && e.id !== undefined);
+    assert.ok(S.cmd({ s: me, k: 'fire', id: u.id, a: 999999, n: 1 }).err, 'пуск по несуществующей цели');
+    const ids = new Set(go.map(e => e.id)); for (let i = 0; i < 90; i++) { S.step(); for (const e of S.fx) if (['kill', 'miss', 'self'].includes(e.k)) ids.delete(e.id); S.fx.length = 0; }
+    assert.equal(ids.size, 0, 'выстрел остался без исхода');
+  }
+});
+
 test('кампании и сценарии: задачи заданы для каждой стороны', () => {
   for (const me of [0, 1]) {
     const games = [...missions(me).map((_, i) => ({ mode: 'camp', side: me, idx: i })), ...SCENARIOS.map(scen => ({ mode: 'scen', side: me, scen }))];

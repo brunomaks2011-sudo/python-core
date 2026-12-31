@@ -69,7 +69,7 @@ export class MapView {
   }
   /** Слой эффектов; на паузе ракеты замирают, а пожары продолжают гореть. */
   effects(now, dt, alpha, live) {
-    const F = this.F, m = this.gl.parentElement; if (!F.ready) return; F.sun = this.E.sun; F.nightOn = this.E.layers.night; F.reveal = this.O.reveal; if (this.sim) F.update(now, Math.min(dt, 60), alpha, live); F.render(); if (now - (this.tL || 0) > (F.fx.length ? 36 : 95)) { this.tL = now; this.E.setLights(F.lights()); }
+    const F = this.F, m = this.gl.parentElement; if (!F.ready) return; F.sun = this.E.sun; F.nightOn = this.E.layers.night; F.reveal = this.O.reveal; if (this.sim) F.update(now, Math.min(dt, 60), alpha, live, dt); F.render(); if (now - (this.tL || 0) > (F.fx.length ? 36 : 95)) { this.tL = now; this.E.setLights(F.lights()); }
     const k = F.shake * F.shake * 5; if (k > .05) { m.style.transform = `translate(${(Math.sin(now * .09) * k).toFixed(2)}px,${(Math.cos(now * .117) * k).toFixed(2)}px)`; this.shook = 1; } else if (this.shook) { m.style.transform = ''; this.shook = 0; }
   }
   /** Если устройство не успевает — снижаем разрешение подложки. */
@@ -80,7 +80,7 @@ export class MapView {
     const q = this.E.quality;
     if (m > 42 && q > .5) this.setQ(Math.max(.5, q - .2)); else if (m > 34 && q > .7) this.setQ(q - .15);
   }
-  setQ(q) { this.E.quality = q; this.E.resize(this.w, this.h, this.dpr); this.F.q = q; this.F.resize(this.w, this.h, this.dpr); }
+  setQ(q) { this.E.quality = q; this.E.resize(this.w, this.h, this.dpr); this.F.q = q; this.F.level = q > .8 ? 1 : q > .6 ? .7 : .45; this.F.resize(this.w, this.h, this.dpr); }
 
   refresh(now, live) {
     const s = this.s, E = this.E;

@@ -1,4 +1,4 @@
-"""Рендер карточек: python render.py <папка> <вид: card|site|fly|sprite|top|scene|art> <ширина> <сэмплы> <ключ> [ключ…]"""
+"""Рендер карточек: python render.py <папка> <вид: card|site|fly|sprite|top|scene|rocket|target|art> <ширина> <сэмплы> <ключ> [ключ…]"""
 import os
 import sys
 import time
@@ -56,24 +56,47 @@ def top(key, out, w, spp):
     f, scheme, o = air.MODELS[key]; stage.reset(spp); obs = posed(f, scheme, o, True); soft(180); stage.camera(stage.verts(obs, 5), 180, 89.9, 60, 1, .95, 0, 0, 0, True); stage.shoot(f'{out}/{key}.png', w, w, True)
 
 
+def target(key, out, w, spp):
+    """Цель для тепловизора: ракурс спереди-снизу, прозрачный фон, рядом — где на кадре нос и хвост."""
+    from bpy_extras.object_utils import world_to_camera_view as see
+    from mathutils import Vector
+    import json
+    f, scheme, o = air.MODELS[key]; s = stage.reset(spp); obs = posed(f, scheme, {'pitch': -2, 'roll': 7, 'az': 1}); soft(-50, 60); P = stage.verts(obs, 3); cam = stage.camera(P, -52, -30, 110, 16 / 9, .90, 0, 0, 0, True); stage.shoot(f'{out}/{key}.png', w, round(w * 9 / 16), True)
+    stage.bpy.context.view_layer.update(); lo, hi = min(p.x for p in P), max(p.x for p in P); mid = lambda x, e: sum((p for p in P if abs(p.x - x) < e), Vector()) / max(1, sum(abs(p.x - x) < e for p in P)); g = lambda v: [round(c, 3) for c in see(s, cam, v)][:2]
+    json.dump(dict(tail=g(mid(lo, (hi - lo) * .04)), nose=g(mid(hi, (hi - lo) * .02)), len=round(hi - lo, 1)), open(f'{out}/{key}.json', 'w'))
+
+
+def rocket(key, out, w, spp):
+    """Зенитная ракета в профиль, носом вправо: окно наблюдения."""
+    import rockets
+    stage.reset(spp); k = Kit(); rockets.MODELS[key](k); obs = k.build(rockets.materials()); stage.sky(el=52, az=-62, power=1.5, dust=.6); stage.bpy.context.scene.world.node_tree.nodes['Sky Texture'].sun_size = math.radians(4)
+    stage.camera(stage.verts(obs, 3), -90, 6, 200, 32 / 7, .94, 0, 0, 0, True); stage.shoot(f'{out}/{key}.png', w, round(w * 7 / 32), True)
+
+
 #: возвышение направляющих при пуске; 90 — вертикальный старт, второе число — высота включения двигателя
 AIM = {'patriot': (38, 3), 'sampt': (90, 4), 's300ps': (90, 13), 'iris': (90, 4), 'nasams': (38, 2), 'buk1': (38, 2.5), 'crotale': (38, 1.6), 'osa': (38, 1.6), 'gepard': (24, .3), 'mvg': (28, .2), 's400': (90, 14), 's300v4': (90, 12), 's300pm': (90, 13), 'buk3': (38, 2.5), 's350': (90, 10), 'buk2': (38, 2.5), 'tor': (90, 9), 'strela': (38, 1.4), 'pantsir': (38, 1.4), 'mog': (34, .3)}
 
 
+#: сцены шире кадра окна во столько раз: камере нужно место, чтобы отъехать
+WIDE = 1.9
+
+
 def scene(key, out, w, spp):
-    """Кадры для окна наблюдения: день без неба, свет факела, маска машины; рядом — координаты среза в кадре."""
+    """Кадры для окна наблюдения: день без неба, свет факела, маска машины; рядом — координаты среза в кадре 16:9."""
+    import json
     from bpy_extras.object_utils import world_to_camera_view as see
     from mathutils import Vector
     bpy = stage.bpy; f, scheme, o = ground.MODELS[key]; e, up = AIM[key]; s = stage.reset(spp); k = Kit(); ground.LIFT = 38 if e == 38 else None; f(k); ground.LIFT = None; obs = k.build(materials(scheme)); az = o.get('az', 34) if e == 90 else math.degrees(k.marks['muzzle:az']) + 34; h = round(w * 9 / 16); m = Vector(k.marks['muzzle']); a = k.marks['muzzle:az']; r = math.radians(e); d = Vector((math.cos(a) * math.cos(r), math.sin(a) * math.cos(r), math.sin(r)))
     P = stage.verts(obs); tall = max(p.z for p in P); big = tall > 4.6; stage.sky(el=24, az=az - 50, power=1.25, dust=1.4, exposure=.15); stage.field(); stage.woods(math.radians(az), near=60, far=130, n=170, spread=1.5); cam = stage.camera(P, az, 2.2, 42, 16 / 9, .56 if big else .50, .30 if big else .26, 0, 0)
     if cam.location.z < .9: cam.location.z = .9
-    stage.shoot(f'{out}/{key}-day.png', w, h, True); W = s.world.node_tree.nodes['Background'].inputs[1]; keep = W.default_value; W.default_value = 0; p = m + d * (up + 1.2); L = bpy.data.lights.new('f', 'POINT'); L.energy = 60000 if e == 90 and up > 5 else 14000 if e in (38, 90) else 2500; L.shadow_soft_size = .9 if big else .5; q = bpy.data.objects.new('f', L); q.location = p; s.collection.objects.link(q)
+    s.render.resolution_x, s.render.resolution_y = w, h; bpy.context.view_layer.update(); g = lambda v: [round(c, 4) for c in see(s, cam, v)]; p = m + d * (up + 1.2)
+    json.dump(dict(muzzle=g(m), aim=g(m + d * 10), fire=g(p), ground=g(Vector((m.x, m.y, 0))), front=g(Vector((m.x, m.y, 0)) + Vector((math.cos(a), math.sin(a), 0)) * 6), el=e, up=up, px=round(abs(see(s, cam, m + Vector((0, 0, 1))).y - see(s, cam, m).y), 5)), open(f'{out}/{key}.json', 'w'))
+    cam.data.sensor_fit = 'HORIZONTAL'; cam.data.sensor_width *= WIDE; w = round(w * WIDE)
+    stage.shoot(f'{out}/{key}-day.png', w, h, True); W = s.world.node_tree.nodes['Background'].inputs[1]; keep = W.default_value; W.default_value = 0; L = bpy.data.lights.new('f', 'POINT'); L.energy = 60000 if e == 90 and up > 5 else 14000 if e in (38, 90) else 2500; L.shadow_soft_size = .9 if big else .5; q = bpy.data.objects.new('f', L); q.location = p; s.collection.objects.link(q)
     s.view_settings.view_transform = 'Standard'; s.view_settings.look = 'None'; s.view_settings.exposure = 0; stage.shoot(f'{out}/{key}-fire.png', w, h, True); keepo = set(obs)
     for x in list(s.collection.objects):
         if x not in keepo and x != cam: x.hide_render = True
-    s.cycles.samples = 4; s.cycles.use_denoising = False; stage.shoot(f'{out}/{key}-mask.png', w, h, True); bpy.context.view_layer.update(); g = lambda v: [round(c, 4) for c in see(s, cam, v)]
-    import json
-    json.dump(dict(muzzle=g(m), aim=g(m + d * 10), fire=g(p), ground=g(Vector((m.x, m.y, 0))), front=g(Vector((m.x, m.y, 0)) + Vector((math.cos(a), math.sin(a), 0)) * 6), el=e, up=up, px=round(abs(see(s, cam, m + Vector((0, 0, 1))).y - see(s, cam, m).y), 5)), open(f'{out}/{key}.json', 'w'))
+    s.cycles.samples = 4; s.cycles.use_denoising = False; stage.shoot(f'{out}/{key}-mask.png', w, h, True)
 
 
 #: заставки меню: ракурс относительно полёта ракеты, расстояние, объектив, наклон, место машины в кадре, соседи (ключ, x, y, курс)

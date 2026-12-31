@@ -156,8 +156,7 @@ input::placeholder, textarea::placeholder { color: var(--mut); }
 #dock .log { flex: 1; display: flex; min-width: 0; }
 #mini-w { flex: none; position: relative; overflow: hidden; } #mini { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 .ln { display: grid; grid-template-columns: 50px 1fr; gap: 0 9px; width: 100%; } .ln time { font-variant-numeric: var(--tn); }
-table.hist { width: 100%; border-collapse: collapse; } .hist th { position: sticky; top: 0; text-align: left; font-weight: 600; } .hist td { line-height: 1.25; } .hist tr[data-do] { cursor: pointer; }
-@media (max-width: 1700px) { table.hist :is(th, td):nth-child(5) { display: none; } }
+table.hist { width: 100%; border-collapse: collapse; } .hist th { position: sticky; top: 0; text-align: left; font-weight: 600; } .hist td { line-height: 1.25; } .hist tr[data-do] { cursor: pointer; } .hist td { vertical-align: top; } .hist small { display: block; }
 
 /* ── поверх карты ── */
 #tip { position: absolute; left: 0; top: 0; z-index: 12; pointer-events: none; max-width: 280px; padding: 8px 11px 9px; background: var(--p0); border-radius: var(--r); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
@@ -166,6 +165,7 @@ table.hist { width: 100%; border-collapse: collapse; } .hist th { position: stic
 #ctl .ib, .fab { background: var(--p1); color: var(--ink); } #ctl .ib:hover { background: var(--p3); } #ctl .ib.on { background: var(--ink); color: var(--on); }
 #ctl .stack { display: flex; flex-direction: column; gap: 1px; } #ctl .stack > * + * { margin: 0; }
 #layers { position: absolute; z-index: 13; right: calc(var(--rw) + 60px); top: calc(var(--top) + var(--ct, 0px)); width: 320px; max-height: calc(100% - var(--top) - var(--dh) - var(--ct, 0px)); background: var(--p1); border-radius: var(--r); overflow: auto; box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
+@media (min-width: 1400px) { #app:has(#layers:not([hidden])) #center { right: calc(var(--rw) + 384px); } }   /* сообщение не прячется под поиском и слоями */
 #layers .sw { min-height: 42px; padding: 5px var(--pad); }
 #center { position: absolute; z-index: 11; left: var(--lw); right: calc(var(--rw) + 60px); top: calc(var(--top) + var(--ct, 0px)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 12px; }
 #center > * { pointer-events: auto; max-width: 560px; }
@@ -188,7 +188,7 @@ table.hist { width: 100%; border-collapse: collapse; } .hist th { position: stic
 dialog { border: 0; background: var(--p1); color: var(--ink); border-radius: 4px; padding: 0; max-width: min(920px, calc(100% - 24px)); max-height: calc(100% - 32px); width: 100%; overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, .7); } dialog[open] { display: flex; flex-direction: column; } dialog::backdrop { background: rgba(9, 10, 6, .72); } #dlg:focus { outline: none; }
 dialog.sm { max-width: min(460px, calc(100% - 24px)); } dialog > .hd { padding: 18px 22px 14px; } dialog > .hd h2 { font-size: 26px; } dialog > .hd .x { right: 12px; top: 13px; } dialog .body { overflow: auto; overscroll-behavior: contain; padding: 8px 22px 22px; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--p3) transparent; } dialog .foot { padding: 14px 22px 16px; border-top: 1px solid var(--ln); display: flex; gap: 9px; flex-wrap: wrap; justify-content: flex-end; flex: none; } dialog .foot .l { margin-right: auto; } dialog .sw { padding-left: 0; padding-right: 0; }
 .cap { font: 600 16px/1.25 var(--ui); }
-table.cmp { width: 100%; border-collapse: collapse; font-size: 15px; } .cmp th, .cmp td { padding: 8px 10px; border-top: 1px solid var(--ln); text-align: right; } .cmp th:first-child, .cmp td:first-child { text-align: left; color: var(--dim); font-weight: 400; padding-left: 0; } .cmp thead th { border: 0; font-weight: 600; } .cmp .g td { font-weight: 600; color: var(--ink); padding-top: 18px; border: 0; } .cmp td { font-variant-numeric: var(--tn); font-weight: 600; }
+table.cmp { width: 100%; border-collapse: collapse; font-size: 15px; } .cmp th, .cmp td { padding: 8px 10px; border-top: 1px solid var(--ln); text-align: right; } .cmp th:first-child, .cmp td:first-child { text-align: left; color: var(--dim); font-weight: 400; padding-left: 0; } .cmp thead th { border: 0; font-weight: 600; } .cmp .g td { font-weight: 600; color: var(--ink); padding-top: 18px; border: 0; } .cmp td { font-variant-numeric: var(--tn); font-weight: 600; } .cmp td + td { white-space: nowrap; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: baseline; } kbd { font: 600 14px/1 var(--ui); border-radius: 3px; padding: 5px 8px; background: var(--p3); white-space: nowrap; }
 .save { display: grid; grid-template-columns: auto 1fr auto; gap: 0 14px; align-items: center; padding: 10px 0; min-height: 62px; border-top: 1px solid var(--ln); } .save > i { width: 36px; height: 24px; background: linear-gradient(#2c74cb 50%, #f7cf2d 0); } .save.s1 > i { background: linear-gradient(#f3f3f0 33.4%, #2f57b5 0 66.7%, #cf3428 0); } .save b { font-weight: 600; font-size: 16px; } .save small { display: block; font-size: 14px; color: var(--dim); line-height: 1.35; } .save .row { gap: 6px; }
 details > summary { cursor: pointer; min-height: 38px; display: list-item; font-weight: 600; padding: 8px 0; }
