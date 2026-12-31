@@ -135,6 +135,18 @@ test('кампании и сценарии: задачи заданы для к�
   }
 });
 
+test('срок операции: исход решают группы, вылетевшие до срока', () => {
+  for (const side of [0, 1]) for (const need of [1, 900]) {
+    const s = create(env, { mode: 'camp', side, idx: 0, seed: 5 }), S = new Sim(env, s), g = s.obj.find(g => g.k === 'kill'); Object.assign(s.sd[side].auto, { pvo: 1, air: 1, rep: 1, sup: 1 });
+    while (!s.raids.some(R => R.s !== side)) S.step();
+    s.scr = []; s.opt.early = 0; s.opt.hours = S.hour + .1; g.v = need; const due = s.opt.hours * HOUR;
+    run(S, HOUR / 4); assert.equal(s.over, null, 'операция закончилась, хотя волна ещё летит'); assert.equal(s.opt.tail, 1);
+    run(S, 4 * HOUR); assert.equal(s.over?.win, need === 1 ? side : 1 - side); assert.ok(s.over.t > due && s.over.t <= due + 3 * HOUR + 60);
+  }
+  // обе эти партии проигрывались без единого пропущенного беспилотника: волны не успевали долететь
+  for (const seed of [1743818907, 1973304908]) { const s = create(env, { mode: 'camp', side: 1, idx: 0, seed }), S = new Sim(env, s); Object.assign(s.sd[1].auto, { pvo: 1, air: 1, rep: 1, sup: 1 }); run(S, 13 * HOUR); assert.equal(s.over?.win, 1); }
+});
+
 test('уровни состояния и победа при падении потенциала', () => {
   assert.deepEqual([0, 10, 50, 90].map(level), [0, 1, 2, 3]);
   for (const lose of [0, 1]) {

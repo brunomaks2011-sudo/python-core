@@ -32,7 +32,7 @@ export function checkGoals(S) {
   if (s.over || s.opt.sb) return;
   const end = (win, why) => { s.over = { win, why, t: s.t, pot: P.map(p => Math.round(p)) }; S.fx.push({ k: 'over', vis: 3, win }); for (const q of [0, 1]) S.log(q, 'm', 3, win === q ? `Победа. ${why}` : win < 0 ? `Ничья. ${why}` : `Поражение. ${why}`); };
   for (const q of [0, 1]) if (P[q] < s.opt.lim) return end(1 - q, `Оперативный потенциал ${SIDES[q].gen} упал ниже ${s.opt.lim}%.`);
-  const me = s.me, late = s.opt.hours && S.hour >= s.opt.hours;
+  const me = s.me, due = (s.opt.hours || 0) * H, late = due && s.t >= due;
   if (s.obj.length) {
     let all = s.obj.some(g => g.main), instant = true;
     for (const g of s.obj) {
@@ -44,7 +44,13 @@ export function checkGoals(S) {
     if (all && instant && S.hour > 1) return end(me, 'Все главные задачи выполнены.');
     // последняя волна отражена: операцию можно закончить раньше срока
     if (all && s.opt.early && S.hour > s.opt.early && !s.raids.some(R => R.st !== 'end' && R.s !== me) && !s.air.some(a => a.s === 1 - me && !a.w)) return end(me, 'Все волны отражены, главные задачи выполнены.');
-    if (late) return all ? end(me, 'Все главные задачи выполнены.') : end(1 - me, 'Время вышло, главные задачи не выполнены.');
+    if (late) {
+      if (all) return end(me, 'Все главные задачи выполнены.');
+      // вылетевшие до срока группы ещё могут закрыть оставшиеся задачи: исход решают они, но не дольше трёх часов
+      const fly = q => s.raids.some(R => R.st !== 'end' && R.s === q && R.t0 < due), can = g => g.done || goalState(S, g, me).ok || (g.k === 'kill' ? fly(1 - me) : ['hits', 'crit', 'foe'].includes(g.k) && fly(me));
+      if (s.t < due + 3 * H && s.obj.every(g => !g.main || can(g))) { if (!s.opt.tail) { s.opt.tail = 1; S.log(me, 'm', 2, 'Срок операции вышел. Исход решат группы, которые уже в воздухе.'); } return; }
+      return end(1 - me, 'Время вышло, главные задачи не выполнены.');
+    }
   } else if (late) {
     const d = P[0] - P[1];
     if (Math.abs(d) < 1.5) return end(-1, `Время вышло, разрыв потенциалов слишком мал: ${P[0].toFixed(0)}% и ${P[1].toFixed(0)}%.`);

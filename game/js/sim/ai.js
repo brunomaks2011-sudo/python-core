@@ -170,7 +170,7 @@ function offence(S, side, D, M, K, skill, full) {
 export function launchStrike(S, side, o) {
   const s = S.s, D = s.sd[side], foe = 1 - side, st = D.st, rf = o.rf ?? 1, r = (a, b) => Math.round(S.rr(a, b) * rf);
   const th = THEMES[o.theme] || {}, skill = o.skill ?? .8;
-  const cand = [];
+  let cand = [];
   for (const q of s.sites) {
     if (q.s !== foe || (!q.kn && !o.scr) || (q.kn && q.kh < 4 && q.kt)) continue;
     const code = S.e.regions[q.reg - 1].code, F = S.e.frontKm[q.reg - 1];
@@ -183,6 +183,8 @@ export function launchStrike(S, side, o) {
     cand.push([v * S.rr(1.15 - skill * .5, 1.15 + (1.2 - skill)), q]);
   }
   if (!o.t && !o.reg) for (const u of s.units) if (u.s === foe && u.kn && s.t - u.kn < 5 * H) { const U = UNIT[u.k]; cand.push([{ L: 5, M: 3.4, S: 2, G: .8, R: 3, E: 2 }[U.role] * (th.units || .8) * S.rr(.5, 1.1), u]); }
+  // сценарная волна должна долететь до конца операции: дальние цели берутся, только если других нет
+  if (o.scr && s.opt.hours) { const m = o.mix || { uav: 1 }, k = m.uav || m.decoy ? 'uav' : m.jet ? 'jet' : 'cruise', B = S.bases(side, k), lim = (s.opt.hours - S.hour - .7) / 1.22 * AIR[k].v, near = cand.filter(c => B.some(b => dist(b.x, b.y, c[1].x, c[1].y) < lim)); if (near.length) cand = near; }
   cand.sort((a, b) => b[0] - a[0]);
   if (!cand.length) return 0;
   let G; // состав групп
