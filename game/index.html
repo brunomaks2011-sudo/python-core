@@ -5,16 +5,20 @@
 <title>Air Defense Command</title>
 <meta name="claude:search" content="Стратегическая игра в реальном времени о противовоздушной обороне. Игрок командует радарами, зенитными комплексами, авиацией и ударами за одну из двух равных сторон на подробной спутниковой карте от Карпат до Камчатки. Есть две кампании, игра против ИИ, песочница, редактор сценариев и режим для двух игроков. Air defence strategy game, tactical map, tower defense, wargame.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0c1412">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23122420'/%3E%3Cpath d='M7 20a12 12 0 0 1 18 0M11 23.500a7 7 0 0 1 10 0M16 25V7m0 0-4 5m4-5 4 5' fill='none' stroke='%237fe0d0' stroke-width='2.400' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#13150f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231c1f18'/%3E%3Cpath d='M7 20a12 12 0 0 1 18 0M11 23.500a7 7 0 0 1 10 0M16 25V7m0 0-4 5m4-5 4 5' fill='none' stroke='%23f2f1e7' stroke-width='2.400' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/menu.css">
+<link rel="stylesheet" href="css/ua.css">
+<link rel="stylesheet" href="css/ru.css">
 </head>
 <body>
 <div id="app">
   <div id="map"><canvas id="gl" aria-hidden="true"></canvas><canvas id="ov" role="img" aria-label="Тактическая карта. Стрелки двигают карту, плюс и минус меняют масштаб."></canvas><canvas id="fx" aria-hidden="true"></canvas></div>
+  <div id="bezel" aria-hidden="true" hidden></div>
   <div id="tip" hidden></div>
   <div id="ctl" hidden></div>
-  <button id="lbtn" class="ib fab" data-do="drawer" title="Силы и средства" aria-label="Силы и средства" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <button id="lbtn" class="ib fab" data-do="drawer" title="Силы и средства" aria-label="Силы и средства" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.600h18v2.800H3zM3 10.600h18v2.800H3zM3 16.600h12v2.800H3z"/></svg></button>
   <header id="top" class="pane" hidden></header>
   <aside id="left" class="pane" aria-label="Силы и средства" hidden><div class="res" id="res"></div><div class="tabs" role="tablist" id="ltabs"></div><div class="scroll" id="lbody"></div></aside>
   <aside id="right" class="pane" aria-label="Выбранный объект" hidden><div class="scroll" id="rbody"></div></aside>
@@ -25,7 +29,7 @@
   <nav id="nav" aria-label="Разделы" hidden></nav>
   <main id="menu" hidden></main>
   <div id="cover" hidden></div>
-  <div id="boot"><div class="load"><p class="logo">AIR DEFENSE COMMAND</p><div class="bar" style="margin-top:26px"><i style="width:3%"></i></div><p>Загрузка карты</p></div></div>
+  <div id="boot"><div class="art" aria-hidden="true"><i></i><i></i></div><div class="load"><h1 class="logo"><span>AIR</span> <span>DEFENSE</span> <span>COMMAND</span></h1><div class="bar"><i style="width:3%"></i></div><p>Загрузка карты</p></div></div>
 </div>
 <dialog id="dlg" aria-label="Окно" tabindex="-1"></dialog>
 <script type="module" src="js/main.js"></script>

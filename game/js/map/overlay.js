@@ -1,29 +1,36 @@
 // Слой обстановки поверх карты: объекты, подразделения, контакты, ракеты, взрывы.
 import { path2d, SHAPE } from '../ui/icons.js';
+import { artKey, unitCell, topCell, CW, CH, COLS, TW, TCOLS } from '../ui/art.js';
 import { SITE, UNIT, WING, AIR, ROLE } from '../sim/catalog.js';
 import { RADAR_SITE, level } from '../sim/sim.js';
-import { kmPerUnit } from './data.js';
+import { kmPerUnit, W } from './data.js';
 import { FONT } from './labels.js';
 
 const TAU = Math.PI * 2, HOUR = 720;
 const ORDER = { hq: 9, airfield: 8, missile: 7, power: 6, factory: 6, radar: 5, uav: 5, depot: 4, hub: 4 };
 export const PAL = {
-  0: { line: '#8fd0ff', main: '#3b9bff', deep: '#0c2142', seg: '#2f97ff', rgb: '86,176,255' },
-  1: { line: '#ffa596', main: '#ff5a48', deep: '#3b110d', seg: '#ff5440', rgb: '255,104,84' },
+  0: { line: '#9fd6ff', main: '#3b9bff', deep: '#0b1b36', edge: '#5f87b4', seg: '#2f97ff', rgb: '86,176,255' },
+  1: { line: '#ffb0a2', main: '#ff5a48', deep: '#33100c', edge: '#b0604f', seg: '#ff5038', rgb: '255,104,84' },
 };
 const TAGN = { uav: 'БПЛА', decoy: 'имитатор', jet: 'реакт.', cruise: 'КР', ball: 'БР', recon: 'разведка' };
-const AMBER = '#ffc861', GREY = '#8b958c', UNK = '#ffe08a';
+const AMBER = '#ffc861', GREY = '#9aa196', UNK = '#ffe08a', MINT = '#c4ecda', HALO = 'rgba(9,14,9,.62)';
+/** С какого масштаба вместо знаков видна сама техника и ширина её снимка. */
+const BODY = 8.25, bodyW = z => z < BODY ? 0 : z < 9 ? 68 : z < 9.8 ? 88 : z < 10.5 ? 108 : 128, topW = z => z < 7.4 ? 0 : z < 8.4 ? 34 : z < 9.4 ? 46 : z < 10.2 ? 60 : 76;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class Overlay {
   constructor(cam) {
     this.cam = cam; this.S = null; this.me = 0; this.reveal = false; this.dpr = 1;
     this.spr = new Map(); this.tw = new Map(); this.obst = []; this.items = []; this.lay = {}; this.fx = []; this.sel = null; this.hover = null;
-    this.ghost = null; this.preview = null; this.show = { sites: true, units: true, foe: true, trails: true, trains: true, labels: true, routes: true };
+    this.ghost = null; this.preview = null; this.sheet = null; this.tops = null; this.sun = null; this.show = { sites: true, units: true, foe: true, trails: true, trains: true, labels: true, routes: true };
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   setGame(S, me) { this.S = S; this.me = me; this.lay = {}; this.fx = []; this.sel = this.hover = this.ghost = this.preview = null; }
   reset(dpr) { this.dpr = dpr; this.spr.clear(); this.lay = {}; }
+  /** Листы с видами техники; до их загрузки карта показывает условные знаки. */
+  load(base) { for (const [k, f] of [['sheet', 'units'], ['tops', 'top']]) { const i = new Image(); i.onload = () => { this[k] = i; this.lay = {}; }; i.src = `${base}art/${f}.webp`; } }
+  /** 0 — день, 1 — ночь в точке карты. */
+  dark(x, y) { const q = this.sun; if (!q) return 0; const m = Math.PI * (1 - 2 * y / W), s = Math.tanh(m), c = 1 / Math.cosh(m), e = s * Math.sin(q.dec) + c * Math.cos(q.dec) * Math.cos((x - q.x) / W * TAU); return 1 - smooth(-.12, .10, e); }
 
   sprite(key, w, h, f) {
     let c = this.spr.get(key);
@@ -41,40 +48,45 @@ export class Overlay {
   }
 
   // ── знаки ──
-  siteSprite(q, sz, foe) {
-    const hp = foe ? q.kh : q.hp, L = level(hp), P = PAL[q.s], off = !foe && (!q.on || (q.cool > this.S.s.t && q.t !== 'hq'));
-    return this.sprite(`s${q.t}${q.s}${foe ? 1 : 0}${L}${sz}${off ? 1 : 0}`, sz + 8, sz + 8, (g, w) => {
-      const m = w / 2, h = sz / 2, col = L === 0 ? GREY : P.line, edge = L === 0 ? '#5c655e' : L === 1 ? '#ff4030' : L === 2 ? AMBER : P.main;
-      g.beginPath();
-      if (foe) { const d = h * 1.28; g.moveTo(m, m - d); g.lineTo(m + d, m); g.lineTo(m, m + d); g.lineTo(m - d, m); g.closePath(); } else g.roundRect(m - h, m - h, sz, sz, sz * .2);
-      g.fillStyle = L === 0 ? 'rgba(16,18,17,.72)' : foe ? `${P.deep}d8` : 'rgba(8,20,22,.74)'; g.fill();
-      g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 2.6; g.stroke();
-      g.strokeStyle = edge; g.lineWidth = L < 3 && L ? 1.5 : 1.1; g.globalAlpha = L === 3 ? .8 : 1; g.stroke(); g.globalAlpha = off ? .5 : 1;
-      const k = sz * (foe ? .70 : .80) / 24; g.save(); g.translate(m - 12 * k, m - 12 * k); g.scale(k, k);
-      g.strokeStyle = col; g.lineWidth = Math.max(1.5, 1.15 / k); g.lineJoin = g.lineCap = 'round'; g.stroke(path2d(SITE[q.t].icon)); g.restore();
-      if (L === 0) { g.strokeStyle = '#e25a4a'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(m - h * .7, m - h * .7); g.lineTo(m + h * .7, m + h * .7); g.moveTo(m + h * .7, m - h * .7); g.lineTo(m - h * .7, m + h * .7); g.stroke(); }
+  /** Тонкий условный знак без плашки: контур с мягкой тёмной подложкой. Чужой — в ромбе. */
+  mark(icon, sz, col, foe, off, dead) {
+    return this.sprite(`m${icon}${col}${sz}${foe ? 1 : 0}${off ? 1 : 0}${dead ? 1 : 0}`, sz * (foe ? 1.5 : 1) + 8, sz * (foe ? 1.5 : 1) + 8, (g, w) => {
+      const m = w / 2, k = sz * (foe ? .82 : 1) / 24; g.lineJoin = g.lineCap = 'round';
+      if (foe) { const d = sz * .74; g.beginPath(); g.moveTo(m, m - d); g.lineTo(m + d, m); g.lineTo(m, m + d); g.lineTo(m - d, m); g.closePath(); g.fillStyle = 'rgba(12,16,12,.34)'; g.fill(); g.strokeStyle = HALO; g.lineWidth = 3; g.stroke(); g.strokeStyle = col; g.lineWidth = 1.15; g.stroke(); }
+      const p = path2d(icon); g.save(); g.translate(m - 12 * k, m - 12 * k); g.scale(k, k);
+      g.strokeStyle = HALO; g.lineWidth = 3.9 / k; g.stroke(p); g.globalAlpha = off ? .5 : 1; g.strokeStyle = col; g.lineWidth = Math.max(1.3, sz * .062) / k; g.stroke(p); g.restore();
+      if (dead) { const h = sz * .46; for (const [c, l] of [[HALO, 4.4], ['#f0604c', 2]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.moveTo(m - h, m - h); g.lineTo(m + h, m + h); g.moveTo(m + h, m - h); g.lineTo(m - h, m + h); g.stroke(); } }
     });
   }
-  /** Плашка подразделения: 3–5 сегментов, как на штабных картах. */
+  /** Снимок техники или объекта: day/night/dead — днём, ночью и после разрушения. */
+  body(key, w, mode) {
+    const i = unitCell(key), h = Math.round(w * CH / CW);
+    return this.sprite(`b${key}${w}${mode}`, w, h, g => {
+      g.imageSmoothingQuality = 'high'; g.drawImage(this.sheet, (i % COLS) * CW, Math.floor(i / COLS) * CH, CW, CH, 0, 0, w, h);
+      if (mode) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = mode === 'dead' ? 'rgba(18,15,12,.70)' : 'rgba(12,22,42,.44)'; g.fillRect(0, 0, w, h); }
+    });
+  }
+  /** Аппарат сверху с тонкой каймой цвета стороны. */
+  plan(key, w, col) {
+    const i = topCell(key), e = 1.5, s = w + 6;
+    return this.sprite(`t${key}${w}${col}`, s, s, g => {
+      const cell = q => q.drawImage(this.tops, (i % TCOLS) * TW, Math.floor(i / TCOLS) * TW, TW, TW, 3, 3, w, w), r = this.dpr;
+      const mk = document.createElement('canvas'); mk.width = mk.height = Math.ceil(s * r); const q = mk.getContext('2d'); q.scale(r, r); q.imageSmoothingQuality = 'high'; cell(q); q.globalCompositeOperation = 'source-in'; q.fillStyle = col; q.fillRect(0, 0, s, s);
+      for (let a = 0; a < 8; a++) g.drawImage(mk, Math.cos(a * TAU / 8) * e, Math.sin(a * TAU / 8) * e, s, s);
+      g.imageSmoothingQuality = 'high'; cell(g);
+    });
+  }
+  /** Полоса силы над подразделением: тёмная коробка с яркими делениями. */
   plate(u, big, foe) {
     const U = UNIT[u.k], n = U.role === 'L' ? 5 : U.role === 'M' ? 4 : 3, P = PAL[u.s];
     const fill = U.ready ? Math.max(u.rd > 0 ? 1 : 0, Math.round(n * u.rd / U.ready * (.4 + .6 * u.hp / 100))) : Math.max(1, Math.round(n * u.hp / 100));
     const st = foe ? 'x' : u.st === 'ok' ? (u.md === 2 || !u.on ? 'h' : 'o') : u.st === 'rel' ? 'r' : 'm', lit = foe ? n : fill, bl = u.hp < 50 && !foe ? 1 : 0;
-    const w = big ? 8 + n * 6 : 5 + n * 3.4, h = big ? 11 : 6.5;
-    return this.sprite(`p${n}${lit}${u.s}${st}${big ? 1 : 0}${bl}`, w + 4, h + 4, g => {
-      g.translate(2, 2);
-      g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(-1, 0, w + 2, h + 1.4);
-      g.fillStyle = P.deep; g.fillRect(0, 0, w, h);
-      g.strokeStyle = bl ? AMBER : P.line; g.lineWidth = 1; g.globalAlpha = .95; g.strokeRect(.5, .5, w - 1, h - 1); g.globalAlpha = 1;
-      const sw = big ? 4.4 : 2.2, gp = (w - n * sw) / (n + 1);
-      for (let i = 0; i < n; i++) { g.fillStyle = i < lit ? (st === 'r' ? AMBER : st === 'h' || st === 'm' ? '#8fa3ad' : P.seg) : 'rgba(255,255,255,.12)'; g.fillRect(gp + i * (sw + gp), big ? 3 : 2, sw, h - (big ? 6 : 4)); if (i < lit && st === 'o' && big) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(gp + i * (sw + gp), 3, sw, 1.2); } }
-    });
-  }
-  unitIcon(u, sz) {
-    const P = PAL[u.s], dim = u.st === 'move' || u.st === 'dep' || !u.on;
-    return this.sprite(`u${UNIT[u.k].role}${u.s}${sz}${dim ? 1 : 0}`, sz + 6, sz + 6, (g, w) => {
-      const k = sz / 24, p = path2d(ROLE[UNIT[u.k].role].icon); g.translate((w - sz) / 2, (w - sz) / 2); g.scale(k, k); g.lineJoin = g.lineCap = 'round';
-      g.strokeStyle = 'rgba(6,14,14,.72)'; g.lineWidth = 4.6; g.stroke(p); g.globalAlpha = dim ? .55 : 1; g.strokeStyle = P.line; g.lineWidth = 1.7; g.stroke(p);
+    const w = big ? 36 : 20, h = big ? 10 : 6.5;
+    return this.sprite(`p${n}${lit}${u.s}${st}${big ? 1 : 0}${bl}`, w + 6, h + 6, g => {
+      g.translate(3, 3); g.fillStyle = 'rgba(0,0,0,.34)'; g.fillRect(-1.5, -1, w + 3, h + 3);
+      g.fillStyle = P.deep; g.fillRect(0, 0, w, h); g.strokeStyle = bl ? AMBER : P.edge; g.lineWidth = 1; g.strokeRect(.5, .5, w - 1, h - 1);
+      const m = big ? 3 : 1.7, gp = big ? 1.8 : 1, sw = (w - 2 * m - gp * (n - 1)) / n, y = big ? 3 : 2, sh = h - 2 * y;
+      for (let i = 0; i < n; i++) { const on = i < lit; g.fillStyle = on ? (st === 'r' ? AMBER : st === 'h' || st === 'm' ? '#93a3ab' : P.seg) : 'rgba(255,255,255,.10)'; g.fillRect(m + i * (sw + gp), y, sw, sh); if (on && big) { g.fillStyle = 'rgba(255,255,255,.30)'; g.fillRect(m + i * (sw + gp), y, sw, 1.2); } }
     });
   }
   airSprite(kind, col, sz) {
@@ -101,7 +113,7 @@ export class Overlay {
       return true;
     };
     const take = (x0, y0, x1, y1) => { const r = [x0, y0, x1, y1]; for (let i = Math.floor(x0 / G); i <= Math.floor(x1 / G); i++) for (let j = Math.floor(y0 / G); j <= Math.floor(y1 / G); j++) { const k = i * 65536 + j, l = bins.get(k); if (l) l.push(r); else bins.set(k, [r]); } };
-    const sz = z < 5 ? 15 : z < 6.3 ? 18 : z < 7.8 ? 22 : 26, rich = z >= 7, tries = z < 6.2 ? 1 : 9;
+    const sz = z < 5 ? 16 : z < 6.3 ? 19 : z < 7.8 ? 22 : 25, rich = z >= 6.8, tries = z < 6.2 ? 1 : 9, bw = this.sheet ? bodyW(z) : 0;
     const all = [];
     if (this.show.sites) for (const q of S.s.sites) if (this.seen(q) && (q.s === this.me || this.show.foe)) all.push({ t: 'site', o: q, x: q.x, y: q.y, p: ORDER[q.t] + (this.sel?.id === q.id ? 100 : 0) + (q.s === this.me ? .5 : 0) });
     if (this.show.units) for (const u of S.s.units) {
@@ -114,7 +126,8 @@ export class Overlay {
     for (const q of all) {
       const X = q.x * s, Y = q.y * s;
       let w = sz, h = sz, my = 0;
-      if (q.t === 'unit') { const n = { L: 5, M: 4 }[UNIT[q.o.k].role] || 3; w = rich ? 8 + n * 6 : z < 5 ? 0 : 5 + n * 3.4; h = rich ? 32 : 7; my = rich ? -4 : 0; }
+      if (bw) { q.key = q.t === 'cov' ? 'covert' : artKey(q.o.k || q.o.t, q.o.s, q.t === 'site'); w = bw * .82; h = bw * .66 + (q.t === 'unit' ? 13 : 0) + 12; my = q.t === 'unit' ? 1 : 5; }
+      else if (q.t === 'unit') { w = rich ? 37 : z < 5 ? 0 : 20; h = rich ? 44 : 7; my = rich ? -4 : 0; }
       if (z < 4.35 && q.t === 'site' && !['hq', 'airfield', 'missile'].includes(q.o.t) && q.p < 50) w = 0;
       if (q.t === 'unit' && z < 5 && q.p < 50) w = 0;
       q.m = 'dot'; q.dx = q.dy = 0;
@@ -124,7 +137,7 @@ export class Overlay {
         if (!test(x0, y0, x0 + w + 2 * g, y0 + h + 2 * g)) continue;
         take(x0, y0, x0 + w + 2 * g, y0 + h + 2 * g); q.m = 'full'; q.dx = dx; q.dy = dy; break;
       }
-      q.w = w || 6; q.h = h; q.my = my; q.sz = sz; q.rich = rich;
+      q.w = w || 6; q.h = h; q.my = my; q.sz = sz; q.rich = rich; q.bw = bw;
       out.push(q);
     }
     this.items = out.reverse();
@@ -145,7 +158,6 @@ export class Overlay {
     if (!S) return false;
     this.now = now; this.a = a;
     this.layout(now);
-    if (this.z > 9.2) this.schematics(g);
     if (this.wx) this.storms(g);
     if (this.show.routes) this.routes(g);
     this.selection(g);
@@ -170,7 +182,7 @@ export class Overlay {
   out(x, y, m = 40) { return x < -m || y < -m || x > this.cam.w + m || y > this.cam.h + m; }
 
   symbols(g) {
-    const c = this.cam, t = this.S.s.t, z = this.z;
+    const c = this.cam, t = this.S.s.t, z = this.z; this.names = [];
     for (const q of this.items) {
       let wx = q.x, wy = q.y;
       const o = q.o, foe = o.s !== this.me && !this.reveal;
@@ -179,44 +191,62 @@ export class Overlay {
       if (this.out(X, Y, 60)) continue;
       const x = X + q.dx, y = Y + q.dy, P = PAL[o.s];
       if (q.m === 'dot') {
-        const r = z < 4.35 ? 1.9 : 2.7, L = q.t === 'site' ? level(foe ? o.kh : o.hp) : 3;
-        g.fillStyle = 'rgba(4,10,10,.7)'; g.fillRect(X - r - 1, Y - r - 1, 2 * r + 2, 2 * r + 2);
-        g.fillStyle = L === 0 ? '#6c746d' : L === 1 ? '#ff4030' : L === 2 ? AMBER : q.t === 'unit' ? P.line : P.main; g.fillRect(X - r, Y - r, 2 * r, 2 * r);
+        const r = z < 4.35 ? 1.8 : 2.5, L = q.t === 'site' ? level(foe ? o.kh : o.hp) : 3;
+        g.beginPath(); g.arc(X, Y, r + 1.1, 0, TAU); g.fillStyle = 'rgba(4,10,8,.66)'; g.fill(); g.beginPath(); g.arc(X, Y, r, 0, TAU);
+        g.fillStyle = L === 0 ? '#7a8178' : foe ? P.main : L === 1 ? '#ff4030' : L === 2 ? AMBER : MINT; g.fill();
         continue;
       }
-      if (Math.abs(q.dx) + Math.abs(q.dy) > 2) { g.strokeStyle = `rgba(${P.rgb},.5)`; g.lineWidth = 1; g.beginPath(); g.moveTo(X, Y); g.lineTo(x, y); g.stroke(); g.fillStyle = P.line; g.fillRect(X - 1.5, Y - 1.5, 3, 3); }
+      const col = foe ? P.line : this.reveal ? P.line : MINT;
+      if (Math.abs(q.dx) + Math.abs(q.dy) > 2) { g.strokeStyle = HALO; g.lineWidth = 2.6; g.beginPath(); g.moveTo(X, Y); g.lineTo(x, y); g.stroke(); g.globalAlpha = .75; g.strokeStyle = col; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1; g.fillStyle = col; g.beginPath(); g.arc(X, Y, 1.9, 0, TAU); g.fill(); }
+      const hp = foe && o.kh !== undefined ? o.kh : o.hp, L = q.t === 'site' ? level(hp) : 3, off = !foe && q.t === 'site' && (!o.on || (o.cool > t && o.t !== 'hq'));
+      if (q.t === 'unit' && foe) g.globalAlpha = Math.max(.4, 1 - (t - o.kn) / (44 * HOUR));
+      if (q.bw) { this.stand(g, q, x, y, col, foe, L, off, wx, wy); g.globalAlpha = 1; continue; }
       if (q.t === 'site') {
-        this.put(g, this.siteSprite(o, q.sz, foe), x, y);
-        const hp = foe ? o.kh : o.hp;
-        if (hp < 99 && hp > 0 && z > 5) { const w = q.sz; g.fillStyle = 'rgba(4,8,8,.75)'; g.fillRect(x - w / 2, y + q.sz / 2 + 2, w, 3.4); g.fillStyle = hp < 35 ? '#ff4a38' : hp < 70 ? AMBER : '#7ee0a0'; g.fillRect(x - w / 2 + .6, y + q.sz / 2 + 2.6, (w - 1.2) * hp / 100, 2.2); }
-        if (!foe && o.cr && z > 6) { g.fillStyle = '#7ee0a0'; g.beginPath(); g.arc(x + q.sz / 2 - 1, y - q.sz / 2 + 1, 2.6, 0, TAU); g.fill(); }
-        if (!foe && o.t === 'radar' && o.on && level(o.hp) && z > 5.2) this.sweep(g, x, y, q.sz * .95, o.id, P);
-      } else if (q.t === 'cov') {
-        const rdy = o.rdy <= t; this.put(g, this.covSprite(o, q.sz, rdy), x, y);
-      } else {
-        g.globalAlpha = foe ? Math.max(.35, 1 - (t - o.kn) / (44 * HOUR)) : 1;
-        if (q.rich) {
-          g.fillStyle = `rgba(${P.rgb},.10)`; g.strokeStyle = `rgba(${P.rgb},.42)`; g.lineWidth = 1; g.beginPath(); g.arc(x, y + 4, 13.5, 0, TAU); g.fill(); g.stroke();
-          this.put(g, this.unitIcon(o, 19), x, y + 4); this.put(g, this.plate(o, true, foe), x, y - 14);
-          if (!foe && (o.st === 'rel' || o.st === 'dep' || o.st === 'move')) this.progress(g, x, y + 4, o);
-        } else this.put(g, this.plate(o, false, foe), x, y);
-        g.globalAlpha = 1;
-      }
+        this.put(g, this.mark(SITE[o.t].icon, q.sz, L ? col : GREY, foe, off, !L), x, y);
+        if (hp < 99 && L && z > 5) this.health(g, x, y + q.sz * (foe ? .78 : .56) + 1, Math.max(18, q.sz), hp);
+        if (!foe && o.cr && z > 6) this.wrench(g, x + q.sz * .58, y - q.sz * .5);
+        if (!foe && o.t === 'radar' && o.on && L && z > 5.2) this.sweep(g, x, y, q.sz * .92, o.id, col);
+      } else if (q.t === 'cov') { const rdy = o.rdy <= t; g.setLineDash(rdy ? [] : [3, 3]); g.strokeStyle = '#d3a8ff'; g.lineWidth = 1.3; g.beginPath(); g.arc(x, y, q.sz * .72, 0, TAU); g.stroke(); g.setLineDash([]); this.put(g, this.mark('covert', q.sz * .9, '#e4cbff', false, !rdy), x, y); }
+      else if (q.rich) {
+        const r = 17; g.fillStyle = foe ? `rgba(${P.rgb},.10)` : 'rgba(206,240,224,.09)'; g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); if (foe) { g.moveTo(x, y + 4 - r * 1.16); g.lineTo(x + r * 1.16, y + 4); g.lineTo(x, y + 4 + r * 1.16); g.lineTo(x - r * 1.16, y + 4); g.closePath(); } else g.arc(x, y + 4, r, 0, TAU);
+        g.fill(); const al = g.globalAlpha; g.globalAlpha = al * .5; g.stroke(); g.globalAlpha = al;
+        this.put(g, this.mark(ROLE[UNIT[o.k].role].icon, 20, col, false, o.st === 'move' || o.st === 'dep' || !o.on), x, y + 5); this.put(g, this.plate(o, true, foe), x, y - 14);
+        if (!foe && (o.st === 'rel' || o.st === 'dep' || o.st === 'move')) this.progress(g, x, y + 4, o, r);
+      } else this.put(g, this.plate(o, false, foe), x, y);
+      g.globalAlpha = 1;
+    }
+    if (this.names.length) this.nameTags(g);
+  }
+  /** Имена под техникой: по важности, снизу, сверху или сбоку — где свободно; чему места нет, то без подписи. */
+  nameTags(g) {
+    const put = [], hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]; this.names.sort((a, b) => b.p - a.p);
+    for (const q of this.names) {
+      const w = this.textW(g, q.t, 12.5), b = q.b, m = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2;
+      const v = [[m - w / 2, b[3] + 1], [b[2] + 3, y - 7], [b[0] - 3 - w, y - 7], [m - w / 2, b[1] - 15]].map(([x, y]) => [x, y, x + w, y + 14]).find(r => !put.some(k => hit(r, k)) && !this.names.some(k => k !== q && hit(r, k.b)));
+      if (v) { put.push(v); this.tag(g, v[0], v[1] + 7, q.t, q.c, 12.5); }
     }
   }
-  covSprite(o, sz, rdy) {
-    const P = PAL[o.s];
-    return this.sprite(`c${o.s}${sz}${rdy ? 1 : 0}`, sz + 8, sz + 8, (g, w) => { const m = w / 2; g.beginPath(); g.arc(m, m, sz / 2 + 1, 0, TAU); g.fillStyle = 'rgba(20,16,30,.82)'; g.fill(); g.setLineDash(rdy ? [] : [3, 3]); g.strokeStyle = rdy ? '#d7a6ff' : '#9b86b5'; g.lineWidth = 1.4; g.stroke(); const k = sz * .7 / 24; g.translate(m - 12 * k, m - 12 * k); g.scale(k, k); g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = P.line; g.stroke(path2d('covert')); });
+  /** Крупный масштаб: сама техника, под ней кольцо цвета стороны, сверху полоса силы, снизу имя. */
+  stand(g, q, x, y, col, foe, L, off, wx, wy) {
+    const o = q.o, w = q.bw, h = w * CH / CW, u = q.t === 'unit', P = PAL[o.s], n = this.dark(wx, wy), al = g.globalAlpha, by = y + (u ? 6 : 3), mv = u && !foe && o.st === 'move';
+    if (u || foe) {
+      g.beginPath(); if (u) { g.save(); g.translate(x, by + h * .15); g.scale(1, .5); g.arc(0, 0, w * .43, 0, TAU); g.restore(); } else { g.moveTo(x, by - h * .46); g.lineTo(x + w * .53, by + h * .02); g.lineTo(x, by + h * .5); g.lineTo(x - w * .53, by + h * .02); g.closePath(); }
+      g.fillStyle = foe ? `rgba(${P.rgb},.13)` : 'rgba(206,240,224,.10)'; g.fill(); g.strokeStyle = HALO; g.lineWidth = 3; g.stroke(); g.strokeStyle = P.main; g.lineWidth = 1.4; g.setLineDash(!foe && !o.on ? [4, 4] : []); g.stroke(); g.setLineDash([]);
+    }
+    if (L && n < 1) this.put(g, this.body(q.key, w, ''), x, by); if (!L) this.put(g, this.body(q.key, w, 'dead'), x, by); else if (n > 0) { g.globalAlpha = al * n; this.put(g, this.body(q.key, w, 'night'), x, by); g.globalAlpha = al; }
+    if (u) { this.put(g, this.plate(o, true, foe), x, by - h * .5 - 3); if (!foe && (o.st === 'rel' || o.st === 'dep' || mv)) this.progress(g, x + 28, by - h * .5 - 3, o, 6); }
+    else { const hp = foe && o.kh !== undefined ? o.kh : o.hp; if (hp < 99 && L && q.t === 'site') this.health(g, x, by - h * .46, 34, hp); if (!foe && o.cr) this.wrench(g, x + w * .4, by - h * .4); }
+    const nm = u ? (foe ? UNIT[o.k].n : o.nm) : q.t === 'cov' ? `«${o.nm}»` : `${SITE[o.t].s} «${o.nm}»`; this.names.push({ t: nm, c: foe ? P.line : '#eef2e2', p: q.p, b: [x - w * .36, by - h * (u ? .58 : .36), x + w * .36, by + h * (u ? .44 : .40)] });
   }
-  progress(g, x, y, u) {
+  health(g, x, y, w, hp) { const n = 6, k = Math.max(1, Math.round(n * hp / 100)), c = hp < 35 ? '#ff4a38' : hp < 70 ? AMBER : '#8fe0a4'; g.fillStyle = 'rgba(8,12,9,.82)'; g.fillRect(x - w / 2 - 1, y, w + 2, 5); g.fillStyle = c; const s = (w - n + 1) / n; for (let i = 0; i < k; i++) g.fillRect(x - w / 2 + i * (s + 1), y + 1, s, 3); }
+  wrench(g, x, y) { this.put(g, this.sprite('wr', 18, 18, g => { g.beginPath(); g.arc(9, 9, 7.5, 0, TAU); g.fillStyle = '#1b2417'; g.fill(); g.strokeStyle = '#8fe0a4'; g.lineWidth = 1.2; g.stroke(); g.translate(4, 4); g.scale(10 / 24, 10 / 24); g.fillStyle = '#a9ecb9'; g.fill(path2d('wrench')); }), x, y); }
+  progress(g, x, y, u, r = 17) {
     const s = this.S.s, U = UNIT[u.k]; let p;
     if (u.st === 'move') { const q = this.S.pathOf(u); p = q.len ? u.mv.d / q.len : 1; } else { const T = (u.st === 'rel' ? U.rel : U.dep) * 12; p = 1 - Math.min(1, Math.max(0, (u.u - s.t) / T)); }
-    g.strokeStyle = u.st === 'rel' ? AMBER : '#c5d2d8'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 13.5, -Math.PI / 2, -Math.PI / 2 + TAU * p); g.stroke();
+    g.lineWidth = 4; g.strokeStyle = HALO; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.strokeStyle = u.st === 'rel' ? AMBER : '#e8efe6'; g.lineWidth = 2.2; g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * p); g.stroke();
   }
-  sweep(g, x, y, r, id, P) {
-    const an = this.reduce ? 0 : this.now / 1500 + id;
-    g.strokeStyle = `rgba(${P.rgb},.7)`; g.lineWidth = 1.3; g.beginPath(); g.arc(x, y, r, an, an + 1.1); g.stroke();
-    g.strokeStyle = `rgba(${P.rgb},.25)`; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+  sweep(g, x, y, r, id, col) {
+    const an = this.reduce ? 0 : this.now / 1500 + id, al = g.globalAlpha; g.strokeStyle = col; g.lineWidth = 1; g.globalAlpha = al * .28; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.globalAlpha = al * .9; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, an, an + .9); g.stroke(); g.globalAlpha = al;
   }
 
   trains(g) {
@@ -224,29 +254,31 @@ export class Overlay {
     for (const T of this.S.s.trains) {
       if (T.s !== this.me && !this.reveal) continue;
       const [x0, y0] = this.lerp(T), x = c.sx(x0), y = c.sy(y0); if (this.out(x, y)) continue;
-      const P = PAL[T.s], k = z < 5.5 ? .62 : z < 7.5 ? .85 : 1.15;
+      const k = z < 5.5 ? .6 : z < 7.5 ? .8 : z < 9 ? 1.05 : 1.4, n = 4;
       g.save(); g.translate(x, y); g.rotate(T.h - Math.PI / 2); g.scale(k, k);
-      g.fillStyle = 'rgba(5,10,10,.8)'; g.fillRect(-17, -3.8, 31, 7.6);
-      g.fillStyle = T.stop > this.S.s.t ? AMBER : P.main; g.beginPath(); g.roundRect(5, -2.6, 8, 5.2, [0, 2.6, 2.6, 0]); g.fill();
-      g.fillStyle = T.c === 'ammo' ? '#d9c27a' : '#a9c7a0'; for (let i = 0; i < 3; i++) g.fillRect(-16 + i * 7, -2.2, 5.6, 4.4);
+      g.fillStyle = HALO; g.beginPath(); g.roundRect(-20.5, -3.6, 35, 7.2, 2); g.fill();
+      g.fillStyle = T.stop > this.S.s.t ? AMBER : T.s === this.me ? MINT : PAL[T.s].line; g.beginPath(); g.roundRect(5, -2.2, 8, 4.4, [.6, 2.2, 2.2, .6]); g.fill(); g.fillStyle = 'rgba(12,18,12,.8)'; g.fillRect(9.4, -1.4, 1.3, 2.8);
+      for (let i = 0; i < n; i++) { g.fillStyle = T.c === 'ammo' ? '#a89a62' : i % 2 ? '#8b9378' : '#a3a78d'; g.fillRect(-19 + i * 6, -1.9, 5, 3.8); g.fillStyle = 'rgba(12,18,12,.35)'; g.fillRect(-19 + i * 6, -.25, 5, .5); }
       g.restore();
     }
   }
 
   // ── контакты и своя авиация ──
+  /** Опознанный самолёт показываем его типом, остальное — видом средства. */
+  topOf(t, side) { const a = this.S.air.get(t.a); return a?.wk || ({ strike: ['su24', 'su34'], fighter: ['mig29', 'su35'], awacs: ['saab', 'a50'] }[t.k] || [])[side] || t.k; }
   airKind(k, cl) { return !cl ? 'a_unk' : cl === 1 ? { uav: 'a_uav', cruise: 'a_cruise', ball: 'a_ball', air: 'a_fighter' }[AIR[k]?.cat] || 'a_unk' : (AIR[k] || AIR.uav).icon; }
   flying(g) {
     const S = this.S, c = this.cam, z = this.z, sz = z < 4.4 ? 9 : z < 6 ? 13 : z < 8 ? 17 : 22, foeS = 1 - this.me;
-    const lab = this.show.labels && z > 5.6 && [], sel = this.sel; this.hits = [];
+    const lab = this.show.labels && z > 5.6 && [], sel = this.sel, tw = this.tops ? topW(z) : 0; this.hits = [];
     // свои аппараты (в наблюдении — обе стороны)
     for (const a of S.s.air) {
       if (a.s !== this.me && !this.reveal) continue;
       const [wx, wy] = this.lerp(a), x = c.sx(wx), y = c.sy(wy); if (this.out(x, y)) continue;
       const P = PAL[a.s] || PAL[0], w = a.w ? sz * 1.12 : sz * .82, col = a.s < 0 ? '#c9d2c9' : a.w ? P.line : a.s === this.me ? P.main : P.main;
       if (this.show.trails && z > 4.2 && a.w) this.wake(g, x, y, a.h, w, P);
-      this.turn(g, this.airSprite((AIR[a.k] || AIR.stray).icon, col, Math.round(w)), x, y, a.h);
+      const tk = tw && artKey(a.w ? a.wk : a.k, a.s); if (tk && topCell(tk) >= 0) this.turn(g, this.plan(tk, Math.round(tw * (a.w ? 1.15 : 1)), P.main), x, y, a.h); else this.turn(g, this.airSprite((AIR[a.k] || AIR.stray).icon, col, Math.round(w)), x, y, a.h);
       this.hits.push([x, y, 'air', a.id, a.w ? 2 : 0]);
-      if (lab && a.w && z > 6) lab.push({ id: a.id, x, y, r: w * .62, p: sel?.t === 'air' && sel.id === a.id ? 9 : 1.6, g: 0, l: [[`${WING[a.wk].n}${a.n > 1 ? ' ×' + a.n : ''}`, P.line, 12]] });
+      if (lab && a.w && z > 6) lab.push({ id: a.id, x, y, r: Math.max(w, tw) * .62, p: sel?.t === 'air' && sel.id === a.id ? 9 : 1.6, g: 0, l: [[`${WING[a.wk].n}${a.n > 1 ? ' ×' + a.n : ''}`, P.line, 12]] });
     }
     if (this.reveal) { if (lab) this.airLabels(g, lab); return; }
     const P = PAL[foeS];
@@ -260,14 +292,14 @@ export class Overlay {
       if (lost) { const r = Math.max(9, t.u / kmPerUnit(wy) * c.scale); g.setLineDash([4, 4]); g.strokeStyle = 'rgba(255,214,150,.65)'; g.fillStyle = 'rgba(255,214,150,.06)'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.stroke(); g.setLineDash([]); }
       else if (z > 5 && t.cl) { const k = 26 * c.scale, vx = t.vx * k, vy = t.vy * k; g.strokeStyle = `rgba(${P.rgb},.8)`; g.lineWidth = 1.1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + vx, y + vy); g.stroke(); }
       g.globalAlpha = lost ? .55 : 1;
-      this.turn(g, this.airSprite(this.airKind(t.k, t.cl), col, sz), x, y, t.cl ? t.h : 0);
+      const tk = tw && t.cl === 2 && artKey(this.topOf(t, foeS), foeS); if (tk && topCell(tk) >= 0) this.turn(g, this.plan(tk, tw, col), x, y, t.h); else this.turn(g, this.airSprite(this.airKind(t.k, t.cl), col, sz), x, y, t.cl ? t.h : 0);
       g.globalAlpha = 1;
       if (t.pr) { g.strokeStyle = '#ffd34d'; g.lineWidth = 1.6; const r = sz * .85; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x, y, r, i * Math.PI / 2 + .35, i * Math.PI / 2 + 1.2); g.stroke(); } }
       if (AIR[t.k]?.cat === 'ball' && !lost && !this.reduce) { const q = (this.now / 700) % 1; g.strokeStyle = `rgba(255,70,50,${1 - q})`; g.lineWidth = 2; g.beginPath(); g.arc(x, y, sz * (.6 + q * 1.4), 0, TAU); g.stroke(); }
       this.hits.push([x, y, 'track', t.a, 4]);
       if (lab) {
         const l = [[t.c, col, 12]]; if (z > 6.4) l.push([lost ? 'потерян' : `${t.cl ? TAGN[t.k] || 'самолёт' : 'неизв.'} ${Math.round(t.sp / 10) * 10}`, '#d9ded4', 10.5]);
-        lab.push({ id: t.a, x, y, r: sz * .68, p: sel?.t === 'track' && sel.id === t.a ? 9 : t.pr ? 6 : lost ? .6 : { ball: 5, cruise: 4, jet: 3, strike: 3.5, recon: 2.6, decoy: 1 }[t.k] ?? 2, g: 1, l });
+        lab.push({ id: t.a, x, y, r: Math.max(sz, t.cl === 2 ? tw * .84 : 0) * .68, p: sel?.t === 'track' && sel.id === t.a ? 9 : t.pr ? 6 : lost ? .6 : { ball: 5, cruise: 4, jet: 3, strike: 3.5, recon: 2.6, decoy: 1 }[t.k] ?? 2, g: 1, l });
       }
     }
     if (lab) this.airLabels(g, lab);
@@ -320,7 +352,7 @@ export class Overlay {
   }
   selection(g) {
     const S = this.S, q = this.sel; if (!q) return;
-    const c = this.cam; let x, y, P;
+    const c = this.cam; let x, y, P, bw = 21, bh = 21;
     if (q.t === 'site' || q.t === 'unit' || q.t === 'cov') {
       const o = S.obj.get(q.id); if (!o) return; P = PAL[o.s];
       const own = o.s === this.me || this.reveal, [wx, wy] = q.t === 'unit' ? (own ? (o.st === 'move' ? this.lerp(o) : [o.x, o.y]) : [o.kx, o.ky]) : [o.x, o.y]; x = c.sx(wx); y = c.sy(wy);
@@ -333,7 +365,7 @@ export class Overlay {
       } else if (q.t === 'site' && o.t === 'radar' && own) {
         const m = S.siteMul(o); if (m) { const C = S.siteCover(o); this.circleKm(g, wx, wy, RADAR_SITE.det * m, 'rgba(127,224,208,.55)', 'rgba(127,224,208,.03)', [6, 6]); this.fan(g, wx, wy, C.mid, m, 'rgba(127,224,208,.35)', 'rgba(127,224,208,.04)'); this.fan(g, wx, wy, C.low, m, 'rgba(127,224,208,.9)', 'rgba(127,224,208,.10)'); if (!this.reduce) { const an = this.now / 1400, R = RADAR_SITE.det * m / kmPerUnit(wy) * c.scale; const gr = g.createConicGradient(an - Math.PI / 2, x, y); gr.addColorStop(0, 'rgba(127,224,208,0)'); gr.addColorStop(.86, 'rgba(127,224,208,0)'); gr.addColorStop(1, 'rgba(127,224,208,.30)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, R, 0, TAU); g.fill(); } }
       }
-      const it = this.items.find(i => i.o === o); if (it) { x += it.dx; y += it.dy; }
+      const it = this.items.find(i => i.o === o); if (it && it.m === 'full') { x += it.dx; y += it.dy + it.my; bw = Math.max(18, it.w / 2 + 6); bh = Math.max(18, it.h / 2 + 5); }
     } else if (q.t === 'track' || q.t === 'air') {
       const o = q.t === 'track' && !this.reveal ? S.trk[this.me].get(q.id) : S.air.get(q.id); if (!o) return; const [wx, wy] = this.lerp(o); x = c.sx(wx); y = c.sy(wy); P = PAL[q.t === 'track' ? 1 - this.me : Math.max(0, o.s)];
       if (q.t === 'air' && o.w && o.s === this.me && WING[o.wk].det) this.circleKm(g, wx, wy, WING[o.wk].det, 'rgba(127,224,208,.4)', null, [5, 6]);
@@ -341,8 +373,7 @@ export class Overlay {
       if (q.t === 'air' && o.w && o.tx !== undefined && o.m !== 'rtb') { this.poly(g, [wx, wy, o.tx, o.ty], `rgba(${P.rgb},.7)`, 1.5, [5, 5]); this.cross(g, c.sx(o.tx), c.sy(o.ty), P.line); }
       const as = q.t === 'track' && o.as && (S.obj.get(o.as) || S.air.get(o.as)); if (as) this.poly(g, [wx, wy, as.x, as.y], 'rgba(255,211,77,.7)', 1.3, [3, 5]);
     } else return;
-    const a = this.reduce ? 0 : this.now / 900, r = 21; g.strokeStyle = '#f4f8e8'; g.lineWidth = 1.8;
-    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x, y, r, a + i * TAU / 4, a + i * TAU / 4 + .85); g.stroke(); }
+    const l = 8; for (const [k, w] of [[HALO, 5], ['#fbfbe6', 2]]) { g.strokeStyle = k; g.lineWidth = w; g.lineCap = 'square'; g.beginPath(); for (const i of [-1, 1]) for (const j of [-1, 1]) { g.moveTo(x + i * bw, y + j * (bh - l)); g.lineTo(x + i * bw, y + j * bh); g.lineTo(x + i * (bw - l), y + j * bh); } g.stroke(); } g.lineCap = 'butt';
   }
   poly(g, p, col, w, dash) { const c = this.cam; g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(c.sx(p[i]), c.sy(p[i + 1])); g.strokeStyle = 'rgba(5,10,10,.55)'; g.lineWidth = w + 2; g.stroke(); g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.lineDashOffset = this.reduce ? 0 : -this.now / 60; g.stroke(); g.setLineDash([]); g.lineDashOffset = 0; }
   cross(g, x, y, col) { g.strokeStyle = 'rgba(5,10,10,.7)'; g.lineWidth = 4; for (let i = 0; i < 2; i++) { g.beginPath(); g.arc(x, y, 8, 0, TAU); g.moveTo(x - 13, y); g.lineTo(x - 4, y); g.moveTo(x + 4, y); g.lineTo(x + 13, y); g.moveTo(x, y - 13); g.lineTo(x, y - 4); g.moveTo(x, y + 4); g.lineTo(x, y + 13); g.stroke(); g.strokeStyle = col; g.lineWidth = 1.6; } }
@@ -361,19 +392,12 @@ export class Overlay {
     if (q.rng) this.circleKm(g, q.x, q.y, q.rng, q.ok ? `rgba(${P.rgb},.9)` : 'rgba(255,85,69,.9)', q.ok ? `rgba(${P.rgb},.10)` : 'rgba(255,85,69,.08)');
     if (q.det) this.circleKm(g, q.x, q.y, q.det, 'rgba(127,224,208,.6)', null, [5, 6]);
     if (q.from) this.poly(g, [q.from[0], q.from[1], q.x, q.y], `rgba(${P.rgb},.8)`, 1.6, [6, 5]);
+    const bw = this.sheet && q.key && unitCell(q.key) >= 0 ? Math.max(68, bodyW(this.z)) : 0;
+    if (bw) { g.save(); g.translate(x, y + bw * .11); g.scale(1, .5); g.beginPath(); g.arc(0, 0, bw * .45, 0, TAU); g.restore(); g.strokeStyle = HALO; g.lineWidth = 4; g.stroke(); g.strokeStyle = col; g.lineWidth = 2; g.stroke(); g.globalAlpha = q.ok ? .92 : .5; this.put(g, this.body(q.key, bw, ''), x, y); g.globalAlpha = 1; if (q.txt) this.tag(g, x + bw * .5, y, q.txt, q.ok ? '#eef4e4' : '#ffb0a5', 13); return; }
     g.save(); g.translate(x, y); g.strokeStyle = 'rgba(5,10,10,.8)'; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 15, 0, TAU); g.stroke(); g.strokeStyle = col; g.lineWidth = 1.8; g.stroke();
     if (q.icon) { g.translate(-10, -10); g.scale(20 / 24, 20 / 24); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = 'rgba(5,10,10,.8)'; g.lineWidth = 4.5; const p = path2d(q.icon); if (SHAPE[q.icon]) { g.fillStyle = col; g.fill(p); } else { g.stroke(p); g.strokeStyle = col; g.lineWidth = 1.9; g.stroke(p); } }
     g.restore();
     if (q.txt) this.tag(g, x + 21, y, q.txt, q.ok ? '#eef4e4' : '#ffb0a5', 12);
-  }
-
-  // ── схемы объектов на крупном масштабе ──
-  schematics(g) {
-    const c = this.cam, al = smooth(9.2, 9.9, this.z), S = this.S;
-    const each = (o, wx, wy, f, foe) => { const x = c.sx(wx), y = c.sy(wy); if (this.out(x, y, 160)) return; const k = c.scale / kmPerUnit(wy) * 1.7; g.save(); g.translate(x, y); g.rotate((o.id * 2.399) % TAU); g.scale(k, k); g.globalAlpha = al; g.lineCap = 'butt'; f(g, 1 / k, o, foe); g.restore(); };
-    for (const q of S.s.sites) if (this.seen(q)) each(q, q.x, q.y, PLAN[q.t], q.s !== this.me);
-    for (const u of S.s.units) if (u.s === this.me || this.reveal) { if (u.st !== 'move') each(u, u.x, u.y, unitPlan, false); }
-    g.globalAlpha = 1;
   }
 
   /** Что под курсором: контакты и самолёты важнее объектов. */
@@ -389,26 +413,4 @@ export class Overlay {
     }
     return b;
   }
-}
-
-// Условные планы объектов (километры, центр в нуле); px — размер одного пикселя в километрах.
-const box = (g, x, y, w, h) => { g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h); };
-const GROUND = 'rgba(196,190,164,.55)', ASPH = 'rgba(58,64,62,.92)', ROOF = 'rgba(214,216,204,.92)', EDGE = 'rgba(16,20,18,.8)';
-const base = (g, px) => { g.strokeStyle = EDGE; g.lineWidth = Math.max(px, .012); };
-const PLAN = {
-  airfield(g, px) { base(g, px); g.fillStyle = GROUND; g.fillRect(-1.5, -.42, 3, .84); g.fillStyle = ASPH; g.fillRect(-1.45, -.30, 2.9, .11); g.fillRect(-1.2, .05, 2.4, .05); for (const x of [-1.2, -.4, .4, 1.15]) g.fillRect(x, -.22, .05, .3); g.fillRect(-.5, .1, 1, .2); g.fillStyle = ROOF; for (let i = 0; i < 5; i++) box(g, -.48 + i * .2, .32, .14, .08); g.strokeStyle = 'rgba(240,240,230,.8)'; g.lineWidth = Math.max(px * .8, .008); g.setLineDash([.09, .07]); g.beginPath(); g.moveTo(-1.4, -.245); g.lineTo(1.4, -.245); g.stroke(); g.setLineDash([]); },
-  uav(g, px) { base(g, px); g.fillStyle = GROUND; g.fillRect(-.8, -.35, 1.6, .7); g.fillStyle = ASPH; g.fillRect(-.75, -.05, 1.5, .07); g.fillStyle = ROOF; for (let i = 0; i < 4; i++) { box(g, -.7 + i * .38, -.28, .24, .1); box(g, -.7 + i * .38, .14, .24, .1); } },
-  radar(g, px) { base(g, px); g.fillStyle = GROUND; g.beginPath(); g.arc(0, 0, .42, 0, TAU); g.fill(); g.fillStyle = ROOF; g.beginPath(); g.arc(0, 0, .13, 0, TAU); g.fill(); g.stroke(); box(g, .2, -.2, .14, .1); box(g, .2, .08, .14, .1); g.strokeStyle = 'rgba(127,224,208,.7)'; for (const r of [.22, .34]) { g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke(); } },
-  power(g, px) { base(g, px); g.fillStyle = GROUND; g.fillRect(-.45, -.35, .9, .7); g.fillStyle = 'rgba(96,104,100,.95)'; for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) box(g, -.38 + i * .2, -.27 + j * .2, .11, .11); g.strokeStyle = 'rgba(20,24,22,.7)'; for (const y of [-.2, 0, .2]) { g.beginPath(); g.moveTo(.45, y); g.lineTo(2.4, y * 1.6); g.moveTo(-.45, y); g.lineTo(-2.4, y * 1.6); g.stroke(); } },
-  factory(g, px) { base(g, px); g.fillStyle = GROUND; g.fillRect(-.7, -.5, 1.4, 1); g.fillStyle = ROOF; box(g, -.6, -.4, .7, .3); box(g, .2, -.4, .4, .5); box(g, -.6, 0, .3, .36); box(g, -.2, .02, .3, .34); g.fillStyle = 'rgba(120,70,54,.95)'; for (const x of [.3, .45]) { g.beginPath(); g.arc(x, .3, .05, 0, TAU); g.fill(); g.stroke(); } },
-  depot(g, px) { base(g, px); g.fillStyle = GROUND; g.fillRect(-.7, -.5, 1.4, 1); g.fillStyle = 'rgba(112,122,86,.95)'; for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { g.beginPath(); g.ellipse(-.52 + i * .26, -.32 + j * .32, .09, .11, 0, 0, TAU); g.fill(); g.stroke(); } },
-  hub(g, px) { base(g, px); g.fillStyle = GROUND; g.fillRect(-1.2, -.3, 2.4, .6); g.strokeStyle = 'rgba(30,34,32,.95)'; for (let i = -3; i <= 3; i++) { g.beginPath(); g.moveTo(-1.8, 0); g.lineTo(-1, i * .07); g.lineTo(1, i * .07); g.lineTo(1.8, 0); g.stroke(); } g.fillStyle = ROOF; base(g, px); box(g, -.4, .3, .8, .12); g.fillStyle = 'rgba(176,86,60,.95)'; box(g, -.6, -.165, .5, .05); box(g, .1, .045, .6, .05); },
-  missile(g, px) { base(g, px); g.strokeStyle = 'rgba(196,190,164,.8)'; g.lineWidth = Math.max(px * 1.5, .04); g.beginPath(); g.ellipse(0, 0, .8, .45, 0, 0, TAU); g.stroke(); base(g, px); for (let i = 0; i < 5; i++) { const a = i * TAU / 5, x = Math.cos(a) * .8, y = Math.sin(a) * .45; g.fillStyle = GROUND; g.beginPath(); g.arc(x, y, .15, 0, TAU); g.fill(); g.fillStyle = ASPH; box(g, x - .06, y - .06, .12, .12); } g.fillStyle = ROOF; box(g, -.2, -.1, .4, .2); },
-  hq(g, px) { base(g, px); g.fillStyle = GROUND; g.beginPath(); g.arc(0, 0, .5, 0, TAU); g.fill(); g.fillStyle = ROOF; g.beginPath(); for (let i = 0; i < 5; i++) g.lineTo(Math.sin(i * TAU / 5) * .26, -Math.cos(i * TAU / 5) * .26); g.closePath(); g.fill(); g.stroke(); box(g, -.45, .1, .16, .1); box(g, .28, .1, .16, .1); box(g, -.08, -.46, .16, .1); },
-};
-function unitPlan(g, px, u) {
-  base(g, px); const r = UNIT[u.k].role, n = r === 'L' ? 6 : r === 'M' ? 4 : r === 'S' ? 3 : 2, R = r === 'L' ? .34 : .22;
-  g.fillStyle = 'rgba(150,146,116,.45)'; g.beginPath(); g.arc(0, 0, R * 1.35, 0, TAU); g.fill();
-  for (let i = 0; i < n; i++) { const a = i * TAU / n; g.save(); g.rotate(a); g.translate(0, -R); g.strokeStyle = 'rgba(206,198,160,.9)'; g.lineWidth = Math.max(px, .02); g.beginPath(); g.arc(0, 0, .075, .4, Math.PI - .4, true); g.stroke(); base(g, px); g.fillStyle = 'rgba(74,86,58,1)'; box(g, -.022, -.05, .044, .1); g.restore(); }
-  g.fillStyle = 'rgba(90,102,72,1)'; box(g, -.05, -.05, .1, .1);
 }

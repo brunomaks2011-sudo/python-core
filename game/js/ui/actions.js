@@ -32,11 +32,9 @@ export const ACT = {
   pause(A) { if (A.ses.s.over) return; A.brief = null; A.ses.setPaused(!A.ses.paused); audio.play('click'); },
   go(A) { A.brief = null; A.ses.setPaused(false); A.ses.played ||= 1; },
   speed(A, d) {
-    if (A.ses.s.over) return; A.brief = null; let i = Math.max(0, SPEEDS.indexOf(N(d.v)));
-    if (innerWidth <= 760 && !A.dlg && !A.ses.paused && SPEEDS[i] === A.ses.speed) i = (i + 1) % SPEEDS.length; // на телефоне видна одна кнопка: касание включает следующую скорость
-    A.ses.setSpeed(SPEEDS[i]); if (A.dlg?.n === 'menu') A.close();
+    if (A.ses.s.over) return; A.brief = null; A.ses.setSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(N(d.v)))]);
   },
-  ff(A) { if (A.ses.s.over || A.ses.net) return; A.brief = null; if (A.ses.skip) A.ses.stopSkip(''); else A.ses.fast(); if (A.dlg?.n === 'menu') A.close(); },
+  ff(A) { if (A.ses.s.over || A.ses.net) return; A.brief = null; if (A.ses.skip) A.ses.stopSkip(''); else A.ses.fast(); },
   // ── вид ──
   zoom(A, d) { const c = A.view.cam; A.view.drift = 0; c.zoomAt((c.pad.l + c.w - c.pad.r) / 2, (c.pad.t + c.h - c.pad.b) / 2, N(d.v) * .9); },
   whole(A) { A.view.whole(); }, front(A) { A.front(); },
@@ -75,17 +73,17 @@ export const ACT = {
   placeOk(A) { A.view.commit(); }, placeNo(A) { A.view.endMode(); },
   deploy(A, d) {
     const S = A.S, me = A.me, U = UNIT[d.key], free = S.s.opt.free; if (!U) return;
-    A.place({ title: `Развернуть: ${U.n}`, icon: ROLE[U.role].icon, rng: U.rng || U.ew, det: U.det,
+    A.place({ title: `Развернуть: ${U.n}`, key: d.key, icon: ROLE[U.role].icon, rng: U.rng || U.ew, det: U.det,
       test: (x, y) => { const p = snap(S, x, y, me); if (!p) return { ok: false, txt: 'Только своя территория, на суше' }; const n = covers(A, p[0], p[1], U.rng || U.ew || U.det || 40); return { ok: true, x: p[0], y: p[1], txt: `${S.where(p[0], p[1])}. Доставка ${free ? '1 мин' : dur(S.etaOf(me, d.key, p[0], p[1]))}${U.rng || U.ew ? `, прикроет ${n} ${plural(n, 'объект', 'объекта', 'объектов')}` : ''}` }; },
       done: (x, y) => { A.cmd({ k: 'buy', key: d.key, x: Math.round(x), y: Math.round(y) }, `${U.n}: заказ принят`); return !!free && can({}, {}, 1); }, keep: !!free });
   },
   build(A, d) {
     const S = A.S, me = A.me, T = SITE[d.key];
-    A.place({ title: `Построить: ${T.n}`, icon: T.icon, det: d.key === 'radar' ? RADAR_SITE.det : 0, test: (x, y) => { const p = snap(S, x, y, me); if (!p) return { ok: false, txt: 'Только своя территория, на суше' }; const c = S.s.sites.some(q => dist(q.x, q.y, p[0], p[1]) < 12); return { ok: !c, x: p[0], y: p[1], txt: c ? 'Слишком близко к другому объекту' : `${S.where(p[0], p[1])}, ${A.reg(S.e.reg(p[0], p[1]))}` }; }, done: (x, y) => { A.cmd({ k: 'build', t: d.key, x: Math.round(x), y: Math.round(y) }, 'Строительство начато'); } });
+    A.place({ title: `Построить: ${T.n}`, key: d.key, icon: T.icon, det: d.key === 'radar' ? RADAR_SITE.det : 0, test: (x, y) => { const p = snap(S, x, y, me); if (!p) return { ok: false, txt: 'Только своя территория, на суше' }; const c = S.s.sites.some(q => dist(q.x, q.y, p[0], p[1]) < 12); return { ok: !c, x: p[0], y: p[1], txt: c ? 'Слишком близко к другому объекту' : `${S.where(p[0], p[1])}, ${A.reg(S.e.reg(p[0], p[1]))}` }; }, done: (x, y) => { A.cmd({ k: 'build', t: d.key, x: Math.round(x), y: Math.round(y) }, 'Строительство начато'); } });
   },
   mv(A, d) {
     const S = A.S, me = A.me, u = S.obj.get(N(d.id)), U = UNIT[u?.k]; if (!U) return;
-    A.place({ title: `Переместить: ${u.nm}`, icon: ROLE[U.role].icon, rng: U.rng || U.ew, det: U.det, from: { x: u.x, y: u.y },
+    A.place({ title: `Переместить: ${u.nm}`, key: u.k, icon: ROLE[U.role].icon, rng: U.rng || U.ew, det: U.det, from: { x: u.x, y: u.y },
       test: (x, y) => { const p = snap(S, x, y, me); if (!p) return { ok: false, txt: 'Только своя территория, на суше' }; const l = dist(u.x, u.y, p[0], p[1]), rail = l > 260; return { ok: l > 1.5, x: p[0], y: p[1], txt: `${num(l)} км, ${rail ? 'по железной дороге' : 'своим ходом'}, около ${dur(l * 1.25 / (rail ? 55 : U.spd) + U.dep * 1.5 / 60)}` }; },
       done: (x, y) => { A.cmd({ k: 'move', id: u.id, x: Math.round(x), y: Math.round(y) }, 'Марш начат'); } });
   },
@@ -124,7 +122,7 @@ export const ACT = {
   sbAi(A) { const s = A.ses.s, f = 1 - A.me; s.ctl[f] = s.ctl[f] === 'ai' ? 'off' : 'ai'; },
   sbF(A, d) { A.sb.f = N(d.v); },
   sbAir(A) { const b = A.sb; A.place({ title: `Запуск: ${AIR[b.key].n} ×${b.n}`, icon: 'target', keep: 1, help: 'Нажмите точку старта: цели пойдут к ближайшим объектам другой стороны.', test: () => ({ ok: true, txt: `${b.n} ${plural(b.n, 'цель', 'цели', 'целей')}` }), done: (x, y) => { A.cmd({ k: 'sbSpawn', air: 1, key: b.key, f: b.f, n: b.n, x: Math.round(x), y: Math.round(y) }); return true; } }); },
-  sbPlace(A) { const S = A.S, k = A.sb.put, f = 1 - A.me, U = UNIT[k], T = SITE[k]; A.place({ title: `Поставить: ${U ? U.n : T.n}`, icon: U ? ROLE[U.role].icon : T.icon, rng: U?.rng || U?.ew, det: U?.det, keep: 1, help: 'Нажмите место на территории противника.', test: (x, y) => S.e.side(x, y) === f ? { ok: true, txt: S.where(x, y) } : { ok: false, txt: 'Нужна территория противника' }, done: (x, y) => { A.cmd({ k: 'sbSpawn', key: k, f, x: Math.round(x), y: Math.round(y) }); return true; } }); },
+  sbPlace(A) { const S = A.S, k = A.sb.put, f = 1 - A.me, U = UNIT[k], T = SITE[k]; A.place({ title: `Поставить: ${U ? U.n : T.n}`, key: k, icon: U ? ROLE[U.role].icon : T.icon, rng: U?.rng || U?.ew, det: U?.det, keep: 1, help: 'Нажмите место на территории противника.', test: (x, y) => S.e.side(x, y) === f ? { ok: true, txt: S.where(x, y) } : { ok: false, txt: 'Нужна территория противника' }, done: (x, y) => { A.cmd({ k: 'sbSpawn', key: k, f, x: Math.round(x), y: Math.round(y) }); return true; } }); },
   sbStorm(A) { A.place({ title: 'Грозовой фронт', icon: 'storm', det: 160, test: () => ({ ok: true, txt: 'Гроза снижает дальность РЛС и закрывает аэродромы' }), done: (x, y) => { A.cmd({ k: 'sbStorm', x: Math.round(x), y: Math.round(y) }); } }); },
   async sb2scn(A) {
     const s = JSON.parse(JSON.stringify(A.ses.s)); s.air = []; s.shots = []; s.tr = [[], []]; s.raids = []; s.over = undefined; delete s.over; s.opt = { ...s.opt, sb: 0, free: 0, lim: 40, hours: Math.ceil(s.t / 720) + 72, raid: 1 }; s.mode = 'scen'; s.sd.forEach(D => { D.budget = Math.min(D.budget, 600); D.ammo = Math.min(D.ammo, 700); D.cp = Math.min(D.cp, 24); D.sp = Math.min(D.sp, 80); for (const k in D.st) D.st[k] = Math.min(D.st[k], 60); });

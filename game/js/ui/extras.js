@@ -15,7 +15,7 @@ export function ctlHtml(A) {
 export function layersHtml(A) {
   const V = A.view, L = V.E.layers, Z = V.zones, O = V.O.show, T = V.L.on;
   const t = (g, k, n, on) => sw(on, `data-do="layer" data-g="${g}" data-key="${k}"`, n);
-  return `<h3 class="grp">Режим карты</h3><div style="padding:0 12px 10px;display:grid;grid-template-columns:1fr 1fr;gap:6px">${Object.entries(MAP_MODES).map(([k, n]) => `<button class="btn ${V.mapMode === k ? 'on' : ''}" style="padding:6px 8px;font-size:14px" data-do="mapmode" data-v="${k}" aria-pressed="${V.mapMode === k}">${n}</button>`).join('')}</div>
+  return `<h3 class="grp">Режим карты</h3><div style="padding:2px 14px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px">${Object.entries(MAP_MODES).map(([k, n]) => `<button class="btn ${V.mapMode === k ? 'on' : ''}" style="padding:6px 4px;font-size:14.5px;justify-content:center;text-align:center" data-do="mapmode" data-v="${k}" aria-pressed="${V.mapMode === k}">${n}</button>`).join('')}</div>
   <h3 class="grp">Зоны</h3>${t('z', 'own', 'Своё обнаружение', Z.own)}${t('z', 'sam', 'Своя зона поражения', Z.sam)}${t('z', 'foe', 'Известная ПВО противника', Z.foe)}${t('z', 'foeR', 'Известные РЛС противника', Z.foeR)}
   <h3 class="grp">Обстановка</h3>${t('o', 'sites', 'Объекты', O.sites)}${t('o', 'units', 'Подразделения', O.units)}${t('o', 'trails', 'Следы целей', O.trails)}${t('o', 'routes', 'Маршруты ударов', O.routes)}${t('o', 'trains', 'Эшелоны', O.trains)}${t('e', 'weather', 'Погода и помехи', L.weather)}
   <h3 class="grp">Местность</h3>${t('l', 'cities', 'Города', T.cities)}${t('l', 'regions', 'Названия регионов', T.regions)}${t('e', 'borders', 'Границы регионов', L.borders)}${t('e', 'roads', 'Дороги', L.roads)}${t('e', 'rails', 'Железные дороги', L.rails)}${t('e', 'rivers', 'Реки', L.rivers)}${t('e', 'night', 'День и ночь', L.night)}${t('l', 'grid', 'Координатная сетка', T.grid)}`;
@@ -60,7 +60,7 @@ export const STEPS = [
 ];
 export function stepsHtml(A) {
   const d = A.cfg.steps || {}; if (d.off || STEPS.every(q => d[q[0]])) return '';
-  return `<section class="sec"><h3>Первые шаги <button class="mut" data-do="stepsOff" style="min-height:24px;font:500 13.5px var(--ui)">Скрыть</button></h3>${STEPS.map(([k, n, go]) => `<button class="mini-it" data-do="step" data-v="${go}" data-key="${k}">${svg(d[k] ? 'check' : 'right', d[k] ? 'ok' : '')}<span class="${d[k] ? 'mut' : ''}">${n}</span></button>`).join('')}</section>`;
+  return `<section class="sec"><h3>Первые шаги <button class="mut" data-do="stepsOff" style="min-height:24px;font:400 14px var(--ui)">Скрыть</button></h3>${STEPS.map(([k, n, go]) => `<button class="mini-it" data-do="step" data-v="${go}" data-key="${k}">${svg(d[k] ? 'check' : 'right', d[k] ? 'ok' : '')}<span class="${d[k] ? 'mut' : ''}">${n}</span></button>`).join('')}</section>`;
 }
 
 // ── песочница ──
@@ -68,7 +68,7 @@ export function sandHtml(A) {
   const s = A.S.s, b = A.sb, opt = (l, v) => l.map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join(''), foe = 1 - A.me;
   return `<section class="sec stack"><h3>Песочница <span>ресурсы не ограничены</span></h3>
   <div class="acts">${`<button class="btn wide" data-do="swap">${svg('users')}<span>Играть за ${foe ? 'Россию' : 'Украину'}</span></button>`}</div>
-  <div style="margin:14px -16px 0">${sw(A.view.O.reveal, 'data-do="reveal"', 'Видеть обе стороны')}${sw(s.ctl[foe] === 'ai', 'data-do="sbAi"', 'Компьютерный противник', 'Наносит удары и управляет обороной')}</div>
+  <div style="margin:14px calc(var(--pad) * -1) 0">${sw(A.view.O.reveal, 'data-do="reveal"', 'Видеть обе стороны')}${sw(s.ctl[foe] === 'ai', 'data-do="sbAi"', 'Компьютерный противник', 'Наносит удары и управляет обороной')}</div>
   <div class="grid2" style="gap:8px"><label class="fld"><span>Цели</span><select data-in="sbKey">${opt(ARM_KEYS.filter(k => k !== 'recon').map(k => [k, AIR[k].n]), b.key)}</select></label><label class="fld"><span>Сколько</span><select data-in="sbN">${opt([[1, 1], [4, 4], [8, 8], [16, 16], [30, 30]], b.n)}</select></label></div>
   <div class="seg" role="group" aria-label="Чьи цели"><button data-do="sbF" data-v="${foe}" aria-pressed="${b.f === foe}">Против нас</button><button data-do="sbF" data-v="${A.me}" aria-pressed="${b.f === A.me}">Против них</button></div>
   <button class="btn pri" style="width:100%" data-do="sbAir">${svg('target')}Указать, откуда запускать</button>

@@ -19,7 +19,7 @@ export class MapView {
     this.g = this.ov.getContext('2d'); this.mode = null; this.sim = null; this.me = 0;
     this.on = { pick() {}, hover() {}, place() {}, moved() {} };
     this.zones = { own: true, sam: true, foe: true, foeR: false }; this.mapMode = 'std';
-    this.t = { cover: 0, style: 0, mini: 0, sun: 0 }; this.ft = []; this.autoQ = true; this.demo = false;
+    this.t = { cover: 0, style: 0, mini: 0, sun: 0 }; this.ft = []; this.autoQ = true;
     this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   async init(progress) {
@@ -27,8 +27,8 @@ export class MapView {
     this.cam = new Camera(this.D.box);
     this.E = new MapEngine(this.gl, this.D, this.cam, this.base);
     await this.E.loadBase(p => progress(.55 + p * .3, 'Спутниковая подложка'));
-    await Promise.all(['700 15px "Exo 2"', '650 13px "Exo 2"', 'italic 600 12px "Exo 2"', '500 14px "Fira Sans Condensed"', '600 14px "Fira Sans Condensed"'].map(f => document.fonts.load(f, 'Київ Москва Abc 09').catch(() => {})));
-    this.L = new Labels(this.D); this.O = new Overlay(this.cam); this.F = new Fx($('#fx'), this.cam); this.F.load(this.base).catch(e => console.warn('эффекты недоступны', e));
+    await Promise.all(['700 15px "Exo 2"', '650 13px "Exo 2"', 'italic 600 12px "Exo 2"'].map(f => document.fonts.load(f, 'Київ Москва Abc 09').catch(() => {})));
+    this.L = new Labels(this.D); this.O = new Overlay(this.cam); this.O.load(this.base); this.F = new Fx($('#fx'), this.cam); this.F.load(this.base).catch(e => console.warn('эффекты недоступны', e));
     this.resize(); this.input();
     new ResizeObserver(() => this.resize()).observe(this.ov.parentElement);
     progress(.9, 'Оперативная обстановка');
@@ -42,7 +42,7 @@ export class MapView {
     this.L.scale = (w < 700 ? 1.06 : 1) * (this.labK || 1); this.L.reset(dpr);
     this.cam.resize(w, h); this.E.resize(w, h, dpr); this.F.resize(w, h, dpr); this.on.moved();
   }
-  setGame(sim, me) { this.sim = sim; this.me = me; this.O.setGame(sim, me); this.F.setGame(sim, me); this.mode = null; this.t = { cover: 0, style: 0, mini: 0, sun: 0 }; this.E.regionStyle.clear(); this.E.selected = 0; this.E.setCover([]); this.E.dirty = true; }
+  setGame(sim, me) { this.sim = sim; this.me = me; this.E.coverColors = me ? ['#8fe6cc', '#ff8573', '#5fb0ff', '#a9ccff'] : ['#7fe0d0', '#5fb0ff', '#ff6a55', '#ffb066']; this.O.setGame(sim, me); this.F.setGame(sim, me); this.mode = null; this.t = { cover: 0, style: 0, mini: 0, sun: 0 }; this.E.regionStyle.clear(); this.E.selected = 0; this.E.setCover([]); this.E.dirty = true; }
   get s() { return this.sim?.s; }
 
   // ── кадр ──
@@ -58,6 +58,7 @@ export class MapView {
     const q1 = performance.now();
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     const O = this.O;
+    O.sun = E.layers.night ? E.sun : null;
     if (this.sim) { O.now = now; O.a = alpha; O.layout(now); }
     const ob = O.obstacles();
     if (this.L.on.cities || this.L.on.regions || this.L.on.water || this.L.on.grid) this.L.draw(g, c, now, dt, ob, null);
@@ -225,7 +226,7 @@ export class MapView {
     this.ov.style.cursor = h && h.t !== 'region' ? 'pointer' : 'grab'; this.on.hover(h, sx, sy);
   }
   // ── режим указания точки: {icon, rng, det, from, title, test(x,y)→{ok,txt}, done(x,y)→bool оставить} ──
-  start(m) { this.mode = m; this.O.ghost = { icon: m.icon, rng: m.rng, det: m.det, from: m.from, ok: false }; this.on.hover(null); this.on.place(m); this.ov.style.cursor = 'crosshair'; }
+  start(m) { this.mode = m; this.O.ghost = { icon: m.icon, key: m.key, rng: m.rng, det: m.det, from: m.from, ok: false }; this.on.hover(null); this.on.place(m); this.ov.style.cursor = 'crosshair'; }
   aim(x, y) { const m = this.mode, q = m.test ? m.test(x, y) : { ok: true }; Object.assign(this.O.ghost, { x: q.x ?? x, y: q.y ?? y, ok: q.ok, txt: q.txt }); m.x = x; m.y = y; m.ok = q.ok; m.txt = q.txt; }
   commit() { const m = this.mode; if (!m || m.x === undefined) return; if (!m.ok) { this.on.place(m, m.txt || 'Здесь нельзя'); return; } if (!m.done(m.x, m.y)) this.endMode(); else { m.set = false; this.on.place(m); } }
   endMode() { this.mode = null; this.O.ghost = null; this.ov.style.cursor = ''; this.on.place(null); }

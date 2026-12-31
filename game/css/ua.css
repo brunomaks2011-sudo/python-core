@@ -1,0 +1,83 @@
+/* Украина: полевой планшет. Матовые графитово-оливковые панели лежат на карте отдельными блоками,
+   слева тканевая рейка с пиксельным рисунком, выбранный раздел отмечен жёлтой маркировочной лентой. */
+.ua {
+  --p0: #161812; --p1: #20231c; --p2: #2a2e25; --p3: #3b4134; --ln: rgba(232, 236, 214, .10); --ln2: rgba(232, 236, 214, .24);
+  --ink: #f3f3ea; --dim: #c3c6b6; --mut: #999d87; --a: #ffd21f; --on: #17180f; --own: #59aef5; --foe: #ff6b57; --ok: #9fd68c; --warn: #f6bd42; --bad: #ff7562; --info: #86c4f4; --focus: #ffd21f; --star: #ffd21f;
+  --x: 10px; --g: 8px; --top: 74px; --lw: 384px; --rw: 346px; --dh: 172px; --r: 3px; --sh: 0 0 0 1px #0d0f0a, 0 9px 22px rgba(0, 0, 0, .42);
+}
+.ua #left, .ua #right, .ua #dock, .ua #top > div { background: var(--p1); border-radius: 4px; box-shadow: var(--sh), inset 0 1px 0 rgba(255, 255, 255, .055); }
+
+/* верх: отдельные блоки, между ними видна карта */
+.ua #top { height: 56px; gap: 8px; }
+.ua #top > div { display: flex; align-items: stretch; flex: none; overflow: hidden; }
+.ua .brand { min-width: 0; }
+.ua .patch { width: 60px; flex: none; display: grid; place-items: center; background: linear-gradient(rgba(16, 18, 12, .12), rgba(16, 18, 12, .42)), url(../art/camo.webp) 0 0 / 132px; }
+.ua .patch svg { width: 42px; height: 31px; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
+.ua .brand > div { padding: 0 18px 0 13px; align-self: center; }
+.ua .brand h1 { font: 700 16px/1.15 var(--hd); } .ua .brand p { font-size: 14px; line-height: 1.2; color: var(--dim); margin-top: 3px; white-space: nowrap; }
+.ua .clock { gap: 13px; padding: 0 16px 0 14px; margin-left: -8px; border-left: 1px solid var(--p0); border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; }
+.ua .clock b { min-width: 74px; font: 700 27px/56px var(--hd); font-variant-numeric: var(--tn); } .ua .clock span { align-self: center; font-size: 14px; line-height: 1.3; color: var(--dim); white-space: nowrap; } .ua .clock i { color: var(--ink); }
+.ua .speed button { width: 38px; height: 100%; font: 600 15px/1 var(--ui); color: var(--dim); border-left: 1px solid var(--ln); } .ua .speed button:first-child { width: 54px; border: 0; }
+.ua .speed button:hover { background: var(--p3); color: var(--ink); } .ua .speed .sp.on, .ua .speed .ff.on { background: var(--ink); color: var(--on); } .ua .speed .pz.on { background: var(--a); color: var(--on); }
+.ua .stats { min-width: 0; } .ua .stat { padding: 0 14px; display: flex; flex-direction: column; justify-content: center; gap: 5px; border-left: 1px solid var(--ln); } .ua .stat:first-child { border: 0; } .ua .stat:hover { background: var(--p2); }
+.ua .stat small { font-size: 13.5px; line-height: 1; color: var(--dim); white-space: nowrap; } .ua .stat b { font: 700 19px/1 var(--hd); font-variant-numeric: var(--tn); }
+.ua .duel small { display: flex; justify-content: space-between; gap: 18px; } .ua .duel .row { gap: 9px; } .ua .duel b:first-child { color: #8cc8fa; } .ua .duel b:last-child { color: #ff9383; }
+.ua .tug { display: flex; gap: 3px; } .ua .tug .bar { width: 76px; height: 13px; } .ua .tug .bar:first-child { transform: scaleX(-1); } .ua .tug .bar:last-child { --b: var(--foe); background: #2c100c; box-shadow: 0 0 0 1px #a4574b; }
+.ua .tools { margin-left: auto; } .ua .tools .ib { width: 46px; height: 100%; border-radius: 0; } .ua .tools .swap { height: 100%; border-radius: 0; background: var(--a); color: var(--on); }
+@media (max-width: 1650px) { .ua .duel .tug .bar { width: 58px; } .ua .stat { padding: 0 11px; } }
+@media (max-width: 1580px) { .ua .opt3 { display: none; } }
+@media (max-width: 1500px) { .ua .speed button { width: 34px; } .ua .speed button:first-child { width: 48px; } .ua .stat { padding: 0 9px; } .ua .brand > div { padding-right: 13px; } }
+@media (max-width: 1435px) { .ua .opt2 { display: none; } }
+@media (max-width: 1370px) { .ua .stat.opt { display: none; } }
+@media (max-width: 1320px) { .ua { --lw: 356px; --rw: 322px; } .ua .eq .th { width: 88px; } }
+@media (max-width: 1260px) { .ua .patch { width: 52px; } .ua .duel .tug .bar { width: 46px; } .ua .tools .d + .d:not(.swap) { display: none; } }
+@media (max-width: 1180px) { .ua .clock span { display: none; } }
+
+/* полоса прочности: синяя коробка с делениями, как у отметок на карте */
+.ua .bar { background: #0b1b36; box-shadow: 0 0 0 1px #5d80a8; --b: #2f97ff; margin: 1px; width: calc(100% - 2px); } .ua .bar.warn { --b: #ffb02e; } .ua .bar.bad { --b: #ff5a45; } .ua .bar.x { --b: #6d7264; } .ua .bar.info { --b: #8fd0ff; }
+.ua .bar i { background: linear-gradient(rgba(255, 255, 255, .28), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .22)), var(--b); }
+
+/* слева: рейка разделов и список */
+.ua #left { display: grid; grid-template: auto 1fr / 64px 1fr; }
+.ua #ltabs { grid-area: 1 / 1 / 3 / 2; flex-direction: column; background: linear-gradient(90deg, rgba(14, 16, 10, .30), rgba(14, 16, 10, .10) 50%, rgba(14, 16, 10, .55)), linear-gradient(rgba(14, 16, 10, .05), rgba(14, 16, 10, .50)), url(../art/camo.webp) 0 0 / 150px; border-radius: 4px 0 0 4px; z-index: 3; padding-top: 10px; gap: 8px; }
+.ua #ltabs button { height: 70px; display: grid; place-items: center; align-content: center; gap: 5px; font: 600 13px/1 var(--ui); color: #f4f4e8; text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, .8); } .ua #ltabs .i { width: 27px; height: 27px; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .75)); } .ua #ltabs button:hover { background: rgba(10, 12, 8, .38); }
+.ua #ltabs button[aria-selected="true"] { color: #191a10; text-shadow: none; width: calc(100% + 9px); background: repeating-linear-gradient(90deg, rgba(90, 60, 0, .10) 0 1px, transparent 1px 3px), repeating-linear-gradient(rgba(255, 255, 255, .13) 0 1px, transparent 1px 4px), linear-gradient(100deg, #ffdb45, #f6c410); clip-path: polygon(0 2%, 100% 0, 97% 8%, 100% 15%, 96.500% 24%, 99.500% 33%, 97% 41%, 100% 52%, 96.500% 60%, 99.500% 70%, 97% 79%, 100% 88%, 97.500% 100%, 0 98%); } .ua #ltabs [aria-selected="true"] .i { filter: none; }
+.ua #res { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--p0); }
+.ua #res button { padding: 11px 2px 10px; text-align: center; border-left: 1px solid var(--ln); } .ua #res button:first-child { border: 0; } .ua #res button:hover { background: var(--p2); }
+.ua #res small { display: block; font-size: 13px; line-height: 1; color: var(--dim); } .ua #res b { display: block; font: 700 19px/1 var(--hd); margin: 7px 0 5px; } .ua #res i { font-style: normal; font-size: 13px; line-height: 1; color: var(--mut); display: block; } .ua #res .low b { color: var(--warn); }
+.ua .grp { background: var(--p1); }
+
+/* справа: лист по высоте содержимого */
+.ua #right { bottom: auto; max-height: calc(100% - var(--top) - var(--x)); overflow: hidden; }
+.ua .pic-l::after { content: ""; position: absolute; inset: auto 0 0; height: 34px; background: linear-gradient(transparent, rgba(23, 25, 19, .45)); }
+
+/* снизу: журнал и обзорная карта */
+.ua #dock { overflow: hidden; } .ua #dock .log { flex-direction: column; } .ua #dtabs { height: 38px; background: var(--p0); }
+.ua #dtabs button { padding: 0 15px; font: 600 14.5px/38px var(--ui); color: var(--dim); white-space: nowrap; } .ua #dtabs button:hover { color: var(--ink); } .ua #dtabs button[aria-selected="true"] { background: var(--p1); color: var(--ink); } .ua #dtabs em { background: var(--a); color: var(--on); border-radius: 2px; padding: 2px 6px; margin-left: 7px; font-size: 13px; }
+.ua #dbody { padding: 5px 0; } .ua #mini-w { width: 232px; border-left: 1px solid var(--p0); }
+.ua #dbody .ln { padding: 4px 15px; } .ua button.ln:hover { background: var(--p2); } .ln time { color: var(--mut); } .ua .ln.v0 { color: var(--dim); } .ua .ln.v2 { color: #ffd98a; } .ua .ln.v3 { color: #ff9c8d; } .ua .ln.good { color: #b9e4a8; }
+.ua .hist th { background: var(--p1); font-size: 14px; color: var(--mut); padding: 3px 8px 6px; } .ua .hist td { padding: 5px 8px; font-size: 14.5px; border-top: 1px solid var(--ln); color: var(--dim); } .ua .hist :is(th, td):first-child { padding-left: 15px; } .ua .hist td b { color: var(--ink); } .ua .hist tr[data-do]:hover { background: var(--p2); } .ua .hist td.ok { color: var(--ok); } .ua .hist td.bad { color: var(--bad); } .ua .hist td.warn { color: var(--warn); } .ua .hist td.info { color: var(--info); }
+@media (max-width: 1650px) { .ua #dtabs .w { display: none; } }
+@media (max-width: 1400px) { .ua #mini-w { width: 186px; } .ua #dtabs button { padding: 0 10px; } }
+@media (max-width: 1240px) { .ua #mini-w { display: none; } }
+
+/* поверх карты */
+.ua #ctl .ib, .ua .fab { box-shadow: var(--sh); width: 42px; height: 42px; }
+.ua .alarm { background: linear-gradient(#d23a26, #b52a18); color: #fff; padding: 9px 20px 10px 15px; border-radius: 4px; font: 700 18px/1.18 var(--hd); box-shadow: 0 0 0 1px #4d0d05, 0 10px 26px rgba(0, 0, 0, .5); } .ua .alarm.l1 { background: linear-gradient(#f3bd2c, #dca014); color: #1c1705; } .ua .alarm span { font: 400 15px/1.3 var(--ui); display: block; margin-top: 2px; } .ua .alarm br { display: none; } .ua .alarm .i { width: 26px; height: 26px; }
+.ua .toast, .ua .card, .ua #place, .ua #layers, .ua #tip { box-shadow: 0 0 0 1px #0d0f0a, 0 12px 30px rgba(0, 0, 0, .5); }
+.ua .btn:active:not(:disabled) { transform: translateY(1px); }
+
+@media (max-width: 1130px) {
+  .ua { --lw: 0px; } .ua #dock { left: var(--x); } .ua #left { width: min(384px, 78vw); } .ua .brand > div { display: none; } .ua .clock span { display: block; } .ua #mini-w { display: block; }
+}
+@media (max-width: 1040px) { .ua .clock span { display: none; } }
+@media (max-width: 900px) { .ua #mini-w { display: none; } .ua .tools .d:not(.swap) { display: none; } }
+@media (max-width: 810px) { .ua .speed button { width: 30px; } .ua .speed button:first-child { width: 42px; } }
+@media (max-width: 760px) {
+  .ua { --x: 0px; --g: 0px; --top: 98px; --rw: 0px; --dh: 62px; }
+  .ua #top { height: 98px; gap: 0; flex-wrap: wrap; background: var(--p1); box-shadow: 0 1px 0 #0d0f0a, 0 6px 16px rgba(0, 0, 0, .35); } .ua #top > div { border-radius: 0; box-shadow: none; background: none; height: 50px; }
+  .ua .brand { display: none !important; } .ua .clock { margin: 0; border: 0; padding: 0 0 0 14px; } .ua .clock b { line-height: 50px; } .ua .stats { flex: 1 !important; justify-content: center; } .ua .duel { padding: 0 6px; } .ua .duel small { display: none; } .ua .tug .bar { width: 44px !important; }
+  .ua .tools .ib { width: 52px; } .ua .tools .swap span { display: none; } .ua .speed { order: 9; width: 100%; height: 48px !important; border-top: 1px solid var(--ln); } .ua .speed button, .ua .speed button:first-child { flex: 1; width: auto; }
+  .ua #left, .ua #right, .ua #dock { border-radius: 8px 8px 0 0; width: auto; left: 0; top: auto; bottom: var(--dh); max-height: none; overflow: hidden; } .ua #left { grid-template: auto 1fr / 58px 1fr; } .ua #dock { flex-direction: column; } .ua #mini-w { display: block; width: 100%; border: 0; } .ua #dtabs button { flex: 1; padding: 0 4px; line-height: 42px; } .ua #dtabs { height: 42px; }
+  .ua #nav { background: var(--p1); box-shadow: 0 -1px 0 #0d0f0a, 0 -6px 16px rgba(0, 0, 0, .35); } .ua #nav button.on { background: var(--a); color: var(--on); } .ua #nav em { background: #d23a26; color: #fff; } .ua #ctl .ib { width: 44px; height: 44px; }
+}

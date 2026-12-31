@@ -3,7 +3,7 @@ import { $, $$, esc, morph, wire, clamp } from './dom.js';
 import { store, unpack } from './store.js';
 import { audio } from './audio.js';
 import { MapView } from './view.js';
-import { topHtml, resHtml, tabsL, leftHtml, tabsD, dockHtml, centerHtml, navHtml, dateOf } from './hud.js';
+import { topHtml, resHtml, tabsL, leftHtml, tabsD, dockHtml, centerHtml, navHtml, dateOf, toast } from './hud.js';
 import { rightHtml } from './inspect.js';
 import { DLG } from './dialogs.js';
 import { menuHtml } from './menu.js';
@@ -27,16 +27,16 @@ const SAVE_V = 1;
 export class App {
   constructor(base) {
     this.base = base; this.cfg = { ...CFG }; this.camp = [0, 1].map(() => ({ done: {}, up: { det: 0, pk: 0, log: 0, str: 0 } })); this.scens = [];
-    this.ses = null; this.demo = null; this.toasts = []; this.tid = 1; this.dlg = null; this.sheet = ''; this.unread = 0; this.brief = null;
+    this.ses = null; this.toasts = []; this.tid = 1; this.dlg = null; this.sheet = ''; this.unread = 0; this.brief = null;
     this.tabL = 'eq'; this.tabD = 'log'; this.objSide = 0; this.objType = ''; this.uFilt = ''; this.sel = null; this.panel = ''; this.raid = null;
     this.sb = { key: 'uav', n: 4, f: 1, put: 'radar' }; this.layersOn = false; this.findOn = false; this.saves = []; this.cont = null;
-    this.m = { scr: 'home', mode: 'ai', side: 0, diff: 1, hours: 96, lim: 55, ev: 1, asst: 0, raid: 1, start: 7, idx: 0, duo: 'seat', turn: 120 };
+    this.m = { scr: 'home', mode: 'ai', side: 0, diff: 1, hours: 96, lim: 55, ev: 1, asst: 0, raid: 1, start: 7, idx: 0, duo: 'seat', turn: 120, art: 0, hov: '' };
     this.net = null; this.last = 0; this.tUi = 0; this.tSave = 0; this.frame = this.frame.bind(this);
   }
   get S() { return this.ses?.sim; }
   get me() { return this.ses?.me ?? 0; }
   get duo() { return this.ses?.duo || null; }
-  get playing() { return !!this.ses && this.ses !== this.demo; }
+  get playing() { return !!this.ses; }
   city(id) { const c = this.S.e.cityById.get(id); return c ? this.view.L.name(c) : ''; }
   /** «Город, область»; у городов-регионов название не повторяется. */
   spot(q) { const c = this.city(q.cid), r = this.reg(q.reg); return c && r && c !== r ? `${c}, ${r}` : c || r; }
@@ -79,6 +79,9 @@ export class App {
     V.on.pick = t => this.pick(t); V.on.hover = (t, x, y) => this.hover(t, x, y); V.on.moved = () => { if (!$('#tip').hidden) $('#tip').hidden = true; };
     V.on.place = (m, err) => { const p = $('#place'); if (!m) { p.hidden = true; this.setSheetForPlace(false); return; } p.hidden = false; morph(p, placeHtml(this, m, err)); if (err) audio.play('no'); };
     addEventListener('resize', () => { this.pads(); this.dirty = true; });
+    // активная строка меню и картинка за ней
+    const hov = e => { const t = e.target.closest?.('#menu [data-hov]'), m = this.m; if (!t || t.dataset.hov === m.hov) return; m.hov = t.dataset.hov; if (t.dataset.art) m.art = +t.dataset.art; this.dirty = true; };
+    addEventListener('pointerover', hov); addEventListener('focusin', hov);
     const wake = () => audio.init(); addEventListener('pointerdown', wake); addEventListener('keydown', wake);
     addEventListener('keydown', e => this.key(e));
     // после щелчка мышью кнопка не удерживает фокус, иначе пробел нажмёт её ещё раз вместо паузы
@@ -93,7 +96,7 @@ export class App {
     requestAnimationFrame(this.frame);
     const dt = clamp(now - this.last, 1, 250); this.last = now;
     if (this.ses) this.ses.tick(dt);
-    if ($('#cover').hidden) {
+    if (this.playing && $('#cover').hidden) {
       const idle = !this.ses?.running && !this.view.cam.anim && !this.view.O.fx.length && !this.view.F.hot && !this.view.mode && this.view.E.dirty === false && !this.view.busyNow;
       if (!idle || (this.fn = (this.fn || 0) + 1) % 3 === 0) this.view.frame(now, dt, this.ses?.alpha ?? 1, !!this.ses?.running);
     }
@@ -113,7 +116,7 @@ export class App {
     if (mob) morph($('#nav'), navHtml(this));
     const p = $('#layers'); p.hidden = !(this.layersOn || this.findOn); if (this.layersOn) morph(p, layersHtml(this)); else if (this.findOn) morph(p, findHtml(this));
   }
-  toastsOnly(now) { this.toasts = this.toasts.filter(t => t.till > now); return this.toasts.map(t => `<div class="toast ${t.c}" data-k="t${t.id}" role="status">${t.h ? `<b>${esc(t.h)}</b>` : ''}${esc(t.m)}</div>`).join(''); }
+  toastsOnly(now) { this.toasts = this.toasts.filter(t => t.till > now); return this.toasts.map(toast).join(''); }
   toast(m, c = '', h = '', ms = 4600) { if (this.toasts.some(t => t.m === m && t.h === h)) return; this.toasts.push({ id: this.tid++, m, c, h, till: performance.now() + ms }); if (this.toasts.length > 3) this.toasts.shift(); this.dirty = true; }
 
   // ───────────── партия ─────────────
@@ -134,18 +137,18 @@ export class App {
     return { h: f, m: o.mode === 'free' ? 'Время стоит на паузе. Осмотрите позиции, затем начните.' : `Время стоит на паузе. Осмотрите позиции: у каждой стороны одинаковое число объектов и подразделений. Победа — потенциал противника ниже ${s.opt.lim}%.` };
   }
   begin(ses, restored) {
-    this.stopDemo(); this.ses = ses;
+    if (this.net && this.net.st !== 'play') this.netStop(1); this.ses = ses;
     Object.assign(this, { sel: null, panel: '', raid: null, unread: 0, sheet: '', toasts: [], brief: null, over: null, netEnd: '', layersOn: false, findOn: false, tSave: 0, wasRun: false });
     this.sb.f = 1 - ses.me;
     ses.onFx = (l, sk) => this.onFx(l, sk); ses.onSkip = w => { if (w) this.toast(w); this.dirty = true; }; ses.onTurn = () => this.turnEnd();
     this.look(); $('#menu').hidden = true; $('#cover').hidden = true;
-    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn']) $(`#${id}`).hidden = false;
+    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'bezel']) $(`#${id}`).hidden = false;
     this.pads(); this.front(0); this.dirty = true; this.ui(); this.view.bindMini($('#mini'));
     if (restored && ses.s.over) this.finish();
   }
   /** Настраивает вид под сторону: цвета, карта, выбор. */
   look() {
-    const V = this.view, me = this.me; document.body.dataset.side = me; V.drift = 0;
+    const V = this.view, me = this.me; document.body.dataset.side = me; document.body.className = me ? 'ru' : 'ua'; V.drift = 0;
     const rev = V.O.reveal && this.ses.s.opt.sb; V.setGame(this.S, me); V.O.reveal = !!rev; V.zDirty = true; V.sig = '';
     this.sel = null; this.panel = ''; this.raid = null; this.unread = 0;
   }
@@ -154,28 +157,18 @@ export class App {
     this.view.cam.fitBox([fx(b[0]), fy(b[3]), fx(b[2]), fy(b[1])], ms, 24);
   }
   pads() {
-    const p = this.view.cam.pad, cs = getComputedStyle(document.documentElement), v = k => parseFloat(cs.getPropertyValue(k)) || 0;
-    if (!this.playing) Object.assign(p, { l: innerWidth > 760 ? innerWidth * .46 : 0, r: 0, t: 0, b: 0 });
+    const p = this.view.cam.pad, cs = getComputedStyle(document.body), v = k => parseFloat(cs.getPropertyValue(k)) || 0;
+    if (!this.playing) Object.assign(p, { l: 0, r: 0, t: 0, b: 0 });
     else { const sh = innerWidth <= 760 && this.sheet ? $(`#${this.sheet}`).offsetHeight : 0; Object.assign(p, { l: v('--lw'), r: v('--rw'), t: v('--top'), b: v('--dh') + sh }); }
   }
-  stopDemo() { this.demo = null; if (this.net && this.net.st !== 'play') this.netStop(1); }
 
   home() {
     if (this.playing) this.autosave();
     if (this.net) this.netStop(this.net.st !== 'play');
-    delete document.body.dataset.side; this.ses = null; this.toasts = []; this.m.scr = 'home'; this.sheet = '';
-    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'place', 'layers', 'tip', 'cover']) $(`#${id}`).hidden = true;
+    delete document.body.dataset.side; document.body.className = ''; this.ses = null; this.m.hov = ''; this.toasts = []; this.m.scr = 'home'; this.sheet = '';
+    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'bezel', 'place', 'layers', 'tip', 'cover']) $(`#${id}`).hidden = true;
     for (const e of $$('.pane.open')) e.classList.remove('open');
-    $('#menu').hidden = false; $('#menu').scrollTop = 0; this.pads(); this.runDemo(); this.listSaves(); this.dirty = true;
-  }
-  /** Бой двух компьютерных командующих на фоне меню. */
-  runDemo() {
-    const s = create(this.env, { mode: 'free', side: 0, diff: 2, raid: 1.6, start: 19, ev: 0 }); s.ctl = ['ai', 'ai']; s.sd.forEach(D => { for (const k in D.auto) D.auto[k] = 1; }); s.opt.hours = 0;
-    this.demo = this.ses = new Session(this.env, s, { view: 0 }); this.demo.paused = false; this.demo.speed = 4;
-    const V = this.view; V.setGame(this.demo.sim, 0); V.O.reveal = true; V.mapMode = 'std'; V.zDirty = true; V.sig = '';
-    const t0 = performance.now(); while (this.demo.s.t < 4200 && performance.now() - t0 < 900) this.demo.sim.step(); this.demo.sim.fx = [];
-    this.demo.onFx = l => { for (const e of l) if (e.k !== 'log') V.F.push(e, 20); };
-    V.cam.flyTo(fx(35.6), fy(50.4), innerWidth > 760 ? 6 : 5.2, 0); V.drift = V.reduce ? 0 : .35;
+    $('#menu').hidden = false; $('#menu').scrollTop = 0; this.pads(); this.listSaves(); this.dirty = true;
   }
 
   // ───────────── события партии ─────────────
@@ -230,7 +223,7 @@ export class App {
   }
   turnEnd() {
     const nx = 1 - this.me, c = $('#cover'); audio.play('event');
-    morph(c, `<div><h2>Ход стороны ${SIDES[nx].name}</h2><p>Время хода вышло. Передайте управление: экран с обстановкой закрыт, чтобы соперник не увидел ваши силы.</p><button class="btn pri" data-do="turn" style="min-height:52px;padding:10px 26px;font:700 18px/1.1 var(--hd)">Я ${nx ? 'за Россию' : 'за Украину'}, начать ход</button></div>`);
+    morph(c, `<div><h2>Ход стороны ${SIDES[nx].name}</h2><p>Время хода вышло. Передайте управление: экран с обстановкой закрыт, чтобы соперник не увидел ваши силы.</p><button class="btn pri big" data-do="turn">Я ${nx ? 'за Россию' : 'за Украину'}, начать ход</button></div>`);
     c.hidden = false; $('#menu').hidden = true;
   }
 

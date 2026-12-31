@@ -183,8 +183,8 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
     await play(page, 1); await run(page, 600); await pause(page, 300);
     for (const b of await page.$$('#nav button')) { await b.tap(); await pause(page, 250); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'страница шире экрана'); }
     await page.evaluate(() => { app.openSheet(''); app.cfg.slow = 0; app.ses.speed = 1; app.ses.paused = true; app.dirty = true; }); await pause(page, 300);
-    await page.tap('#top [data-do="pause"]'); await pause(page, 300); await page.tap('#top .sp.on'); await pause(page, 300); assert.equal(await page.evaluate(() => app.ses.speed), 2, 'скорость не переключается касанием');
-    await page.tap('#top [data-do="dlg"][data-n="menu"]'); await pause(page, 300); await page.tap('#dlg [data-do="speed"][data-v="8"]'); await pause(page, 300); assert.equal(await page.evaluate(() => app.ses.speed), 8);
+    await page.tap('#top [data-do="pause"]'); await pause(page, 300); for (const v of [2, 8, .25]) { await page.tap(`#top .sp[data-v="${v}"]`); await pause(page, 200); assert.equal(await page.evaluate(() => app.ses.speed), v, 'скорость не переключается касанием'); }
+    await page.tap('#top [data-do="dlg"][data-n="menu"]'); await pause(page, 300); assert.ok(await page.$('#dlg [data-do="close"]')); await page.evaluate(() => app.close()); await pause(page, 200);
     await page.evaluate(() => { app.ses.paused = true; Object.assign(app.S.s.sd[app.me], { budget: 3000, ammo: 1500, cp: 50, sp: 300 }); }); await at(page, HOME[1]); await pause(page, 700);
     const n0 = await page.evaluate(() => app.S.s.ord.length); await page.evaluate(() => app.act('deploy', { key: Object.values(app.S.s.units).find(u => u.s === app.me).k })); await page.touchscreen.tap(200, 330); await pause(page, 250); await page.tap('#place [data-do="placeOk"]'); await pause(page, 250);
     assert.ok(await page.evaluate(() => app.S.s.ord.length) > n0, 'касание с подтверждением не сработало');
