@@ -84,14 +84,14 @@ export class CamWin {
     // время идёт так, чтобы ракета на карте долетела вместе с картинкой в окне
     if (slow) { const d = dist(c.u.x, c.u.y, c.a.x, c.a.y), o = this.win.on, T = o.gun ? 3.9 : o.up && !o.hot ? 5.6 : 4.7; ses.slow = Math.min(1, Math.max(.015, d / c.v / 60 / ses.speed / T)); }
     for (const id of c.ids.slice(1)) this.win.add(id); for (const [id, r] of c.res) this.win.result(id, r);
-    this.i = c; this.el.hidden = false; $('#app').dataset.cam = 1; this.paint(); this.place(); if (slow) this.clear(c);
+    this.i = c; this.el.hidden = false; this.paint(); this.place(); if (slow) this.clear(c);
   }
   /** При ручном пуске и цель, и комплекс должны быть видны на карте рядом с окном. */
   clear(c) {
-    const V = this.A.view.cam, e = this.el, p = V.pad, x0 = e.offsetLeft, y0 = e.offsetTop, x1 = x0 + e.offsetWidth, y1 = y0 + e.offsetHeight, P = [c.u, c.a].map(o => [V.sx(o.x), V.sy(o.y)]), m = 34;
+    const V = this.A.view.cam, e = this.el, al = $('#center .alarm'), pad = V.pad, p = { ...pad, t: Math.max(pad.t, al?.offsetHeight ? al.getBoundingClientRect().bottom - 20 : 0) }, x0 = e.offsetLeft, y0 = e.offsetTop, x1 = x0 + e.offsetWidth, y1 = y0 + e.offsetHeight, P = [c.u, c.a].map(o => [V.sx(o.x), V.sy(o.y)]), m = 34;
     if (P.every(([x, y]) => x > p.l + m && x < V.w - p.r - m && y > p.t + m && y < V.h - p.b - m && !(x > x0 - m && x < x1 + m && y > y0 - m && y < y1 + m))) return;
     const R = (innerWidth <= 760 ? [{ l: 0, r: 0, t: y1, b: 66 }] : [{ ...p, b: V.h - y0 }, { ...p, l: x1 }]).map(q => ({ q, w: V.w - q.l - q.r - m * 2.6, h: V.h - q.t - q.b - m * 2.6 })), W = Math.abs(P[0][0] - P[1][0]) + 1, H = Math.abs(P[0][1] - P[1][1]) + 1;
-    const k = r => Math.min(r.w / W, r.h / H), b = R.sort((a, b) => k(b) - k(a))[0]; if (b.w < 60 || b.h < 60) return; V.pad = b.q; V.flyTo((c.u.x + c.a.x) / 2, (c.u.y + c.a.y) / 2, Math.min(V.z, V.z + Math.log2(k(b))), 620); V.pad = p;
+    const k = r => Math.min(r.w / W, r.h / H), b = R.sort((a, b) => k(b) - k(a))[0]; if (b.w < 60 || b.h < 60) return; V.pad = b.q; V.flyTo((c.u.x + c.a.x) / 2, (c.u.y + c.a.y) / 2, Math.min(V.z, V.z + Math.log2(k(b))), 620); V.pad = pad;
   }
   /** Окно закрылось: само, крестиком или вместе с партией. */
   end() {
@@ -104,6 +104,8 @@ export class CamWin {
   place() {
     const e = this.el; if (e.hidden) return; const v = e.querySelector('.cam-v'); if (!v) return;
     this.win.rect = { x: e.offsetLeft + v.offsetLeft - 1, y: e.offsetTop + v.offsetTop - 1, w: v.offsetWidth + 2, h: v.offsetHeight + 2 };
+    // в невысоком окне тревога и сообщения накрыли бы заголовок: 2 — встают справа, 3 — справа нет места
+    const app = $('#app'), r = e.offsetLeft + e.offsetWidth; delete app.dataset.cam; const tight = innerWidth > 760 && e.offsetTop < $('#center').offsetTop + 78; app.dataset.cam = !tight ? 1 : $('#ctl').offsetLeft - r > 236 ? 2 : 3; app.style.setProperty('--cr', `${r}px`);
   }
   paint() {
     const c = this.win.on, i = this.i, A = this.A; if (!c || !i) return; const [t, cls, step] = phase(c), run = c.th < 0, d = run && c.km ? km(c.km) : '', pk = Math.round((1 - i.miss) * 100);

@@ -432,7 +432,7 @@ export class Sim {
     else {
       const t = this.trk[q.s].get(a.id);
       this.fx.push({ k: 'miss', id: q.id, x: a.x, y: a.y, s: q.s, vis: 1 << q.s });
-      if (t && t.cl && q.f !== 'g' && WT[a.k] > 2) this.log(q.s, 'e', 1, `Промах по цели ${t.c}, ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id);
+      if (t && (q.mn || t.cl && q.f !== 'g' && WT[a.k] > 2)) this.log(q.s, 'e', 1, `${q.mn && by ? `${by.nm}: промах по ${t.c}` : `Промах по цели ${t.c}`}, ${this.regName(this.e.reg(a.x, a.y))}`, a.x, a.y, a.id);
     }
   }
   /** Уничтожение воздушной цели. by — кто сбил, how: s ЗРК, a авиация, g пушки, n РЭБ/авария. */
@@ -516,7 +516,7 @@ export class Sim {
   /** Пуск n ракет (или очередь) по сопровождаемой цели. */
   fireAt(u, t, a, d, n, man) {
     const s = this.s, U = UNIT[u.k], pk = this.odds(u, a, d);
-    for (let i = 0; i < n; i++) { this.shoot(u.s, u, a, U.v, pk, U.role === 'G' ? 'g' : 's', t); if (man) this.fx[this.fx.length - 1].man = 1; }
+    for (let i = 0; i < n; i++) { const q = this.shoot(u.s, u, a, U.v, pk, U.role === 'G' ? 'g' : 's', t); if (man) { q.mn = 1; this.fx[this.fx.length - 1].man = 1; } }
     u.rd -= n; u.cd = s.t + (WT[a.k] > 2 ? U.cd || 3 : U.cd || { L: 9, M: 7, S: 6 }[U.role] || 7);
     if (u.rd <= 0) this.reload(u);
     if (this.r() < .035 * n) this.spot(u);

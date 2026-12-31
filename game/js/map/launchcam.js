@@ -102,7 +102,7 @@ export class LaunchCam {
     const c = this.on; if (!c || !this.F.S) return; if (!live) { c.sh = 0; return; } const d = Math.min(dt, 50) / 1000, S = this.F.S; c.t += d; if (c.t % 1 < d) this.light(c);
     for (const id of c.ids) if (!S.s.shots.some(q => q.id === id) && (c.lost = (c.lost || 0) + d) > 2.5) this.result(id, S.air.has(c.tg) ? 'm' : 's');   // выстрел исчез без события
     const q = S.s.shots.find(q => c.ids.has(q.id)), g = S.air.get(c.tg); let eta = 99;
-    if (q && g) { const km = Math.hypot(q.x - g.x, q.y - g.y) * kmPerUnit(q.y); c.km = km; eta = km / (q.v * 5) / 12 / (this.speed || 1); }
+    if (q && g) { const f = kmPerUnit(q.y), al = this.F.alpha ?? 1, km = Math.hypot(q.x - g.x, q.y - g.y) * f, k0 = Math.hypot(q.ox - g.ox, q.oy - g.oy) * f; c.km = Number.isFinite(k0) ? k0 + (km - k0) * al : km; eta = km / (q.v * 5) / 12 / (this.speed || 1); } else if (c.km && c.th < 0) c.km *= Math.exp(-d * 5);
     if (c.ph < 3) { c.gun ? this.stepGun(c, d) : this.stepRocket(c, d); const long = c.gun ? 2.5 : c.fly > 1.25; if ((c.gun ? c.t > long : long) && (c.res || eta < 1.2)) { c.ph = 3; c.t3 = 0; } }
     else this.stepEye(c, d);
     for (const p of c.P) { p.a += d; p.x += p.vx * d; p.y += p.vy * d; p.vx *= 1 - 1.4 * d; p.vy *= 1 - 1.4 * d; } c.P = c.P.filter(p => p.a < p.d);

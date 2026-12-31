@@ -188,6 +188,18 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
       await end();
     });
 
+    test(`${NAME[side]}: в невысоком окне пуск виден сразу, окно наблюдения помещается на карте`, async () => {
+      const { page, end } = await open();
+      await play(page, side, 'sandbox'); await page.waitForFunction(() => app.view.F.win.ok, null, { timeout: 20000 });
+      const u = await target(page); assert.ok(u, 'нет цели для пуска'); await page.evaluate(() => { app.S.s.reg.forEach((g, i) => { if (app.view.D.regions[i].side === app.me && i % 9 === 0) g.al = 1; }); app.dirty = true; });
+      const box = q => page.evaluate(q => { const e = document.querySelector(q); if (!e || !e.offsetWidth) return null; const b = e.getBoundingClientRect(), t = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return { x: b.left, y: b.top, r: b.right, b: b.bottom, top: e === t || e.contains(t) }; }, q), over = (a, b) => a && b && a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
+      const size = async (width, height) => { await page.setViewportSize({ width, height }); await pause(page, 350); }, L = [[1366, 560], [1200, 610], [1536, 690], [900, 600], [844, 390]];
+      for (const [w, h] of L) { await size(w, h); await page.evaluate(() => { document.querySelector('#rbody').scrollTop = 0; }); const f = await box('#fire'); assert.ok(f?.top && f.b <= h, `${w}×${h}: кнопки пуска не видно без прокрутки`); }
+      await page.evaluate(id => app.cmd({ k: 'fire', id, a: app.sel.id, n: 1 }), u.id); await page.waitForFunction(() => app.view.F.win.on?.st > .1, null, { timeout: 9000 }); await page.evaluate(() => { app.view.F.win.step = () => {}; app.ses.tick = () => {}; });
+      for (const [w, h] of L) { await size(w, h); const c = await box('#cam'), al = await box('.alarm'), bar = await box('#top'), log = await box('#dock'); assert.ok(c && c.y >= bar.b - 1 && c.b <= h, `${w}×${h}: окно наблюдения не помещается: ${JSON.stringify(c)}`); assert.ok(!over(c, al), `${w}×${h}: тревога накрывает окно наблюдения`); assert.ok(!over(c, log), `${w}×${h}: окно наблюдения накрывает журнал`); }
+      await end();
+    });
+
     test(`${NAME[side]}: сохранение переживает перезагрузку`, async () => {
       const { page, end } = await open();
       await play(page, side); await run(page, 2400);
@@ -202,6 +214,8 @@ describe('интерфейс', { skip: pw ? false : 'Playwright не устан�
     test(`${NAME[side]}: кампания открывает следующую операцию`, async () => {
       const { page, end } = await open();
       await click(page, `[data-do="mode"][data-v="camp${side}"]`); assert.equal(await page.$$eval('.ms', l => l.length), 8);
+      // расклад закреплён: при случайном автоматика без игрока изредка проигрывает по-честному
+      await page.evaluate(() => { const start = app.start; app.start = o => start.call(app, { ...o, seed: 5 }); });
       assert.ok(await page.$eval('.ms:nth-of-type(2)', e => e.disabled)); await click(page, '[data-do="startCamp"]'); await page.waitForFunction(() => window.app.playing);
       await page.evaluate(() => { const S = app.S; Object.assign(S.s.sd[app.me].auto, { pvo: 1, air: 1, rep: 1, sup: 1 }); app.brief = null; while (!S.s.over) S.step(); app.finish(); });
       assert.equal(await page.evaluate(() => app.S.s.over.win), side, 'первая операция не выиграна'); await page.waitForSelector('#dlg .res-h.win');

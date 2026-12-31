@@ -56,6 +56,7 @@ export class App {
     this.env.sideNames = SIDES.map(s => s.name);
     prog(.95, 'Расстановка сил'); await new Promise(r => setTimeout(r));
     wire(document.body, (a, d, e, n) => this.act(a, d, e, n)); this.bind();
+    this.veil = 0; for (const n of ['pointerdown', 'keydown']) document.addEventListener(n, () => { this.veil = 0; }, true);
     const hot = window.claude?.hot, d = await Promise.race([new Promise(r => hot?.ready ? hot.ready(r) : r(hot?.data)), new Promise(r => setTimeout(r, 1200))]);
     if (d?.game) { try { this.load(d.game); } catch { this.home(); } } else this.home();
     hot?.snapshot?.(() => this.playing && !this.ses.net ? { game: this.record('save:auto', '') } : {});
@@ -80,7 +81,7 @@ export class App {
     const V = this.view;
     V.on.pick = t => this.pick(t); V.on.hover = (t, x, y) => this.hover(t, x, y); V.on.moved = () => { if (!$('#tip').hidden) $('#tip').hidden = true; };
     V.on.place = (m, err) => { const p = $('#place'); if (!m) { p.hidden = true; this.setSheetForPlace(false); return; } p.hidden = false; morph(p, placeHtml(this, m, err)); if (err) audio.play('no'); };
-    addEventListener('resize', () => { this.pads(); this.dirty = true; });
+    addEventListener('resize', () => { this.pads(); this.dirty = true; }); $('#menu').addEventListener('scroll', () => this.more(), { passive: true });
     // активная строка меню и картинка за ней
     const hov = e => { const t = e.target.closest?.('#menu [data-hov]'), m = this.m; if (!t || t.dataset.hov === m.hov) return; m.hov = t.dataset.hov; if (t.dataset.art) m.art = +t.dataset.art; this.dirty = true; };
     addEventListener('pointerover', hov); addEventListener('focusin', hov);
@@ -102,22 +103,25 @@ export class App {
       const idle = !this.ses?.running && !this.view.cam.anim && !this.view.O.fx.length && !this.view.F.hot && !this.view.mode && this.view.E.dirty === false && !this.view.busyNow;
       if (!idle || (this.fn = (this.fn || 0) + 1) % 3 === 0) this.view.frame(now, dt, this.ses?.alpha ?? 1, !!this.ses?.running);
     }
+    if (this.veil && now >= this.veil) { this.veil = 0; this.dirty = true; }
     if (now - this.tUi > 220 || this.dirty) { this.tUi = now; this.dirty = false; this.ui(now); }
     if (this.playing && this.ses.running && now - this.tSave > 120000) { if (this.tSave) this.autosave(); this.tSave = now; }
   }
   ui(now = performance.now()) {
     if (this.dlg?.live && this.S) this.paintDlg();
-    if (!this.playing) { morph($('#menu'), menuHtml(this)); morph($('#center'), this.toastsOnly(now)); return; }
-    const n = this.toasts.length; this.toasts = this.toasts.filter(t => t.till > now); void n;
-    morph($('#top'), topHtml(this));
-    const L = $('#left'), narrow = innerWidth <= 1130, mob = innerWidth <= 760;
+    if (!this.playing) { morph($('#menu'), menuHtml(this)); this.more(); morph($('#center'), this.toastsOnly(now)); return; }
+    this.toasts = this.toasts.filter(t => t.till > now);
+    const L = $('#left'), narrow = innerWidth <= 1130, mob = innerWidth <= 760, veil = now < this.veil;   // исход выстрела уже посчитан, но ракета на экране ещё не долетела: итог в панелях подождёт
+    if (!veil) morph($('#top'), topHtml(this));
     if (!narrow || L.classList.contains('open')) { morph($('#res'), resHtml(this)); morph($('#ltabs'), tabsL(this)); morph($('#lbody'), leftHtml(this)); }
-    if (!mob || this.sheet === 'right') { this.steps = stepsHtml(this); morph($('#rbody'), rightHtml(this)); }
-    if (!mob || this.sheet === 'dock') { morph($('#dtabs'), tabsD(this)); morph($('#dbody'), dockHtml(this)); }
+    if (!veil && (!mob || this.sheet === 'right')) { this.steps = stepsHtml(this); morph($('#rbody'), rightHtml(this)); }
+    if (!veil && (!mob || this.sheet === 'dock')) { morph($('#dtabs'), tabsD(this)); morph($('#dbody'), dockHtml(this)); }
     morph($('#center'), centerHtml(this)); morph($('#ctl'), ctlHtml(this));
     if (mob) morph($('#nav'), navHtml(this));
     const p = $('#layers'); p.hidden = !(this.layersOn || this.findOn); if (this.layersOn) morph(p, layersHtml(this)); else if (this.findOn) morph(p, findHtml(this));
   }
+  /** Под закреплённой кнопкой начала ещё есть что прокручивать: ей нужна подложка. */
+  more() { const m = $('#menu'); m.toggleAttribute('data-more', m.scrollHeight - m.clientHeight - m.scrollTop > 40); }
   toastsOnly(now) { this.toasts = this.toasts.filter(t => t.till > now); return this.toasts.map(toast).join(''); }
   toast(m, c = '', h = '', ms = 4600) { if (this.toasts.some(t => t.m === m && t.h === h)) return; this.toasts.push({ id: this.tid++, m, c, h, till: performance.now() + ms }); if (this.toasts.length > 3) this.toasts.shift(); this.dirty = true; }
 
@@ -144,7 +148,7 @@ export class App {
     this.sb.f = 1 - ses.me;
     ses.onFx = (l, sk) => this.onFx(l, sk); ses.onSkip = w => { if (w) this.toast(w); this.dirty = true; }; ses.onTurn = () => this.turnEnd();
     this.look(); $('#menu').hidden = true; $('#cover').hidden = true;
-    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'bezel']) $(`#${id}`).hidden = false;
+    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'jbtn', 'bezel']) $(`#${id}`).hidden = false;
     this.con = newCon(); this.cam.begin(); this.pads(); this.front(0); this.dirty = true; this.ui(); this.view.bindMini($('#mini'));
     if (restored && ses.s.over) this.finish();
   }
@@ -168,7 +172,7 @@ export class App {
     if (this.playing) this.autosave();
     if (this.net) this.netStop(this.net.st !== 'play'); this.cam.close();
     delete document.body.dataset.side; document.body.className = ''; this.ses = null; this.m.hov = ''; this.toasts = []; this.m.scr = 'home'; this.sheet = '';
-    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'bezel', 'place', 'layers', 'tip', 'cover']) $(`#${id}`).hidden = true;
+    for (const id of ['top', 'left', 'right', 'dock', 'ctl', 'nav', 'lbtn', 'jbtn', 'bezel', 'place', 'layers', 'tip', 'cover']) $(`#${id}`).hidden = true;
     for (const e of $$('.pane.open')) e.classList.remove('open');
     $('#menu').hidden = false; $('#menu').scrollTop = 0; this.pads(); this.listSaves(); this.dirty = true;
   }
@@ -189,8 +193,8 @@ export class App {
           break;
         case 'contact': snd('contact', .8); break;
         case 'launch': if (!skip) this.cam.launch(e, .8 * near * (ses.speed > 4 ? .6 : 1)); break;
-        case 'kill': snd('kill'); this.cam.outcome(e, Math.min(1400, wait)); break;
-        case 'miss': case 'self': this.cam.outcome(e, Math.min(1400, wait)); break;
+        case 'kill': snd('kill');   // дальше общее для всех исходов
+        case 'miss': case 'self': this.cam.outcome(e, Math.min(1400, wait)); if (!skip && wait > 260 && e.id !== undefined) this.veil = performance.now() + Math.min(1400, wait); break;
         case 'impact': if (e.hit) { snd('boom'); if (e.s === me) ses.stopSkip('Попадание по объекту'); } break;
         case 'alarm': {
           if (e.s !== me) break; const L = ses.s.reg[e.id - 1].al, now = performance.now();
@@ -240,14 +244,24 @@ export class App {
     this.sel = t; if (this.panel === 'raid') { this.panel = ''; this.raid = null; this.view.O.preview = null; }
     const O = this.view.O, E = this.view.E; O.sel = t && ['site', 'unit', 'cov', 'track', 'air'].includes(t.t) ? { t: t.t, id: t.id } : null;
     E.selected = t?.t === 'region' ? t.id : t?.t === 'city' ? this.S.e.cityById.get(t.id).reg : 0; E.dirty = true;
-    if (t) { audio.play('click'); if (['site', 'unit', 'region', 'city'].includes(t.t)) this.step('sel'); if (innerWidth <= 760) this.openSheet('right'); $('#right').querySelector('.scroll').scrollTop = 0; }
+    if (t) { audio.play('click'); if (['site', 'unit', 'region', 'city'].includes(t.t)) this.step('sel'); if (innerWidth <= 760) { this.openSheet('right'); if (!go) this.keep(t); } $('#right').querySelector('.scroll').scrollTop = 0; }
     if (go && t) this.flyTo(t);
     this.dirty = true;
   }
+  /** Где выбранный объект на карте; чужая техника — там, где её видели последний раз. */
+  spotOf(t) {
+    const S = this.S, o = t.t === 'city' ? S.e.cityById.get(t.id) : t.t === 'track' ? S.trk[this.me].get(t.id) || S.air.get(t.id) : t.t === 'air' ? S.air.get(t.id) : S.obj.get(t.id); if (!o) return null;
+    const f = t.t === 'unit' && o.s !== this.me && !this.view.O.reveal; return [f ? o.kx : o.x, f ? o.ky : o.y];
+  }
   flyTo(t) {
-    const S = this.S, V = this.view; if (t.t === 'region') { V.region(t.id); return; }
-    const o = t.t === 'city' ? S.e.cityById.get(t.id) : t.t === 'track' ? S.trk[this.me].get(t.id) || S.air.get(t.id) : t.t === 'air' ? S.air.get(t.id) : S.obj.get(t.id); if (!o) return;
-    const f = t.t === 'unit' && o.s !== this.me && !V.O.reveal; V.focus(f ? o.kx : o.x, f ? o.ky : o.y, Math.max(V.cam.z, t.t === 'city' ? 7.6 : 7.2));
+    const V = this.view; if (t.t === 'region') { V.region(t.id); return; }
+    const p = this.spotOf(t); if (p) V.focus(...p, Math.max(V.cam.z, t.t === 'city' ? 7.6 : 7.2));
+  }
+  /** Телефон: лист снизу не закрывает выбранное, карта сдвигается, если объект оказался под ним или под тревогой. */
+  keep(t) {
+    const p = t.t !== 'region' && this.spotOf(t), c = this.view.cam, pad = c.pad, al = $('#center .alarm'); if (!p) return;
+    const top = Math.max(pad.t, al?.offsetHeight ? al.getBoundingClientRect().bottom : 0), y = c.sy(p[1]), x = c.sx(p[0]); if (y > top + 26 && y < c.h - pad.b - 26 && x > 26 && x < c.w - 70) return;
+    c.pad = { ...pad, t: top }; this.view.focus(...p, c.z, 420); c.pad = pad;
   }
   hover(t, x, y) {
     const e = $('#tip'); if (!t || !this.playing) { e.hidden = true; return; }

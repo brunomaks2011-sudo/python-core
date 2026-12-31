@@ -2,7 +2,7 @@
    слева тканевая рейка с пиксельным рисунком, выбранный раздел отмечен жёлтой маркировочной лентой. */
 .ua {
   --p0: #161812; --p1: #20231c; --p2: #2a2e25; --p3: #3b4134; --ln: rgba(232, 236, 214, .10); --ln2: rgba(232, 236, 214, .24);
-  --ink: #f3f3ea; --dim: #c3c6b6; --mut: #999d87; --a: #ffd21f; --on: #17180f; --own: #59aef5; --foe: #ff6b57; --ok: #9fd68c; --warn: #f6bd42; --bad: #ff7562; --info: #86c4f4; --focus: #ffd21f; --star: #ffd21f;
+  --ink: #f3f3ea; --dim: #c3c6b6; --mut: #999d87; --a: #ffd21f; --ah: #ffe169; --on: #17180f; --own: #59aef5; --foe: #ff6b57; --ok: #9fd68c; --warn: #f6bd42; --bad: #ff7562; --info: #86c4f4; --focus: #ffd21f; --star: #ffd21f;
   --x: 10px; --g: 8px; --top: 74px; --lw: 384px; --rw: 346px; --dh: 172px; --r: 3px; --sh: 0 0 0 1px #0d0f0a, 0 9px 22px rgba(0, 0, 0, .42);
 }
 .ua #left, .ua #right, .ua #dock, .ua #top > div { background: var(--p1); border-radius: 4px; box-shadow: var(--sh), inset 0 1px 0 rgba(255, 255, 255, .055); }
@@ -85,3 +85,5 @@
   .ua #left, .ua #right, .ua #dock { border-radius: 8px 8px 0 0; width: auto; left: 0; top: auto; bottom: var(--dh); max-height: none; overflow: hidden; } .ua #left { grid-template: auto 1fr / 58px 1fr; } .ua #dock { flex-direction: column; } .ua #mini-w { display: block; width: 100%; border: 0; } .ua #dtabs button { flex: 1; padding: 0 4px; line-height: 42px; } .ua #dtabs { height: 42px; }
   .ua #nav { background: var(--p1); box-shadow: 0 -1px 0 #0d0f0a, 0 -6px 16px rgba(0, 0, 0, .35); } .ua #nav button.on { background: var(--a); color: var(--on); } .ua #nav em { background: #d23a26; color: #fff; } .ua #ctl .ib { width: 44px; height: 44px; }
 }
+@media (min-width: 761px) and (max-height: 700px) { .ua { --dh: 146px; } }
+@media (min-width: 761px) and (max-height: 500px) { .ua { --dh: 10px; } .ua #dock.open { width: auto; left: calc(var(--lw) + 72px); } }

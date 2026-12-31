@@ -117,8 +117,8 @@ test('ручной пуск: одинаков у обеих сторон, у к�
     assert.deepEqual(S.cmd({ s: me, k: 'fire', id: u.id, a: t.a, n: 2 }), { ok: 1 }); assert.equal(u.rd, rd - 2); assert.equal(s.shots.length, 2);
     const go = S.fx.filter(e => e.k === 'launch'); assert.equal(go.length, 2); for (const e of go) assert.ok(e.man && e.by === u.id && e.a === t.a && e.id !== undefined);
     assert.ok(S.cmd({ s: me, k: 'fire', id: u.id, a: 999999, n: 1 }).err, 'пуск по несуществующей цели');
-    const ids = new Set(go.map(e => e.id)); for (let i = 0; i < 90; i++) { S.step(); for (const e of S.fx) if (['kill', 'miss', 'self'].includes(e.k)) ids.delete(e.id); S.fx.length = 0; }
-    assert.equal(ids.size, 0, 'выстрел остался без исхода');
+    const ids = new Set(go.map(e => e.id)); let miss = 0; for (let i = 0; i < 90; i++) { S.step(); for (const e of S.fx) if (['kill', 'miss', 'self'].includes(e.k)) { ids.delete(e.id); miss += e.k === 'miss'; } S.fx.length = 0; }
+    assert.equal(ids.size, 0, 'выстрел остался без исхода'); const log = s.sd[me].log.map(l => l.m); assert.equal(log.filter(m => m.startsWith(`${u.nm}: промах по ${t.c}`)).length, miss, 'промах при ручном пуске не записан'); if (miss < 2) assert.ok(log.some(m => m.includes(t.c) && m.includes('сбит')), 'поражение не записано');
   }
 });
 

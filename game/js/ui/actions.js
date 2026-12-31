@@ -50,6 +50,7 @@ export const ACT = {
   tabL(A, d) { A.tabL = d.v; if (innerWidth <= 1130) { if (innerWidth <= 760) A.openSheet('left'); else $('#left').classList.add('open'); } $('#lbody').scrollTop = 0; },
   tabD(A, d) { A.tabD = d.v; if (d.v === 'note') A.unread = 0; $('#dbody').scrollTop = 0; },
   drawer() { $('#left').classList.toggle('open'); },
+  log(A) { if ($('#dock').classList.toggle('open') && A.tabD === 'note') A.unread = 0; },
   sheet(A, d) { const same = A.sheet === d.p && (!d.v || A.tabL === d.v); if (d.v) A.tabL = d.v; if (d.p === 'right' && !same) { A.sel = null; A.panel = ''; } A.openSheet(same ? '' : d.p); },
   objSide(A, d) { A.objSide = N(d.v); },
   overview(A) { A.act('unsel', {}); if (innerWidth <= 760) A.openSheet('right'); },

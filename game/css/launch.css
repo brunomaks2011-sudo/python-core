@@ -1,8 +1,9 @@
 /* Пульт пуска и окно наблюдения. Картинка окна рисуется на холсте #fx, здесь только рамка с вырезом. */
 
 /* ── окно наблюдения ── */
-#cam { --ch: 42px; --cf: 48px; --cp: 0px; --cx: 0px; position: absolute; left: calc(var(--lw) + var(--cx)); bottom: calc(var(--dh) + var(--cx)); width: clamp(350px, 29vw, 560px); color: var(--ink); cursor: default; }
-#cam.big { width: min(860px, calc(100% - var(--lw) - var(--rw) - var(--cx) * 2 - 56px)); }
+#cam { --ch: 42px; --cf: 48px; --cp: 0px; --cx: 0px; position: absolute; left: calc(var(--lw) + var(--cx)); bottom: calc(var(--dh) + var(--cx)); width: clamp(var(--mn, 350px), min(var(--vw, 29vw), var(--hc)), var(--mx, 560px)); color: var(--ink); cursor: default; }
+#cam.big { width: max(var(--mn, 350px), min(860px, 100% - var(--lw) - var(--rw) - var(--cx) * 2 - 56px, var(--hc))); }   /* --hc: ширина, при которой окно ещё помещается между верхней панелью и журналом */
+#app[data-cam="2"] #center { left: var(--cr); } #app[data-cam="3"] #center { top: calc(var(--top) + 62px); } #app[data-cam="3"] .alarm { display: none; }   /* окно во всю высоту карты: сообщения встают справа от него, а если там узко, тревога ждёт его закрытия */
 .cam-bg { position: absolute; inset: 0; clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, var(--cp) var(--ch), var(--cp) calc(100% - var(--cf)), calc(100% - var(--cp)) calc(100% - var(--cf)), calc(100% - var(--cp)) var(--ch), var(--cp) var(--ch)); }
 .cam-h { position: relative; height: var(--ch); display: flex; align-items: center; gap: 9px; }
 .cam-h b { font: 700 16px/1.15 var(--hd); white-space: nowrap; } .cam-h span { flex: 1; min-width: 0; font-size: 14px; line-height: 1.15; color: var(--dim); } .cam-h i { font-style: normal; display: none; } #cam { container-type: inline-size; } @container (min-width: 500px) { .cam-h i { display: inline; } }
@@ -11,12 +12,12 @@
 .cam-v small { position: absolute; left: 11px; bottom: 8px; font-size: 14px; line-height: 1.2; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
 .cam-f { position: relative; height: var(--cf); display: flex; align-items: center; } .cam-f dl { display: flex; margin: 0 0 0 auto; } .cam-f dd { margin: 0; }
 
-.ua #cam { --cx: 0px; border-radius: 4px; box-shadow: var(--sh); overflow: hidden; } .ua .cam-bg { background: var(--p1); }
+.ua #cam { --cx: 0px; --hc: calc((100vh - 346px) * 1.7778); border-radius: 4px; box-shadow: var(--sh); overflow: hidden; } .ua .cam-bg { background: var(--p1); }
 .ua .cam-h { padding: 0 4px 0 14px; } .ua .cam-h .ib { width: 34px; height: 34px; } .ua .cam-h .ib .i { width: 17px; height: 17px; }
 .ua .cam-v svg { stroke: #f1f5e6; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .8)); }
 .ua .cam-f { padding: 0 14px; gap: 12px; } .ua .cam-f strong { font: 700 17px/1.15 var(--hd); white-space: nowrap; } .ua .cam-f dl { gap: 18px; } .ua .cam-f dl div { display: flex; align-items: baseline; gap: 7px; } .ua .cam-f dt { font-size: 14px; color: var(--dim); white-space: nowrap; } .ua .cam-f dd { font: 700 17px/1 var(--hd); white-space: nowrap; }
 
-.ru #cam { --ch: 50px; --cf: 74px; --cp: 16px; --cx: 24px; border-radius: 9px; box-shadow: 0 0 0 1px #0c0f0b, 0 14px 30px rgba(0, 0, 0, .6); } .ru .cam-bg { border-radius: 9px; background: var(--en) url(../art/enamel.webp) 0 0 / 300px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -2px 0 rgba(20, 26, 18, .5); }
+.ru #cam { --ch: 50px; --cf: 74px; --cp: 16px; --cx: 24px; --hc: calc((100vh - 436px) * 1.7778 + 32px); border-radius: 9px; box-shadow: 0 0 0 1px #0c0f0b, 0 14px 30px rgba(0, 0, 0, .6); } .ru .cam-bg { border-radius: 9px; background: var(--en) url(../art/enamel.webp) 0 0 / 300px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -2px 0 rgba(20, 26, 18, .5); }
 .ru .cam-h { padding: 0 11px 0 16px; } .ru .cam-h b { font-size: 18px; color: #e9ebe1; background: linear-gradient(#262a25, #171a16); padding: 6px 11px 7px; border-radius: 3px; box-shadow: 0 0 0 1px #0a0c09, 0 1px 0 1px rgba(255, 255, 255, .22); } .ru .cam-h span { color: #191e17; font: 700 15.5px/1.12 var(--hd); }
 .ru .cam-h .ib { width: 32px; height: 32px; border-radius: 50%; color: #ecebdd; background: radial-gradient(circle at 38% 28%, #4c524a, #20241f 58%, #141713); box-shadow: 0 0 0 1px #0c0e0b, 0 2px 4px rgba(0, 0, 0, .5), inset 0 1px 1px rgba(255, 255, 255, .22); } .ru .cam-h .ib:hover { background: #3b4139; } .ru .cam-h .ib .i { width: 15px; height: 15px; }
 /* выпуклое стекло экрана: скруглённые углы, тень рамы и отблеск */
@@ -39,7 +40,7 @@
 .gun { display: grid; grid-template-columns: 54px 1fr auto; align-items: center; gap: 0 11px; width: calc(100% + var(--pad) * 2); margin: 0 calc(var(--pad) * -1); padding: 6px var(--pad); min-height: 54px; border-top: 1px solid var(--ln); } .gun .th { width: 54px; } .gun .ic { display: grid; place-items: center; } .gun .ic .i { width: 27px; height: 27px; }
 .gun > span:not(.ic) { min-width: 0; } .gun b { display: block; font-weight: 600; font-size: 15px; line-height: 1.2; } .gun small { display: block; font-size: 14px; line-height: 1.25; color: var(--dim); margin-top: 2px; } .gun em { font: 700 18px/1 var(--hd); font-style: normal; }
 .gun:hover { background: var(--p2); } .gun.sel { background: var(--p3); } .gun.off { opacity: .68; } .gun.off .th { filter: grayscale(.8); } .fire-s [role=radiogroup] { border-bottom: 1px solid var(--ln); margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad); }
-.trig { margin-top: 12px; display: grid; gap: 8px; } .fire-s .note + [role=radiogroup] { margin-top: 9px; }
+.trig { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 8px; margin: 0 calc(var(--pad) * -1) calc(var(--pb) * -1); padding: 12px var(--pad) var(--pb); background: var(--p1); }   /* держится у нижнего края панели: кнопка пуска видна при любой прокрутке */ .fire-s .note + [role=radiogroup] { margin-top: 9px; }
 
 /* Украина: клавиша, которая заполняется, пока её держат */
 .fire { position: relative; overflow: hidden; height: 62px; border-radius: 4px; background: var(--a); color: var(--on); text-align: center; display: flex; align-items: center; justify-content: center; gap: 13px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 1px 0 #0d0f0a, inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -3px 0 rgba(120, 84, 0, .42); }
@@ -50,12 +51,12 @@
 .fire:disabled { background: var(--p3); color: var(--dim); box-shadow: none; opacity: 1; } .fire:disabled b { font-size: 18px; } .fire:disabled small { max-width: 60%; text-align: left; }
 
 /* Россия: плита с красной кнопкой под откидной крышкой */
-.plate { grid-template-columns: 116px 1fr; align-items: center; gap: 4px 12px; margin: 12px -4px 0; padding: 7px 14px 7px 6px; border-radius: 5px; background: var(--en) url(../art/enamel.webp) 0 0 / 300px; box-shadow: 0 0 0 1px #0a0d0a, inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -2px 0 rgba(20, 26, 18, .45); }
+.plate { --gw: 116px; display: grid; grid-template-columns: var(--gw) 1fr; align-items: center; gap: 4px 12px; margin: 0 -4px; padding: 7px 14px 7px 6px; border-radius: 5px; background: var(--en) url(../art/enamel.webp) 0 0 / 300px; box-shadow: 0 0 0 1px #0a0d0a, inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -2px 0 rgba(20, 26, 18, .45); }
 .plate > div { min-width: 0; } .plate b { font: 700 22px/1.1 var(--hd); color: #14180f; } .plate p { font-size: 15px; line-height: 1.25; color: #1b2018; margin: 3px 0 9px; min-height: 19px; }
 .plate .seg { background: rgba(14, 18, 12, .5); } .plate .seg button { min-height: 34px; padding: 4px 3px; font-size: 15px; line-height: 1.02; }
-.guard { width: 116px; height: 116px; background: url(../art/guard.webp) 0 0 / 696px 116px no-repeat; touch-action: manipulation; user-select: none; -webkit-user-select: none; } .guard:hover:not(:disabled) { filter: brightness(1.09); } .guard:disabled { opacity: 1; filter: saturate(.35) brightness(.86); }
-.guard.open { background-position: -464px 0; animation: g-open .22s steps(4); } .guard.hit { background-position: -580px 0; } .guard.shut { animation: g-open .22s steps(4) reverse; }
-@keyframes g-open { from { background-position: 0 0; } to { background-position: -464px 0; } }
+.guard { width: var(--gw); height: var(--gw); background: url(../art/guard.webp) 0 0 / calc(var(--gw) * 6) var(--gw) no-repeat; touch-action: manipulation; user-select: none; -webkit-user-select: none; } .guard:hover:not(:disabled) { filter: brightness(1.09); } .guard:disabled { opacity: 1; filter: saturate(.35) brightness(.86); }
+.guard.open { background-position: calc(var(--gw) * -4) 0; animation: g-open .22s steps(4); } .guard.hit { background-position: calc(var(--gw) * -5) 0; } .guard.shut { animation: g-open .22s steps(4) reverse; }
+@keyframes g-open { from { background-position: 0 0; } to { background-position: calc(var(--gw) * -4) 0; } }
 
 @media (max-width: 760px) {
   .ua .tools .swap, .ru .tools .swap { display: none; }   /* на телефоне смена стороны стоит в панели песочницы */
@@ -64,6 +65,13 @@
   /* пока окно открыто, клавиши карты стоят в ряд под ним, сообщения ещё ниже */
   #app { --cb: calc(var(--top) + 56.25vw + 100px); } .ru #app { --cb: calc(var(--top) + 56.25vw + 130px); }
   #app[data-cam] #ctl { top: var(--cb); flex-direction: row; } #app[data-cam] #ctl .stack { flex-direction: row; } #app[data-cam] #center { top: calc(var(--cb) + 54px); right: 0; }
-  .fire { height: 66px; }
+  .fire { height: 66px; } .trig { padding-top: 10px; } .plate { --gw: 96px; padding: 5px 12px 5px 6px; } .plate p { margin: 2px 0 7px; }
 }
-@media (min-width: 761px) and (max-height: 720px) { #cam { width: clamp(320px, 25vw, 430px); } }
+@media (min-width: 761px) and (max-height: 700px) {
+  .trig { padding-top: 10px; } .plate { --gw: 96px; padding: 5px 12px 5px 6px; } .plate p { margin: 2px 0 7px; }
+  #cam { --vw: 25vw; --mx: 430px; } .ua #cam { --mn: 320px; --hc: calc((100vh - 318px) * 1.7778); } .ru #cam { --mn: 300px; --ch: 44px; --cf: 68px; --cp: 10px; --cx: 18px; --hc: calc((100vh - 392px) * 1.7778 + 20px); }
+}
+@media (min-width: 761px) and (max-height: 500px) {
+  .ua #cam { --hc: calc((100vh - 182px) * 1.7778); } .ru #cam { --hc: calc((100vh - 238px) * 1.7778 + 20px); }
+  .plate { --gw: 78px; } .trig:has(.fire) { grid-template-columns: 1fr 1fr; } .trig > :only-child { grid-column: 1 / -1; } .trig .seg button { line-height: 1.05; } .fire { height: 50px; flex-direction: column; gap: 3px; } .fire b { font-size: 19px; } .fire small { font-size: 14px; line-height: 1.05; } .fire:disabled b { display: none; } .fire:disabled small { max-width: 100%; text-align: center; }
+}

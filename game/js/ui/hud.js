@@ -107,7 +107,7 @@ function objTab(A) {
   const all = s.sites.filter(q => foe ? q.s !== me && q.kn : q.s === me), cnt = t => { const a = all.filter(q => q.t === t); return `${a.filter(q => (foe ? q.kh : q.hp) >= 35).length}/${a.length}`; };
   const pr = q => foe ? -SITE[q.t].val * 10 - q.kh / 100 : (q.hp < 99 ? -1000 + q.hp : 0) - SITE[q.t].val;
   l.sort((a, b) => pr(a) - pr(b) || a.id - b.id);
-  const ops = [['', `Все типы (${all.length})`], ...SITE_KEYS.map(t => [t, `${SITE[t].n} (${cnt(t)})`])];
+  const ops = [['', `Все типы (${all.length})`], ...SITE_KEYS.map(t => [t, `${t === 'radar' ? 'РЛС' : SITE[t].n} (${cnt(t)})`])];
   let h = `<div class="sec stack"><div class="seg" role="group" aria-label="Чьи объекты"><button data-do="objSide" data-v="0" aria-pressed="${!foe}">Свои</button><button data-do="objSide" data-v="1" aria-pressed="${foe}">Противник, известные</button></div><select data-in="objType" aria-label="Тип объекта">${ops.map(([v, n]) => `<option value="${v}" ${v === tp ? 'selected' : ''}>${n}</option>`).join('')}</select>${foe ? `<button class="btn" data-do="recon" style="width:100%">${svg('eye')}Отправить разведчик</button>` : ''}</div>`;
   h += l.slice(0, 130).map(q => { const hp = foe ? q.kh : q.hp, st = foe ? [['Уничтожен', 'x'], ['Не работает', 'bad'], ['Повреждён', 'warn'], ['Действует', 'ok']][level(hp)] : siteState(S, q);
     return `<button class="it ${A.sel?.id === q.id ? 'sel' : ''}" data-k="q${q.id}" data-do="sel" data-t="site" data-id="${q.id}" data-go="1">${thumb(q.t, q.s, 1, hp <= 0 ? 'x' : '')}<div><b>${SITE[q.t].s} «${q.nm}»</b><span class="sub">${A.spot(q)}</span></div><div class="r"><span class="${st[1]}">${st[2] || st[0]}</span>${bar(hp, hpCls(hp))}</div></button>`; }).join('') || `<p class="empty">Объектов этого типа пока не обнаружено. Отправьте разведывательный БПЛА: он вскроет цели вдоль маршрута.</p>`;
@@ -166,7 +166,7 @@ export function dockHtml(A) {
   const f = { log: q => 'deh'.includes(q.c), note: q => q.v >= 2 || q.c === 'v' || q.c === 'm', sys: q => q.c === 's' }[T];
   const l = []; for (let i = D.log.length - 1; i >= 0 && l.length < 80; i--) if (f(D.log[i])) l.push(D.log[i]);
   if (!l.length) return `<p class="empty">${{ log: 'Пока тихо. Обнаружения, перехваты и попадания появятся здесь.', note: 'Важных уведомлений нет.', sys: 'Сообщений снабжения и связи пока нет.' }[T]}</p>`;
-  return l.map((q, i) => { const c = `ln v${q.v} ${q.c === 'e' ? 'good' : ''}`, b = `<time>${hhmm(s, q.t)}</time><span>${esc(q.m)}</span>`; return q.x === undefined ? `<div class="${c}" data-k="${q.t}-${q.m.length}-${i}">${b}</div>` : `<button class="${c}" data-k="${q.t}-${q.m.length}-${i}" data-do="${q.id && S.obj.has(q.id) ? 'sel' : 'focus'}" data-t="${S.obj.get(q.id)?.k && UNIT[S.obj.get(q.id).k] ? 'unit' : 'site'}" data-id="${q.id || 0}" data-go="1" data-x="${q.x}" data-y="${q.y}">${b}</button>`; }).join('');
+  return l.map((q, i) => { const c = `ln v${q.v} ${q.c === 'e' && !q.v ? 'good' : ''}`, b = `<time>${hhmm(s, q.t)}</time><span>${esc(q.m)}</span>`; return q.x === undefined ? `<div class="${c}" data-k="${q.t}-${q.m.length}-${i}">${b}</div>` : `<button class="${c}" data-k="${q.t}-${q.m.length}-${i}" data-do="${q.id && S.obj.has(q.id) ? 'sel' : 'focus'}" data-t="${S.obj.get(q.id)?.k && UNIT[S.obj.get(q.id).k] ? 'unit' : 'site'}" data-id="${q.id || 0}" data-go="1" data-x="${q.x}" data-y="${q.y}">${b}</button>`; }).join('');
 }
 
 // ───────────────────────── оповещения ─────────────────────────
